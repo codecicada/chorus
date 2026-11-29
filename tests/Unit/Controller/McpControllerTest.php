@@ -1,0 +1,211 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 Chorus contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\Chorus\Tests\Unit\Controller;
+
+use OCA\Chorus\Controller\McpController;
+use OCA\Chorus\Mcp\McpServer;
+use OCA\Chorus\Tools\ToolRegistry;
+use OCP\App\IAppManager;
+use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\Attribute\FrontpageRoute;
+use OCP\AppFramework\Http\JSONResponse;
+use OCP\AppFramework\Http\Response;
+use OCP\IRequest;
+use OCP\IUser;
+use OCP\IUserSession;
+use OCP\Security\ITrustedDomainHelper;
+use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Checks the HTTP behaviour of the MCP endpoint in openspec/specs/mcp-endpoint/spec.md.
+ *
+ * Nextcloud's middleware does not run here; scripts/smoke.sh covers the endpoint behind it.
+ */
+class McpControllerTest extends TestCase {
+	private ToolRegistry&MockObject $tools;
+	private ITrustedDomainHelper&MockObject $trustedDomainHelper;
+	/** @var array<string, string> request headers; a missing header reads as '' as in Nextcloud */
+	private array $headers = [];
+
+	protected function setUp(): void {
+		$this->tools = $this->createMock(ToolRegistry::class);
+		$this->trustedDomainHelper = $this->createMock(ITrustedDomainHelper::class);
+		$this->trustedDomainHelper->method('isTrustedUrl')
+			->willReturnCallback(static fn (string $url): bool => $url === 'https://cloud.example');
+	}
+
+	private function controller(): McpController {
+		$request = $this->createMock(IRequest::class);
+		$request->method('getHeader')
+			->willReturnCallback(fn (string $name): string => $this->headers[$name] ?? '');
+		$appManager = $this->createMock(IAppManager::class);
+		$appManager->method('getAppVersion')->willReturn('0.1.0');
+		$userSession = $this->createMock(IUserSession::class);
+		$userSession->method('getUser')->willReturn($this->createMock(IUser::class));
+
+		return new McpController(
+			$request,
+			new McpServer($this->tools, $appManager),
+			$userSession,
+			$this->trustedDomainHelper,
+		);
+	}
+
+	private function post(string $body): Response {
+		$controller = $this->controller();
+		return PhpInputStream::withBody($body, static fn (): Response => $controller->handle());
+	}
+
+	/** @return array<string, mixed> */
+	private function jsonBody(Response $response): array {
+		$this->assertInstanceOf(JSONResponse::class, $response);
+		$data = $response->getData();
+		$this->assertIsArray($data);
+		return $data;
+	}
+
+	/** @return array<string, mixed> */
+	private function headersOf(Response $response): array {
+		// Response::getHeaders() needs a running Nextcloud, so read the headers this response set.
+		return (new \ReflectionProperty(Response::class, 'headers'))->getValue($response);
+	}
+
+	// Requirement: Endpoint address and capabilities
+
+	public function testServesPostGetAndDeleteAtMcp(): void {
+		$routes = [];
+		foreach (['handle', 'stream', 'endSession'] as $method) {
+			$attributes = (new \ReflectionMethod(McpController::class, $method))->getAttributes(FrontpageRoute::class);
+			$this->assertCount(1, $attributes);
+			$arguments = $attributes[0]->getArguments();
+			$routes[$method] = [$arguments['verb'], $arguments['url']];
+		}
+
+		$this->assertSame([
+			'handle' => ['POST', '/mcp'],
+			'stream' => ['GET', '/mcp'],
+			'endSession' => ['DELETE', '/mcp'],
+		], $routes);
+	}
+
+	public function testAJsonRpcRequestGetsAJsonResponse(): void {
+		$response = $this->post('{"jsonrpc":"2.0","id":0,"method":"ping"}');
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame('{"jsonrpc":"2.0","id":0,"result":{}}', $response->render());
+	}
+
+	// Requirement: Origin check
+
+	public function testUntrustedOriginIs403(): void {
+		$this->headers['Origin'] = 'https://evil.example';
+		$this->tools->expects($this->never())->method('listTools');
+
+		$response = $this->post('{"jsonrpc":"2.0","id":1,"method":"tools/list"}');
+
+		$this->assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
+		$this->assertSame(
+			['jsonrpc' => '2.0', 'id' => null, 'error' => ['code' => -32600, 'message' => 'Origin not allowed']],
+			$this->jsonBody($response),
+		);
+	}
+
+	public function testTrustedOriginPasses(): void {
+		$this->headers['Origin'] = 'https://cloud.example';
+
+		$response = $this->post('{"jsonrpc":"2.0","id":1,"method":"ping"}');
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+	}
+
+	public function testMissingOriginPasses(): void {
+		$this->trustedDomainHelper->expects($this->never())->method('isTrustedUrl');
+
+		$response = $this->post('{"jsonrpc":"2.0","id":1,"method":"ping"}');
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+	}
+
+	// Requirement: MCP-Protocol-Version header
+
+	public function testUnsupportedProtocolVersionHeaderIs400(): void {
+		$this->headers['MCP-Protocol-Version'] = '2024-11-05';
+		$this->tools->expects($this->never())->method('listTools');
+
+		$response = $this->post('{"jsonrpc":"2.0","id":1,"method":"tools/list"}');
+
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+		$body = $this->jsonBody($response);
+		$this->assertSame(-32600, $body['error']['code']);
+		$this->assertSame('Unsupported MCP-Protocol-Version: 2024-11-05', $body['error']['message']);
+	}
+
+	public function testSupportedProtocolVersionHeaderPasses(): void {
+		$this->headers['MCP-Protocol-Version'] = McpServer::SUPPORTED_PROTOCOL_VERSIONS[0];
+
+		$response = $this->post('{"jsonrpc":"2.0","id":1,"method":"ping"}');
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+	}
+
+	// Requirement: Malformed JSON
+
+	public function testBodyThatIsNotJsonIs400ParseError(): void {
+		$response = $this->post('{not json');
+
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+		$this->assertSame(
+			['jsonrpc' => '2.0', 'id' => null, 'error' => ['code' => -32700, 'message' => 'Parse error']],
+			$this->jsonBody($response),
+		);
+	}
+
+	public function testBodyNestedDeeperThan64LevelsIs400ParseError(): void {
+		$response = $this->post(str_repeat('[', 65) . str_repeat(']', 65));
+
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+		$this->assertSame(-32700, $this->jsonBody($response)['error']['code']);
+	}
+
+	// Requirement: No GET stream and no session
+
+	public function testGetIs405WithAllowPost(): void {
+		$response = $this->controller()->stream();
+
+		$this->assertSame(Http::STATUS_METHOD_NOT_ALLOWED, $response->getStatus());
+		$this->assertSame('POST', $this->headersOf($response)['Allow'] ?? null);
+	}
+
+	public function testDeleteIs405WithAllowPost(): void {
+		$response = $this->controller()->endSession();
+
+		$this->assertSame(Http::STATUS_METHOD_NOT_ALLOWED, $response->getStatus());
+		$this->assertSame('POST', $this->headersOf($response)['Allow'] ?? null);
+	}
+
+	// Requirement: Notifications and client responses
+
+	public function testNotificationIs202WithNoBody(): void {
+		$response = $this->post('{"jsonrpc": "2.0", "method": "notifications/initialized"}');
+
+		$this->assertSame(Http::STATUS_ACCEPTED, $response->getStatus());
+		$this->assertNotInstanceOf(JSONResponse::class, $response);
+		$this->assertSame('', $response->render());
+	}
+
+	public function testClientResponseIs202WithNoBody(): void {
+		$response = $this->post('{"jsonrpc": "2.0", "id": 5, "result": {}}');
+
+		$this->assertSame(Http::STATUS_ACCEPTED, $response->getStatus());
+		$this->assertNotInstanceOf(JSONResponse::class, $response);
+		$this->assertSame('', $response->render());
+	}
+}
