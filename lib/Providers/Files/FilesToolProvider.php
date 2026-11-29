@@ -93,8 +93,11 @@ class FilesToolProvider implements IToolProvider {
 	 * Normalizes a path relative to the user's home. Rejects ".." so a path cannot leave the home folder.
 	 */
 	private function path(mixed $path): string {
-		if (!is_string($path) || str_contains($path, "\0")) {
+		if (!is_string($path)) {
 			throw new InvalidToolArgumentException('path must be a string');
+		}
+		if (str_contains($path, "\0")) {
+			throw new InvalidToolArgumentException('path must not contain a NUL byte');
 		}
 		$segments = array_values(array_filter(explode('/', $path), static fn (string $s): bool => $s !== '' && $s !== '.'));
 		if (in_array('..', $segments, true)) {
@@ -124,7 +127,7 @@ class FilesToolProvider implements IToolProvider {
 			return ToolResult::error('Not a file: /' . $path);
 		}
 		if ($file->getSize() > self::MAX_READ_BYTES) {
-			return ToolResult::error(sprintf('The file has %d bytes. files_read reads at most %d bytes.', $file->getSize(), self::MAX_READ_BYTES));
+			return ToolResult::error(sprintf('The file has %d bytes. This tool reads at most %d bytes.', $file->getSize(), self::MAX_READ_BYTES));
 		}
 		$content = $file->getContent();
 		if (!mb_check_encoding($content, 'UTF-8')) {

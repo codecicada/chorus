@@ -230,6 +230,46 @@ class FilesToolProviderTest extends TestCase {
 		$this->assertSame('Not permitted: /private/a', $result->toArray()['content'][0]['text']);
 	}
 
+	// Exact error texts (change fix-files-error-messages).
+
+	public function testErrorTextForAFileTooLargeDoesNotNameTheTool(): void {
+		$file = $this->createMock(File::class);
+		$file->method('getSize')->willReturn(FilesToolProvider::MAX_READ_BYTES + 1);
+		$file->expects($this->never())->method('getContent');
+		$this->home->method('get')->willReturn($file);
+
+		$result = $this->provider->callTool('read', ['path' => 'big.bin'], $this->context);
+
+		$this->assertTrue($result->isError());
+		$this->assertSame('The file has 1048577 bytes. This tool reads at most 1048576 bytes.', $result->toArray()['content'][0]['text']);
+	}
+
+	public function testErrorTextForAPathWithANulByte(): void {
+		$this->home->expects($this->never())->method('get');
+
+		$this->expectException(InvalidToolArgumentException::class);
+		$this->expectExceptionMessageMatches('/^path must not contain a NUL byte$/');
+		$this->provider->callTool('read', ['path' => "a\0b"], $this->context);
+	}
+
+	/** @return array<string, array{array<string, mixed>}> */
+	public static function nonStringPaths(): array {
+		return [
+			'number' => [['path' => 3]],
+			'missing' => [[]],
+		];
+	}
+
+	/** @param array<string, mixed> $arguments */
+	#[DataProvider('nonStringPaths')]
+	public function testErrorTextForAPathThatIsNotAString(array $arguments): void {
+		$this->home->expects($this->never())->method('get');
+
+		$this->expectException(InvalidToolArgumentException::class);
+		$this->expectExceptionMessageMatches('/^path must be a string$/');
+		$this->provider->callTool('list', $arguments, $this->context);
+	}
+
 	// Specified in openspec/specs/files-provider/spec.md, previously untested.
 
 	private function errorText(ToolResult $result): string {

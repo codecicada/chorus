@@ -38,6 +38,57 @@ status=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/json' -H
 [ "$status" = "401" ] || fail "unauthenticated request returned $status, expected 401"
 echo "ok   unauthenticated request is refused (401)"
 
+# --- Endpoint error responses -------------------------------------------------------------
+# Nextcloud signs the user in before Chorus runs, so it answers unauthenticated requests itself,
+# and it does so before the controller's Origin check. Verified on Nextcloud 34 and 35.
+
+# ep_probe <curl args...>: POSTs to the endpoint; sets ep_status, ep_body and ep_location.
+ep_probe() {
+	ep_out=$(curl -sS -w '\n%{http_code} %{redirect_url}' -H 'Content-Type: application/json' "$@" "$ENDPOINT")
+	ep_body=$(printf '%s\n' "$ep_out" | sed '$d')
+	ep_status=$(printf '%s\n' "$ep_out" | tail -n 1 | cut -d ' ' -f 1)
+	ep_location=$(printf '%s\n' "$ep_out" | tail -n 1 | cut -s -d ' ' -f 2-)
+}
+EP_PING='{"jsonrpc":"2.0","id":0,"method":"ping"}'
+
+ep_probe -H 'Accept: application/json' --data "$EP_PING"
+[ "$ep_status" = "401" ] || fail "unauthenticated JSON request returned $ep_status, expected 401"
+printf '%s' "$ep_body" | jq -e '(.message | type == "string") and (has("jsonrpc") | not)' >/dev/null \
+	|| fail "unauthenticated JSON request: expected Nextcloud's {\"message\": ...} body, got $ep_body"
+echo "ok   unauthenticated JSON request gets Nextcloud's 401 {\"message\": ...}, not JSON-RPC"
+
+ep_probe -H 'Accept: text/html' --data "$EP_PING"
+[ "$ep_status" = "303" ] || fail "unauthenticated HTML request returned $ep_status, expected 303"
+case "$ep_location" in
+	*/login\?redirect_url=/index.php/apps/chorus/mcp) ;;
+	*) fail "unauthenticated HTML request redirected to '$ep_location', expected the login page" ;;
+esac
+echo "ok   unauthenticated HTML request is redirected to the login page (303)"
+
+ep_probe -H 'Origin: https://evil.example' -H 'Accept: application/json' --data "$EP_PING"
+[ "$ep_status" = "401" ] || fail "unauthenticated request with an untrusted Origin returned $ep_status, expected 401"
+echo "ok   unauthenticated request with an untrusted Origin gets 401 (sign-in runs first)"
+
+ep_probe -u "$NC_USER:$NC_PASSWORD" -H 'Origin: https://evil.example' -H 'Accept: application/json' --data "$EP_PING"
+[ "$ep_status" = "403" ] || fail "signed-in request with an untrusted Origin returned $ep_status, expected 403"
+printf '%s' "$ep_body" | jq -e '.id == null and .error.code == -32600 and .error.message == "Origin not allowed"' >/dev/null \
+	|| fail "signed-in request with an untrusted Origin: unexpected body $ep_body"
+echo "ok   signed-in request with an untrusted Origin gets 403"
+
+ep_probe -u "$NC_USER:$NC_PASSWORD" -H 'Accept: application/json' -H 'MCP-Protocol-Version: 2024-11-05' \
+	--data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}'
+[ "$ep_status" = "200" ] || fail "initialize with an unsupported MCP-Protocol-Version returned $ep_status, expected 200"
+printf '%s' "$ep_body" | jq -e '.result.protocolVersion == "2025-11-25"' >/dev/null \
+	|| fail "initialize with an unsupported MCP-Protocol-Version did not negotiate 2025-11-25: $ep_body"
+echo "ok   initialize ignores an unsupported MCP-Protocol-Version header and negotiates"
+
+ep_probe -u "$NC_USER:$NC_PASSWORD" -H 'Accept: application/json' -H 'MCP-Protocol-Version: 2024-11-05' --data "$EP_PING"
+[ "$ep_status" = "400" ] || fail "ping with an unsupported MCP-Protocol-Version returned $ep_status, expected 400"
+printf '%s' "$ep_body" | jq -e '.error.code == -32600 and .error.message == "Unsupported MCP-Protocol-Version: 2024-11-05"' >/dev/null \
+	|| fail "ping with an unsupported MCP-Protocol-Version: unexpected body $ep_body"
+echo "ok   other methods refuse an unsupported MCP-Protocol-Version header (400)"
+# --- End of endpoint error responses ------------------------------------------------------
+
 rpc 1 initialize '{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}' \
 	| jq -e '.result.serverInfo.name == "chorus" and .result.protocolVersion == "2025-11-25"' >/dev/null \
 	|| fail "initialize"
