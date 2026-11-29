@@ -28,8 +28,11 @@ use Psr\Log\LoggerInterface;
  * provider, or that one tool, is left out.
  */
 class ToolRegistry {
-	private const TOOL_NAME_PATTERN = '/^[a-z0-9][a-z0-9_]{0,47}$/';
-	private const APP_ID_PATTERN = '/^[a-z0-9_]{1,64}$/';
+	private const TOOL_NAME_PATTERN = '/^[a-z0-9][a-z0-9_]{0,47}$/D';
+	/** Nextcloud's app id rule (resources/app-info.xsd), at most 64 characters. */
+	private const APP_ID_PATTERN = '/^[a-z][a-z0-9_]{0,62}[a-z0-9]$/D';
+	/** MCP clients commonly refuse tool names longer than 64 characters. */
+	private const PUBLIC_NAME_PATTERN = '/^[a-z0-9][a-z0-9_]{0,63}$/D';
 
 	/** @var array<string, array{class: class-string<IToolProvider>, bundled: bool}>|null */
 	private ?array $registrations = null;
@@ -105,8 +108,11 @@ class ToolRegistry {
 	 */
 	private function catalog(IUser $user): array {
 		$context = new ToolContext($user);
-		$catalog = [];
+		/** @var array<string, array<string, array{appId: string, provider: IToolProvider, tool: ToolDefinition}>> $candidates public name => app id => entry */
+		$candidates = [];
 		foreach ($this->registrations() as $appId => $registration) {
+			// PHP turns a numeric array key such as "123" into an int.
+			$appId = (string)$appId;
 			if (!preg_match(self::APP_ID_PATTERN, $appId)) {
 				$this->logger->warning('Ignoring tool provider with invalid app id {app}', ['app' => $appId]);
 				continue;
@@ -130,12 +136,30 @@ class ToolRegistry {
 					continue;
 				}
 				$publicName = $appId . '_' . $tool->name;
-				if (isset($catalog[$publicName])) {
+				if (!preg_match(self::PUBLIC_NAME_PATTERN, $publicName)) {
+					$this->logger->warning('Ignoring tool {tool} of app {app}: the public name is invalid or longer than 64 characters', ['tool' => $publicName, 'app' => $appId]);
+					continue;
+				}
+				// Within one app the provider's own order decides: keep the first.
+				if (isset($candidates[$publicName][$appId])) {
 					$this->logger->warning('Ignoring duplicate tool {tool}', ['tool' => $publicName]);
 					continue;
 				}
-				$catalog[$publicName] = ['appId' => $appId, 'provider' => $provider, 'tool' => $tool];
+				$candidates[$publicName][$appId] = ['appId' => $appId, 'provider' => $provider, 'tool' => $tool];
 			}
+		}
+
+		// Across apps no order is meaningful (app `a` tool `b_c` and app `a_b` tool `c` are both
+		// `a_b_c`), so a name that two apps publish is dropped for all of them.
+		$catalog = [];
+		foreach ($candidates as $publicName => $byApp) {
+			if (count($byApp) > 1) {
+				$apps = array_map('strval', array_keys($byApp));
+				sort($apps, SORT_STRING);
+				$this->logger->warning('Ignoring tool {tool}: apps {apps} publish the same name', ['tool' => $publicName, 'apps' => implode(', ', $apps)]);
+				continue;
+			}
+			$catalog[$publicName] = reset($byApp);
 		}
 		return $catalog;
 	}

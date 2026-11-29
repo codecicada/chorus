@@ -11,7 +11,7 @@ differ.
 ## The contract
 
 All contract types live in the `OCA\Chorus\Provider` namespace (`lib/Provider/`), at contract
-version `0.1.0`:
+version `0.2.0`:
 
 | Type | Role |
 |---|---|
@@ -80,7 +80,11 @@ or Talk.
 In short (the spec has the details and the exact messages):
 
 - **Names.** Tool names match `^[a-z0-9][a-z0-9_]{0,47}$` and are published as
-  `<appId>_<name>`. Invalid and duplicate names are dropped with a warning.
+  `<appId>_<name>`, which must be 64 characters at most. The app id follows Nextcloud's rule
+  (`^[a-z][a-z0-9_]*[a-z0-9]$`, at most 64 characters), or Chorus ignores the provider. Invalid
+  names are dropped with a warning; of a name your app lists twice, the first is kept. When two
+  apps publish the same name (app `deck` tool `board_list`, app `deck_board` tool `list`), both
+  tools are dropped and the warning names both apps.
 - **App access.** Your tools are listed and run only for users who have your app enabled.
 - **Identity.** `callTool` runs as the signed-in user, so your services apply that user's
   permissions.
