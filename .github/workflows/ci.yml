@@ -48,6 +48,25 @@ jobs:
           docker compose logs nextcloud | tail -200
           docker compose exec -T nextcloud cat /var/www/html/data/nextcloud.log | tail -50 || true
 
+  package:
+    name: package (Nextcloud 34)
+    runs-on: ubuntu-latest
+    env:
+      NC_VERSION: '34'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Build from the pull request's head commit, not the merge commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Build the package
+        run: ./scripts/package.sh HEAD
+      - name: Install the package and run the smoke test
+        run: ./scripts/smoke-package.sh build/chorus-*.tar.gz
+      - if: failure()
+        run: |
+          docker compose -f docker-compose.package.yml logs nextcloud | tail -200
+          docker compose -f docker-compose.package.yml exec -T nextcloud cat /var/www/html/data/nextcloud.log | tail -50 || true
+
   dco:
     name: DCO sign-off
     if: github.event_name == 'pull_request'
