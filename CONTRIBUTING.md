@@ -36,6 +36,16 @@ docker compose up -d                 # Nextcloud on http://localhost:8080, admin
 ./scripts/dev.sh composer test:unit
 ```
 
+### Building and testing the package
+
+`./scripts/package.sh <tag-or-ref>` builds `build/chorus-<version>.tar.gz` with `git archive`,
+taking the version from `appinfo/info.xml`. It refuses a dirty tree, and a tag that does not
+match the version. `./scripts/smoke-package.sh build/chorus-<version>.tar.gz` installs that
+package into a fresh Nextcloud, the way an operator would (`custom_apps/chorus`, owned by
+`www-data`, directories 750, files 640, `occ app:enable chorus`), then runs the smoke test. It
+uses `docker-compose.package.yml`, apart from the development setup; remove it afterwards with
+`docker compose -f docker-compose.package.yml down -v`. CI runs both on every pull request.
+
 ## Pull requests
 
 - Keep one change per pull request.
