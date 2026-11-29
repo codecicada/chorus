@@ -113,6 +113,30 @@ rpc 6 tools/call "{\"name\":\"files_read\",\"arguments\":{\"path\":\"$FILE\"}}" 
 	| jq -e '.result.isError == true' >/dev/null || fail "files_read after delete should be a tool error"
 echo "ok   deleted file is gone"
 
+# --- Files: writes into a missing parent folder (spec: "Writes need an existing parent folder") ---
+MISSING="chorus-smoke-missing-$$"
+# missing_fail <message>: removes $MISSING in case a regression created it, then fails.
+missing_fail() {
+	rpc 14 tools/call "{\"name\":\"files_delete\",\"arguments\":{\"path\":\"$MISSING\"}}" >/dev/null || true
+	fail "$1"
+}
+
+rpc 11 tools/call "{\"name\":\"files_write\",\"arguments\":{\"path\":\"$MISSING/a.md\",\"content\":\"x\"}}" \
+	| jq -e --arg t "Parent folder not found: /$MISSING" '.result.isError == true and .result.content[0].text == $t' >/dev/null \
+	|| missing_fail "files_write into a missing folder must give 'Parent folder not found: /$MISSING'"
+echo "ok   files_write into a missing folder is refused"
+
+rpc 12 tools/call "{\"name\":\"files_create_folder\",\"arguments\":{\"path\":\"$MISSING/b\"}}" \
+	| jq -e --arg t "Parent folder not found: /$MISSING" '.result.isError == true and .result.content[0].text == $t' >/dev/null \
+	|| missing_fail "files_create_folder in a missing folder must give 'Parent folder not found: /$MISSING'"
+echo "ok   files_create_folder in a missing folder is refused"
+
+rpc 13 tools/call "{\"name\":\"files_list\",\"arguments\":{\"path\":\"$MISSING\"}}" \
+	| jq -e --arg t "Not found: /$MISSING" '.result.isError == true and .result.content[0].text == $t' >/dev/null \
+	|| missing_fail "the missing parent folder must not be created"
+echo "ok   the missing parent folder was not created"
+# --- end of missing parent folder checks ---
+
 rpc 7 tools/call '{"name":"files_read","arguments":{"path":"../admin2/x"}}' \
 	| jq -e '.result.isError == true' >/dev/null || fail "path with .. must be refused"
 echo "ok   path with .. is refused"
