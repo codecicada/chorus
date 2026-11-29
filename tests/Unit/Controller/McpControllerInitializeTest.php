@@ -47,14 +47,7 @@ class McpControllerInitializeTest extends TestCase {
 		$controller = new McpController($request, $server, $userSession, $trustedDomainHelper);
 
 		// The controller reads the body from php://input; serve it from memory for the call.
-		PhpInputStream::$body = $body;
-		stream_wrapper_unregister('php');
-		stream_wrapper_register('php', PhpInputStream::class);
-		try {
-			return $controller->handle();
-		} finally {
-			stream_wrapper_restore('php');
-		}
+		return PhpInputStream::withBody($body, static fn (): Response => $controller->handle());
 	}
 
 	/** @return array<string, mixed> */
@@ -116,32 +109,3 @@ class McpControllerInitializeTest extends TestCase {
 	}
 }
 
-/**
- * Stand-in for the php:// stream wrapper that serves php://input from memory.
- */
-class PhpInputStream {
-	public static string $body = '';
-	/** @var resource|null */
-	public $context;
-	private int $position = 0;
-
-	public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool {
-		$this->position = 0;
-		return $path === 'php://input';
-	}
-
-	public function stream_read(int $count): string {
-		$chunk = substr(self::$body, $this->position, $count);
-		$this->position += strlen($chunk);
-		return $chunk;
-	}
-
-	public function stream_eof(): bool {
-		return $this->position >= strlen(self::$body);
-	}
-
-	/** @return array<string, int> */
-	public function stream_stat(): array {
-		return ['size' => strlen(self::$body)];
-	}
-}
