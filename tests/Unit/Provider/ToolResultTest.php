@@ -38,6 +38,28 @@ class ToolResultTest extends TestCase {
 		$this->assertSame('{}', $result['content'][0]['text']);
 	}
 
+	public function testListResultIsWrappedInAnObject(): void {
+		$result = ToolResult::list([1, 2])->toArray();
+
+		$this->assertSame(['items' => [1, 2]], $result['structuredContent']);
+		$this->assertSame('{"items":[1,2]}', $result['content'][0]['text']);
+		$this->assertArrayNotHasKey('isError', $result);
+	}
+
+	public function testEmptyListEncodesItemsAsAnArray(): void {
+		$result = ToolResult::list([])->toArray();
+
+		$this->assertSame('{"items":[]}', json_encode($result['structuredContent']));
+		$this->assertSame('{"items":[]}', $result['content'][0]['text']);
+	}
+
+	public function testListDropsKeys(): void {
+		$result = ToolResult::list(['a' => 1, 'b' => 2])->toArray();
+
+		$this->assertSame(['items' => [1, 2]], $result['structuredContent']);
+		$this->assertSame('{"items":[1,2]}', $result['content'][0]['text']);
+	}
+
 	public function testErrorResult(): void {
 		$result = ToolResult::error('Not found: /x');
 

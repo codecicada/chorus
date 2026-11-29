@@ -9,7 +9,8 @@
 - [ ] New files start with the SPDX header.
 - [ ] Tool hints (`readOnly`, `destructive`, `idempotent`) match what each tool does.
 - [ ] *For maintainers:* a change to behaviour in `openspec/specs/` carries an OpenSpec change,
-  open for at least 7 days and approved by two core maintainers.
+  open for at least 7 days (unless a core maintainer opened it) and approved by two core
+  maintainers (one, while Chorus has only one).
 
 <!--
 Does this change behaviour described in openspec/specs/ (the provider contract, the MCP endpoint

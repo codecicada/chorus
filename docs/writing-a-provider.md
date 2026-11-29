@@ -11,14 +11,14 @@ differ.
 ## The contract
 
 All contract types live in the `OCA\Chorus\Provider` namespace (`lib/Provider/`), at contract
-version `0.1.0`:
+version `0.2.0`:
 
 | Type | Role |
 |---|---|
 | `RegisterToolProvidersEvent` | Chorus dispatches it to collect providers. Apps call `register($appId, $providerClass)`. |
 | `IToolProvider` | `getTools(ToolContext): list<ToolDefinition>` and `callTool(string, array, ToolContext): ToolResult`. |
 | `ToolDefinition` | Name, title, description, JSON Schema, and the hints `readOnly`, `destructive`, `idempotent`. |
-| `ToolResult` | `text()`, `data()` or `error()`. |
+| `ToolResult` | `text()`, `data()`, `list()` or `error()`. |
 | `ToolContext` | The calling user. |
 | `InvalidToolArgumentException` | Thrown by a provider for a wrong argument. The client sees the message. |
 | `Contract::VERSION` | The contract version. Chorus also advertises it as the OCS capability `chorus.providerContract`. |
@@ -68,6 +68,16 @@ class DeckToolProvider implements \OCA\Chorus\Provider\IToolProvider {
 Chorus builds the provider from the server container, so constructor injection works. It
 publishes the tool above as `deck_create_card`.
 
+## Return a result
+
+- `ToolResult::text('...')` for plain text.
+- `ToolResult::data([...])` for an object. Clients get it as `structuredContent` and as JSON text.
+- `ToolResult::list($cards)` for a list. Clients always get `{"items": [...]}`, also when the
+  list is empty. Use it rather than `data()`: `data([])` gives `{}`, so a client that reads
+  `items` would break on an empty list. Added in contract `0.2.0`; to support an older Chorus,
+  check `Contract::VERSION` and fall back to `data()`.
+- `ToolResult::error('Not found: ...')` for a failure the model can act on.
+
 ## No hard dependency on Chorus
 
 Your app does not need to require Chorus. PHP does not autoload a class to evaluate `::class` or
@@ -80,7 +90,11 @@ or Talk.
 In short (the spec has the details and the exact messages):
 
 - **Names.** Tool names match `^[a-z0-9][a-z0-9_]{0,47}$` and are published as
-  `<appId>_<name>`. Invalid and duplicate names are dropped with a warning.
+  `<appId>_<name>`, which must be 64 characters at most. The app id follows Nextcloud's rule
+  (`^[a-z][a-z0-9_]*[a-z0-9]$`, at most 64 characters), or Chorus ignores the provider. Invalid
+  names are dropped with a warning; of a name your app lists twice, the first is kept. When two
+  apps publish the same name (app `deck` tool `board_list`, app `deck_board` tool `list`), both
+  tools are dropped and the warning names both apps.
 - **App access.** Your tools are listed and run only for users who have your app enabled.
 - **Identity.** `callTool` runs as the signed-in user, so your services apply that user's
   permissions.
