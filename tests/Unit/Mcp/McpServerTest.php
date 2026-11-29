@@ -14,10 +14,13 @@ use OCA\Chorus\Provider\ToolResult;
 use OCA\Chorus\Tools\ToolRegistry;
 use OCA\Chorus\Tools\UnknownToolException;
 use OCP\App\IAppManager;
+use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IUser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
+use Psr\Log\LoggerInterface;
 
 class McpServerTest extends TestCase {
 	private ToolRegistry&MockObject $tools;
@@ -147,5 +150,39 @@ class McpServerTest extends TestCase {
 		$response = $this->server->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'ping', 'params' => [1]], $this->user);
 
 		$this->assertSame(-32602, $response['error']['code']);
+	}
+
+	// Specified in openspec/specs/provider-contract/spec.md, previously untested.
+
+	/**
+	 * Requirement: Registration through RegisterToolProvidersEvent, scenario "Methods that need no
+	 * tools do not collect providers".
+	 */
+	#[DataProvider('methodsThatNeedNoTools')]
+	public function testMethodsThatNeedNoToolsDoNotCollectProviders(string $method): void {
+		$dispatcher = $this->createMock(IEventDispatcher::class);
+		$dispatcher->expects($this->never())->method('dispatchTyped');
+		$dispatcher->expects($this->never())->method('dispatch');
+		$appManager = $this->createMock(IAppManager::class);
+		$appManager->method('getAppVersion')->willReturn('0.1.0');
+		$registry = new ToolRegistry(
+			$dispatcher,
+			$this->createMock(ContainerInterface::class),
+			$appManager,
+			$this->createMock(LoggerInterface::class),
+		);
+		$server = new McpServer($registry, $appManager);
+
+		$response = $server->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => []], $this->user);
+
+		$this->assertArrayHasKey('result', $response);
+	}
+
+	/** @return array<string, array{string}> */
+	public static function methodsThatNeedNoTools(): array {
+		return [
+			'initialize' => ['initialize'],
+			'ping' => ['ping'],
+		];
 	}
 }

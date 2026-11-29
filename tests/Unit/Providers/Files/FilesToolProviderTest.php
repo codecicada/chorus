@@ -11,11 +11,13 @@ namespace OCA\Chorus\Tests\Unit\Providers\Files;
 
 use OCA\Chorus\Provider\InvalidToolArgumentException;
 use OCA\Chorus\Provider\ToolContext;
+use OCA\Chorus\Provider\ToolResult;
 use OCA\Chorus\Providers\Files\FilesToolProvider;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
+use OCP\Files\NotPermittedException;
 use OCP\IUser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -175,5 +177,132 @@ class FilesToolProviderTest extends TestCase {
 		$this->expectException(InvalidToolArgumentException::class);
 		$this->expectExceptionMessageMatches('/^path must be a string$/');
 		$this->provider->callTool('list', $arguments, $this->context);
+	}
+
+	// Specified in openspec/specs/files-provider/spec.md, previously untested.
+
+	private function errorText(ToolResult $result): string {
+		$this->assertTrue($result->isError());
+		return $result->toArray()['content'][0]['text'];
+	}
+
+	/**
+	 * Requirement: files_list, scenario "List a folder".
+	 */
+	public function testListReturnsThePathAndTheItems(): void {
+		$file = $this->createMock(File::class);
+		$file->method('getName')->willReturn('a.md');
+		$file->method('getSize')->willReturn(12);
+		$file->method('getMimetype')->willReturn('text/markdown');
+		$file->method('getMTime')->willReturn(1767225600);
+		$sub = $this->createMock(Folder::class);
+		$sub->method('getName')->willReturn('Old');
+		$sub->method('getSize')->willReturn(0);
+		$sub->method('getMimetype')->willReturn('httpd/unix-directory');
+		$sub->method('getMTime')->willReturn(1767225600);
+		$folder = $this->createMock(Folder::class);
+		$folder->method('getDirectoryListing')->willReturn([$file, $sub]);
+		$this->home->method('get')->with('Documents')->willReturn($folder);
+
+		$result = $this->provider->callTool('list', ['path' => 'Documents'], $this->context)->toArray();
+
+		$this->assertArrayNotHasKey('isError', $result);
+		$this->assertSame([
+			'path' => '/Documents',
+			'items' => [
+				['name' => 'a.md', 'type' => 'file', 'size' => 12, 'mimetype' => 'text/markdown', 'modified' => date(DATE_ATOM, 1767225600)],
+				['name' => 'Old', 'type' => 'folder', 'size' => 0, 'mimetype' => 'httpd/unix-directory', 'modified' => date(DATE_ATOM, 1767225600)],
+			],
+		], $result['structuredContent']);
+		$this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/', $result['structuredContent']['items'][0]['modified']);
+	}
+
+	/**
+	 * Requirement: files_list, for the top folder.
+	 */
+	public function testListOfTheTopFolderListsTheHomeFolder(): void {
+		$this->home->expects($this->never())->method('get');
+		$this->home->method('getDirectoryListing')->willReturn([]);
+
+		$result = $this->provider->callTool('list', ['path' => '/'], $this->context)->toArray();
+
+		$this->assertArrayNotHasKey('isError', $result);
+		$this->assertSame('/', $result['structuredContent']['path']);
+	}
+
+	/**
+	 * Requirement: files_list, scenario "List a file".
+	 */
+	public function testListOfAFileIsNotAFolder(): void {
+		$this->home->method('get')->with('a.md')->willReturn($this->createMock(File::class));
+
+		$this->assertSame('Not a folder: /a.md', $this->errorText($this->provider->callTool('list', ['path' => 'a.md'], $this->context)));
+	}
+
+	/**
+	 * Requirement: files_create_folder, scenario "Create a folder".
+	 */
+	public function testCreateFolder(): void {
+		$this->home->method('nodeExists')->with('Projects')->willReturn(false);
+		$this->home->expects($this->once())->method('newFolder')->with('Projects');
+
+		$result = $this->provider->callTool('create_folder', ['path' => 'Projects'], $this->context)->toArray();
+
+		$this->assertArrayNotHasKey('isError', $result);
+		$this->assertSame(['path' => '/Projects'], $result['structuredContent']);
+	}
+
+	/**
+	 * Requirement: files_create_folder, scenario "Folder exists".
+	 */
+	public function testCreateFolderThatExists(): void {
+		$this->home->method('nodeExists')->with('Projects')->willReturn(true);
+		$this->home->expects($this->never())->method('newFolder');
+
+		$this->assertSame('Already exists: /Projects', $this->errorText($this->provider->callTool('create_folder', ['path' => 'Projects'], $this->context)));
+	}
+
+	/**
+	 * Requirement: files_create_folder, for the top folder.
+	 */
+	public function testCreateFolderRefusesTheTopFolder(): void {
+		$this->home->expects($this->never())->method('newFolder');
+
+		$this->expectException(InvalidToolArgumentException::class);
+		$this->expectExceptionMessage('path must name a folder');
+		$this->provider->callTool('create_folder', ['path' => '/'], $this->context);
+	}
+
+	/**
+	 * Requirement: Missing and forbidden paths are tool errors.
+	 */
+	public function testNotPermittedBecomesAToolError(): void {
+		$file = $this->createMock(File::class);
+		$file->method('delete')->willThrowException(new NotPermittedException());
+		$this->home->method('get')->with('Shared/locked.txt')->willReturn($file);
+
+		$this->assertSame('Not permitted: /Shared/locked.txt', $this->errorText($this->provider->callTool('delete', ['path' => 'Shared/locked.txt'], $this->context)));
+	}
+
+	/**
+	 * Requirement: Missing and forbidden paths are tool errors, when a folder cannot be created.
+	 */
+	public function testNotPermittedToCreateAFolderBecomesAToolError(): void {
+		$this->home->method('nodeExists')->willReturn(false);
+		$this->home->method('newFolder')->willThrowException(new NotPermittedException());
+
+		$this->assertSame('Not permitted: /Projects', $this->errorText($this->provider->callTool('create_folder', ['path' => 'Projects'], $this->context)));
+	}
+
+	/**
+	 * Requirement: files_read reads UTF-8 text of at most 1 MiB, scenario "Binary content".
+	 */
+	public function testBinaryContentErrorText(): void {
+		$file = $this->createMock(File::class);
+		$file->method('getSize')->willReturn(2);
+		$file->method('getContent')->willReturn("\xff\xfe");
+		$this->home->method('get')->with('a.bin')->willReturn($file);
+
+		$this->assertSame('Not a UTF-8 text file: /a.bin', $this->errorText($this->provider->callTool('read', ['path' => 'a.bin'], $this->context)));
 	}
 }
