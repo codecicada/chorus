@@ -1,0 +1,104 @@
+# Writing a provider
+
+A provider publishes the MCP tools of one Nextcloud app. The app implements one interface,
+`IToolProvider`, and keeps the code next to the services it calls. Chorus handles the protocol,
+the sign-in, the tool names and the checks.
+
+This guide shows how. The exact rules are in the
+[provider contract spec](../openspec/specs/provider-contract/spec.md). The spec wins where the two
+differ.
+
+## The contract
+
+All contract types live in the `OCA\Chorus\Provider` namespace (`lib/Provider/`), at contract
+version `0.1.0`:
+
+| Type | Role |
+|---|---|
+| `RegisterToolProvidersEvent` | Chorus dispatches it to collect providers. Apps call `register($appId, $providerClass)`. |
+| `IToolProvider` | `getTools(ToolContext): list<ToolDefinition>` and `callTool(string, array, ToolContext): ToolResult`. |
+| `ToolDefinition` | Name, title, description, JSON Schema, and the hints `readOnly`, `destructive`, `idempotent`. |
+| `ToolResult` | `text()`, `data()` or `error()`. |
+| `ToolContext` | The calling user. |
+| `InvalidToolArgumentException` | Thrown by a provider for a wrong argument. The client sees the message. |
+| `Contract::VERSION` | The contract version. Chorus also advertises it as the OCS capability `chorus.providerContract`. |
+
+## Register from your app
+
+```php
+// lib/AppInfo/Application.php, in register()
+$context->registerEventListener(
+    \OCA\Chorus\Provider\RegisterToolProvidersEvent::class,
+    \OCA\Deck\Mcp\RegisterToolsListener::class,
+);
+```
+
+```php
+// lib/Mcp/RegisterToolsListener.php
+class RegisterToolsListener implements IEventListener {
+    public function handle(Event $event): void {
+        if ($event instanceof \OCA\Chorus\Provider\RegisterToolProvidersEvent) {
+            $event->register('deck', DeckToolProvider::class);
+        }
+    }
+}
+```
+
+```php
+// lib/Mcp/DeckToolProvider.php
+class DeckToolProvider implements \OCA\Chorus\Provider\IToolProvider {
+    public function __construct(private CardService $cards) {}
+
+    public function getTools(ToolContext $context): array {
+        return [new ToolDefinition(
+            'create_card', 'Create a card', 'Create a card in a Deck stack.',
+            ['type' => 'object', 'required' => ['stackId', 'title'], 'properties' => [
+                'stackId' => ['type' => 'integer'], 'title' => ['type' => 'string'],
+            ]],
+        )];
+    }
+
+    public function callTool(string $name, array $arguments, ToolContext $context): ToolResult {
+        $card = $this->cards->create($arguments['title'], $arguments['stackId'], 'plain', 999, $context->getUserId());
+        return ToolResult::data($card->jsonSerialize());
+    }
+}
+```
+
+Chorus builds the provider from the server container, so constructor injection works. It
+publishes the tool above as `deck_create_card`.
+
+## No hard dependency on Chorus
+
+Your app does not need to require Chorus. PHP does not autoload a class to evaluate `::class` or
+`instanceof`. Without Chorus the event never fires, so your provider class never loads. For
+static analysis, add Chorus's `lib/Provider/` as a stub, as apps already do for classes of Files
+or Talk.
+
+## What Chorus does for you
+
+In short (the spec has the details and the exact messages):
+
+- **Names.** Tool names match `^[a-z0-9][a-z0-9_]{0,47}$` and are published as
+  `<appId>_<name>`. Invalid and duplicate names are dropped with a warning.
+- **App access.** Your tools are listed and run only for users who have your app enabled.
+- **Identity.** `callTool` runs as the signed-in user, so your services apply that user's
+  permissions.
+- **Required arguments.** Chorus checks that every key in the schema's `required` list is
+  present. You check types and values, and throw `InvalidToolArgumentException` with a message
+  written for the model.
+- **Isolation.** If your provider throws, the other providers keep working. The client gets a
+  generic tool error and the details go to the Nextcloud log.
+- **Annotations.** Your hints become MCP tool annotations. Set them honestly: clients use them
+  to decide when to ask the user.
+
+## Incubated providers
+
+Until an app ships its own provider, Chorus can carry one in `lib/Providers/<App>/`. When the app
+registers its own provider, it replaces the bundled one, and Chorus removes its copy in the next
+minor release.
+
+## Changing the contract
+
+The contract follows semantic versioning. Before 1.0.0, a minor version can break it. A change to
+the contract needs an OpenSpec change and a CHANGELOG entry; see [GOVERNANCE.md](../GOVERNANCE.md).

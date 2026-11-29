@@ -6,7 +6,7 @@
 
 *                       @yannicklescure
 
-# The provider contract: changes need an RFC (see GOVERNANCE.md).
+# The provider contract: changes need an OpenSpec change (see GOVERNANCE.md).
 /lib/Provider/          @yannicklescure
 
 # Providers

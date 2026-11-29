@@ -14,3 +14,15 @@ and versions follow [semantic versioning](https://semver.org).
 - Files provider: `files_list`, `files_read`, `files_write`, `files_create_folder`,
   `files_delete`.
 - OCS capability `chorus` with the endpoint, the contract version and the MCP protocol versions.
+- Specs in `openspec/specs/` for the provider contract, the MCP endpoint and the Files provider.
+- Provider guide in `docs/writing-a-provider.md`.
+
+### Changed
+
+- Changes to the provider contract, the MCP endpoint, a provider's tools or the security model
+  now go through an OpenSpec change instead of an RFC. The review rules are the same. Outside
+  contributors do not need to write specs.
+
+### Removed
+
+- `docs/rfcs/`. RFC-0001 now lives on as the specs and the provider guide.

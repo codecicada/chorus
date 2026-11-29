@@ -9,7 +9,7 @@ Chorus is a community project. This file says who decides what, and how.
 - **No paid product on top.** Chorus will not hold back features for a hosted or commercial
   offer. Sponsors are welcome and get a mention, not a vote.
 - **The contract is shared.** Other Nextcloud apps depend on the provider contract. Changes to it
-  go through an RFC.
+  go through an OpenSpec change.
 
 ## Roles
 
@@ -24,10 +24,15 @@ Chorus is a community project. This file says who decides what, and how.
   merges their own pull request. This rule starts to apply when Chorus has two core maintainers.
 - **Provider pull requests** need a review from that provider's maintainer, or from a core
   maintainer when the provider has none.
-- **RFCs** are for changes to the provider contract, the security model or this file. Open a pull
-  request that adds `docs/rfcs/NNNN-title.md`. It stays open for at least 7 days. It is accepted
-  when two core maintainers approve and no core maintainer objects. When maintainers disagree,
-  the core maintainers vote and the majority decides.
+- **OpenSpec changes** are for changes to behaviour that others depend on: the provider contract
+  (`lib/Provider/`), the MCP endpoint, the tools of a provider, and the security model. The
+  behaviour is written down in [`openspec/specs/`](openspec/specs/). A pull request that changes
+  it carries an OpenSpec change in `openspec/changes/<name>/`. A maintainer writes that change
+  when the author has not; see [CONTRIBUTING.md](CONTRIBUTING.md). The pull request stays open for
+  at least 7 days. It is accepted when two core maintainers approve and no core maintainer
+  objects. When maintainers disagree, the core maintainers vote and the majority decides.
+- **Bug fixes and documentation** need only a normal pull request, under the rules above. A bug
+  fix restores the behaviour the specs describe, so it needs no OpenSpec change.
 
 ## Becoming a maintainer
 
@@ -42,4 +47,6 @@ removes its copy in the next minor release.
 
 ## Changes to this file
 
-Changes to GOVERNANCE.md need an RFC.
+A pull request that changes GOVERNANCE.md needs the same review as an OpenSpec change: it stays
+open for at least 7 days, two core maintainers approve, and no core maintainer objects. It needs
+no OpenSpec change and no separate proposal document: the pull request is the proposal.

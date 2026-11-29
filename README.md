@@ -11,7 +11,7 @@ data in Nextcloud apps, as you and with your permissions.
 - **Native.** Chorus is a Nextcloud app. It needs no extra container, no Python and no separate
   sign-in. Your Nextcloud is the MCP server.
 - **Each app owns its tools.** A Nextcloud app registers its own tools through a small, versioned
-  [provider contract](docs/rfcs/0001-provider-contract.md). The team that maintains Deck maintains
+  [provider contract](openspec/specs/provider-contract/spec.md). The team that maintains Deck maintains
   the Deck tools, next to the code they call.
 - **Community-run.** No company owns Chorus and no paid product sits on top of it. Decisions follow
   [GOVERNANCE.md](GOVERNANCE.md).
@@ -53,7 +53,7 @@ auth. Use `admin` and an app password from *Settings → Security*.
 
 ## Add tools for your app
 
-Read [RFC-0001](docs/rfcs/0001-provider-contract.md). In short: implement `IToolProvider` and
+Read [Writing a provider](docs/writing-a-provider.md). In short: implement `IToolProvider` and
 register it from a listener for `RegisterToolProvidersEvent`. Your app does not need Chorus to be
 installed. Until your app ships its provider, it can live in this repository under
 `lib/Providers/<App>/`, with its own maintainer.

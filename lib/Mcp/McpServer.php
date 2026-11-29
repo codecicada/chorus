@@ -18,8 +18,8 @@ use OCP\IUser;
 /**
  * The MCP methods Chorus serves: initialize, ping, tools/list and tools/call.
  *
- * This is a small stateless handler, enough for tools. RFC-0002 decides whether Chorus moves to the
- * official PHP SDK (mcp/sdk) before it adds resources, prompts or server-to-client streams.
+ * This is a small stateless handler, enough for tools. An OpenSpec change will decide whether Chorus
+ * moves to the official PHP SDK (mcp/sdk) before it adds resources, prompts or server-to-client streams.
  */
 class McpServer {
 	/** Newest first. initialize answers with the client's version if it is in this list. */

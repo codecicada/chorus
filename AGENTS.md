@@ -1,12 +1,17 @@
 # Working in this repository
 
 Chorus is a Nextcloud app (PHP) that serves MCP tools. Read [README.md](README.md) first, then
-[docs/rfcs/0001-provider-contract.md](docs/rfcs/0001-provider-contract.md).
+the specs in [openspec/specs/](openspec/specs/) and [docs/writing-a-provider.md](docs/writing-a-provider.md).
 
 ## Rules
 
-- **Do not change the provider contract without an RFC.** The contract is every class in
-  `lib/Provider/`. Other apps depend on it.
+- **Do not change specified behaviour without an OpenSpec change.** The specs cover the provider
+  contract (every class in `lib/Provider/`), the MCP endpoint and each provider's tools. Other
+  apps depend on them. Review rules are in [GOVERNANCE.md](GOVERNANCE.md). Bug fixes that restore
+  specified behaviour and docs need no OpenSpec change.
+- **Outside contributors never need OpenSpec.** When a contributor's pull request changes
+  specified behaviour, a maintainer (or an agent working for one) writes the spec delta. Do not
+  ask the contributor to.
 - **One provider, one folder.** Provider code lives in `lib/Providers/<App>/` and touches nothing
   outside that folder, except one line in `lib/Listener/RegisterBundledProviders.php`.
 - **Prefer public APIs.** Use `OCP\...` interfaces. Call another app's internal classes only where

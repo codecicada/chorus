@@ -1,6 +1,6 @@
 ## What this changes
 
-<!-- One or two sentences. Link the issue or RFC. -->
+<!-- One or two sentences. Link the issue. -->
 
 ## Checklist
 
@@ -8,4 +8,11 @@
 - [ ] Tests cover the change (`composer test:unit`, and `scripts/smoke.sh` for the HTTP endpoint).
 - [ ] New files start with the SPDX header.
 - [ ] Tool hints (`readOnly`, `destructive`, `idempotent`) match what each tool does.
-- [ ] Changes to `lib/Provider/` (the contract) have an accepted RFC.
+- [ ] *For maintainers:* a change to behaviour in `openspec/specs/` carries an OpenSpec change,
+  open for at least 7 days and approved by two core maintainers.
+
+<!--
+Does this change behaviour described in openspec/specs/ (the provider contract, the MCP endpoint
+or a provider's tools)? You do not need to write a spec: a maintainer adds the OpenSpec change.
+See CONTRIBUTING.md.
+-->
