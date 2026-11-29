@@ -28,7 +28,7 @@
 
 ## 3. Integration
 
-- [ ] 3.1 Run `composer test:unit`, `openspec validate wrap-empty-list-tool-results --strict` and `scripts/smoke.sh` against Nextcloud
+- [x] 3.1 Run `composer test:unit`, `openspec validate wrap-empty-list-tool-results --strict` and `scripts/smoke.sh` against Nextcloud
   - tdd: no — regression check
   - Acceptance: all pass
 
