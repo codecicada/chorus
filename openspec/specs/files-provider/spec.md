@@ -1,0 +1,147 @@
+# files-provider Specification
+
+## Purpose
+
+The Files provider lets MCP clients list, read, write, create and delete in the signed-in user's
+files. Chorus bundles it under the app id `files`, and it is the reference provider for authors.
+
+## Requirements
+
+### Requirement: Five tools with honest hints
+
+The provider SHALL publish five tools with these hints: `files_list` and `files_read` readOnly; `files_write` destructive and idempotent; `files_create_folder` no hint; `files_delete` destructive and idempotent. Every tool SHALL require a string argument `path`. `files_write` SHALL also require a string argument `content`.
+
+#### Scenario: Tool list and hints
+
+- **WHEN** a user lists tools
+- **THEN** the Files tools are `files_list`, `files_read`, `files_write`, `files_create_folder` and `files_delete`
+- **AND** their `[readOnly, destructive]` hints are `list [true, false]`, `read [true, false]`, `write [false, true]`, `create_folder [false, false]`, `delete [false, true]`
+
+### Requirement: Paths are relative to the user's home folder
+
+Every tool SHALL act in the calling user's home folder. The provider SHALL split `path` on `/` and drop empty and `.` segments. `/`, `.` and the empty string SHALL name the top folder. Results and error messages SHALL show the normalized path with a leading `/`.
+
+#### Scenario: Extra slashes and dots
+
+- **WHEN** a user calls `files_read` with path `//Documents/./a.md/`
+- **THEN** the provider reads `Documents/a.md` in the user's home folder
+
+### Requirement: Paths cannot leave the home folder
+
+The provider SHALL refuse a path that has a `..` segment with the tool error `path must not contain ".."`, before it touches any file.
+
+#### Scenario: Parent segment
+
+- **WHEN** a user calls `files_read` with path `../bob/secret.txt`, `Documents/../../bob` or `/..`
+- **THEN** the client gets the tool error `path must not contain ".."`
+- **AND** no file is accessed
+
+### Requirement: Path must be a string
+
+The provider SHALL refuse a `path` that is not a string, or that contains a NUL byte, with the tool error `path must be a string`.
+
+#### Scenario: Path is a number
+
+- **WHEN** a user calls `files_list` with path `3`
+- **THEN** the client gets the tool error `path must be a string`
+
+### Requirement: files_list
+
+`files_list` SHALL return `{"path": "/<path>", "items": [...]}`. Each item SHALL hold `name`, `type` (`folder` or `file`), `size`, `mimetype` and `modified` (ISO 8601). A path that names a file SHALL give the tool error `Not a folder: /<path>`.
+
+#### Scenario: List a folder
+
+- **GIVEN** the folder `Documents` holds the file `a.md`
+- **WHEN** a user calls `files_list` with path `Documents`
+- **THEN** `structuredContent.path` is `/Documents`
+- **AND** `structuredContent.items` holds one item with `name` `a.md` and `type` `file`
+
+#### Scenario: List a file
+
+- **WHEN** a user calls `files_list` with the path of a file `a.md`
+- **THEN** the client gets the tool error `Not a folder: /a.md`
+
+### Requirement: files_read reads UTF-8 text of at most 1 MiB
+
+`files_read` SHALL return the file's content as text. A file larger than 1048576 bytes SHALL give the tool error `The file has <size> bytes. files_read reads at most 1048576 bytes.` without reading the content. Content that is not valid UTF-8 SHALL give `Not a UTF-8 text file: /<path>`. A folder SHALL give `Not a file: /<path>`.
+
+#### Scenario: Read a text file
+
+- **GIVEN** the file `a.md` contains `hi`
+- **WHEN** a user calls `files_read` with path `a.md`
+- **THEN** the client gets the text `hi`
+
+#### Scenario: File too large
+
+- **GIVEN** the file `big.bin` has 1048577 bytes
+- **WHEN** a user calls `files_read` with path `big.bin`
+- **THEN** the client gets the tool error `The file has 1048577 bytes. files_read reads at most 1048576 bytes.`
+- **AND** the content is not read
+
+#### Scenario: Binary content
+
+- **GIVEN** the file `a.bin` contains the bytes `FF FE`
+- **WHEN** a user calls `files_read` with path `a.bin`
+- **THEN** the client gets the tool error `Not a UTF-8 text file: /a.bin`
+
+### Requirement: files_write creates or replaces a text file
+
+`files_write` SHALL create the file, or replace all content of an existing file, and return `{"path": "/<path>", "size": <bytes>, "created": <bool>}`. A `content` that is not a string SHALL give `content must be a string`. The top folder SHALL give `path must name a file`. A path that names a folder SHALL give `Not a file: /<path>`.
+
+#### Scenario: Create a file
+
+- **GIVEN** `notes.md` does not exist
+- **WHEN** a user calls `files_write` with path `notes.md` and content `hello`
+- **THEN** `structuredContent` is `{"path": "/notes.md", "size": 5, "created": true}`
+
+#### Scenario: Replace a file
+
+- **GIVEN** `notes.md` exists
+- **WHEN** a user calls `files_write` with path `notes.md` and content `new`
+- **THEN** the file's content is `new`
+- **AND** `structuredContent.created` is false
+
+#### Scenario: Content is not a string
+
+- **WHEN** a user calls `files_write` with content `["x"]`
+- **THEN** the client gets the tool error `content must be a string`
+
+### Requirement: files_create_folder
+
+`files_create_folder` SHALL create the folder and return `{"path": "/<path>"}`. A path that already exists SHALL give `Already exists: /<path>`. The top folder SHALL give `path must name a folder`.
+
+#### Scenario: Create a folder
+
+- **GIVEN** `Projects` does not exist
+- **WHEN** a user calls `files_create_folder` with path `Projects`
+- **THEN** `structuredContent` is `{"path": "/Projects"}`
+
+#### Scenario: Folder exists
+
+- **GIVEN** `Projects` exists
+- **WHEN** a user calls `files_create_folder` with path `Projects`
+- **THEN** the client gets the tool error `Already exists: /Projects`
+
+### Requirement: files_delete never deletes the top folder
+
+`files_delete` SHALL delete the file or folder and return `{"deleted": "/<path>"}`. The top folder SHALL give the tool error `Refusing to delete the top folder`, and nothing SHALL be deleted.
+
+#### Scenario: Delete a file
+
+- **WHEN** a user calls `files_delete` with the path of an existing file `old.txt`
+- **THEN** `structuredContent` is `{"deleted": "/old.txt"}`
+- **AND** a later `files_read` of `old.txt` gives a tool error
+
+#### Scenario: Delete the top folder
+
+- **WHEN** a user calls `files_delete` with path `/`
+- **THEN** the client gets the tool error `Refusing to delete the top folder`
+
+### Requirement: Missing and forbidden paths are tool errors
+
+A path that does not exist SHALL give the tool error `Not found: /<path>`. A path the user may not access or change SHALL give `Not permitted: /<path>`.
+
+#### Scenario: Path does not exist
+
+- **WHEN** a user calls `files_delete` with path `gone.txt` and the file does not exist
+- **THEN** the client gets the tool error `Not found: /gone.txt`

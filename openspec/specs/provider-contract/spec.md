@@ -1,0 +1,267 @@
+# provider-contract Specification
+
+## Purpose
+
+The provider contract lets each Nextcloud app publish its own MCP tools through Chorus. It is
+every type in the `OCA\Chorus\Provider` namespace. Other apps depend on it, so it changes only
+through an OpenSpec change.
+
+## Requirements
+
+### Requirement: Registration through RegisterToolProvidersEvent
+
+Chorus SHALL collect providers by dispatching `RegisterToolProvidersEvent`. An app registers with `register($appId, $providerClass)`. Each app id has one provider: a later registration for the same app id replaces the earlier one. Chorus SHALL dispatch the event at most once per request, and only when a request lists or calls tools.
+
+#### Scenario: An app registers a provider
+
+- **GIVEN** app `deck` listens for `RegisterToolProvidersEvent` and calls `register('deck', DeckToolProvider::class)`
+- **WHEN** a user who has `deck` enabled lists tools
+- **THEN** the list contains the tools of `DeckToolProvider`, named with the prefix `deck_`
+
+#### Scenario: Methods that need no tools do not collect providers
+
+- **WHEN** a client sends `initialize` or `ping`
+- **THEN** Chorus does not dispatch `RegisterToolProvidersEvent`
+
+### Requirement: Registration needs no hard dependency on Chorus
+
+An app SHALL be able to register a provider without requiring Chorus. Registering uses only `::class` and `instanceof`, which do not load a class, and the event fires only when Chorus is installed.
+
+#### Scenario: Chorus is not installed
+
+- **GIVEN** an app registers a listener for `RegisterToolProvidersEvent`
+- **WHEN** Chorus is not installed
+- **THEN** the event never fires and the app's provider class is never loaded
+
+### Requirement: Providers are built from the server container
+
+Chorus SHALL build each registered provider class from the Nextcloud server container, so constructor injection works. A class that cannot be built, or that does not implement `IToolProvider`, SHALL be skipped and logged. The other providers SHALL still be listed.
+
+#### Scenario: A registered class does not exist
+
+- **GIVEN** app `broken` registers a class that does not exist and app `demo` registers a working provider
+- **WHEN** a user who has both apps enabled lists tools
+- **THEN** the list contains the tools of `demo` only
+- **AND** Chorus logs the failure of `broken`
+
+### Requirement: IToolProvider
+
+A provider SHALL implement `getTools(ToolContext): list<ToolDefinition>` and `callTool(string $name, array $arguments, ToolContext): ToolResult`. Chorus SHALL call `getTools` on every tools/list and tools/call request. Chorus SHALL pass `callTool` the tool name without the app id prefix.
+
+#### Scenario: Chorus calls the provider with the unprefixed name
+
+- **GIVEN** app `demo` publishes a tool `echo`
+- **WHEN** user `alice` calls `demo_echo` with `{"text": "hi"}`
+- **THEN** the provider's `callTool` receives the name `echo`, the arguments `{"text": "hi"}` and a context for `alice`
+
+### Requirement: ToolDefinition
+
+A `ToolDefinition` SHALL carry a name, a title, a description, an input schema and the hints `readOnly`, `destructive` and `idempotent`. Each hint SHALL default to false.
+
+#### Scenario: Hints default to false
+
+- **WHEN** a provider creates a `ToolDefinition` without hints
+- **THEN** `readOnly`, `destructive` and `idempotent` are false
+
+### Requirement: Published tool entries
+
+Each tools/list entry SHALL hold the public name, the title, the description, the input schema and the annotations. Chorus SHALL set the schema's `type` to `object`. A schema without `properties`, or with empty `properties`, SHALL be published with `"properties": {}`.
+
+#### Scenario: A tool without arguments
+
+- **GIVEN** a tool with the input schema `{"type": "object"}`
+- **WHEN** a user lists tools
+- **THEN** the tool's `inputSchema` encodes as `{"type":"object","properties":{}}`
+
+### Requirement: Hints map to MCP annotations
+
+Chorus SHALL publish the annotations `title` (the tool title), `readOnlyHint` (= readOnly), `destructiveHint` (= destructive and not readOnly), `idempotentHint` (= idempotent or readOnly) and `openWorldHint` (always false: the tools act on this Nextcloud instance only).
+
+#### Scenario: A read-only tool
+
+- **GIVEN** a tool with title `Echo`, `readOnly` true and the other hints false
+- **WHEN** a user lists tools
+- **THEN** its annotations are `{"title": "Echo", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}`
+
+#### Scenario: A destructive, idempotent tool
+
+- **GIVEN** a tool with `readOnly` false, `destructive` true and `idempotent` true
+- **WHEN** a user lists tools
+- **THEN** `readOnlyHint` is false, `destructiveHint` is true and `idempotentHint` is true
+
+#### Scenario: readOnly overrides destructive
+
+- **GIVEN** a tool with `readOnly` true and `destructive` true
+- **WHEN** a user lists tools
+- **THEN** `destructiveHint` is false
+
+### Requirement: ToolResult
+
+A provider SHALL return a `ToolResult` built with `text()`, `data()` or `error()`. `text()` SHALL give one text content item. `data()` SHALL give `structuredContent` and the same data as JSON text; a non-empty list SHALL be wrapped as `{"items": [...]}` and an empty array SHALL encode as `{}`. `error()` SHALL give one text content item and `isError: true`.
+
+#### Scenario: Text result
+
+- **WHEN** a provider returns `ToolResult::text('hello')`
+- **THEN** the client gets `{"content": [{"type": "text", "text": "hello"}]}`
+
+#### Scenario: Data result
+
+- **WHEN** a provider returns `ToolResult::data(['path' => '/a', 'size' => 3])`
+- **THEN** `structuredContent` is `{"path": "/a", "size": 3}`
+- **AND** the text content is `{"path":"/a","size":3}`
+- **AND** the result has no `isError`
+
+#### Scenario: List data is wrapped
+
+- **WHEN** a provider returns `ToolResult::data([1, 2])`
+- **THEN** `structuredContent` is `{"items": [1, 2]}`
+
+#### Scenario: Empty data
+
+- **WHEN** a provider returns `ToolResult::data([])`
+- **THEN** `structuredContent` and the text content are both `{}`
+
+#### Scenario: Error result
+
+- **WHEN** a provider returns `ToolResult::error('Not found: /x')`
+- **THEN** the client gets `{"content": [{"type": "text", "text": "Not found: /x"}], "isError": true}`
+
+### Requirement: ToolContext carries the signed-in user
+
+Chorus SHALL pass providers a `ToolContext` holding the user who calls the tool, who is also the signed-in user of the request. The app's own services therefore apply that user's permissions.
+
+#### Scenario: A tool runs as the caller
+
+- **WHEN** user `alice` calls a tool
+- **THEN** the provider gets a `ToolContext` whose `getUserId()` returns `alice`
+
+### Requirement: InvalidToolArgumentException reaches the client
+
+When a provider throws `InvalidToolArgumentException`, Chorus SHALL return its message to the client as a tool error.
+
+#### Scenario: A provider rejects an argument
+
+- **WHEN** a provider throws `InvalidToolArgumentException('text must be a string')`
+- **THEN** the client gets a tool error with the text `text must be a string`
+
+### Requirement: Tool naming
+
+Chorus SHALL publish a tool as `<appId>_<name>`. The provider's tool name SHALL match `^[a-z0-9][a-z0-9_]{0,47}$`. Chorus SHALL drop, and log a warning for, a tool whose name does not match and an entry that is not a `ToolDefinition`.
+
+#### Scenario: Prefixing
+
+- **WHEN** app `deck` publishes a tool `create_card`
+- **THEN** clients see it as `deck_create_card`
+
+#### Scenario: Invalid entries are dropped
+
+- **GIVEN** app `demo` returns a valid tool `echo`, a tool named `Bad Name` and a value that is not a `ToolDefinition`
+- **WHEN** a user lists tools
+- **THEN** only `demo_echo` is listed
+- **AND** Chorus logs a warning for each dropped entry
+
+### Requirement: App id check
+
+Chorus SHALL ignore, and log a warning for, a provider whose app id does not match `^[a-z0-9_]{1,64}$`.
+
+#### Scenario: Invalid app id
+
+- **WHEN** a provider is registered for the app id `My-App`
+- **THEN** none of its tools are listed or callable
+- **AND** Chorus logs a warning
+
+### Requirement: Duplicate tool names
+
+When two tools have the same public name, Chorus SHALL keep the first one it collects and drop the others with a warning.
+
+#### Scenario: A provider publishes the same tool twice
+
+- **GIVEN** app `demo` returns the tool `echo` twice
+- **WHEN** a user lists tools
+- **THEN** `demo_echo` is listed once
+- **AND** Chorus logs a warning
+
+### Requirement: Tools only for users who have the app enabled
+
+Chorus SHALL list and run an app's tools only for users who have that app enabled. A call to a tool of an app the user has not enabled SHALL be treated as a call to an unknown tool.
+
+#### Scenario: The app is disabled for the user
+
+- **GIVEN** app `demo` is not enabled for user `alice`
+- **WHEN** `alice` lists tools
+- **THEN** no `demo_` tool is listed
+
+#### Scenario: Calling a tool of a disabled app
+
+- **GIVEN** app `demo` is not enabled for user `alice`
+- **WHEN** `alice` calls `demo_echo`
+- **THEN** Chorus refuses it as an unknown tool and does not call the provider
+
+### Requirement: Unknown tools
+
+A call to a name that is not in the caller's tool list SHALL be refused with the message `Unknown tool: <name>`, and no provider SHALL be called.
+
+#### Scenario: Unknown tool name
+
+- **WHEN** a user calls `nope`
+- **THEN** the call is refused with `Unknown tool: nope`
+
+### Requirement: Required-argument check
+
+Before calling a provider, Chorus SHALL check that every string key in the schema's `required` list is present in the arguments. A missing key SHALL give the tool error `Missing required argument: <key>`, and the provider SHALL NOT be called. Chorus SHALL NOT check types or values: the provider does.
+
+#### Scenario: A required argument is missing
+
+- **GIVEN** tool `demo_echo` requires `text`
+- **WHEN** a user calls `demo_echo` with `{}`
+- **THEN** the client gets the tool error `Missing required argument: text`
+- **AND** the provider is not called
+
+### Requirement: A failing provider is isolated
+
+A failure in one provider SHALL NOT affect the others. If `getTools` throws, Chorus SHALL log the error and leave that provider's tools out. If `callTool` throws anything other than `InvalidToolArgumentException`, Chorus SHALL log it and return the tool error `The tool failed. The Nextcloud log has the details.`, without the exception message.
+
+#### Scenario: getTools throws
+
+- **GIVEN** the provider of app `demo` throws from `getTools`
+- **WHEN** a user lists tools
+- **THEN** no `demo_` tool is listed
+- **AND** Chorus logs an error
+
+#### Scenario: callTool throws
+
+- **GIVEN** the provider throws `RuntimeException('password hunter2')` from `callTool`
+- **WHEN** a user calls the tool
+- **THEN** the client gets the tool error `The tool failed. The Nextcloud log has the details.`
+- **AND** the text does not contain `hunter2`
+- **AND** Chorus logs an error
+
+### Requirement: Bundled providers yield to the app's own provider
+
+Chorus MAY carry a provider for an app in `lib/Providers/<App>/` and register it as bundled. When the app registers its own provider, Chorus SHALL use the app's provider, whatever order the listeners run in. When the app registers none, Chorus SHALL use the bundled provider.
+
+#### Scenario: The app registers after the bundled provider
+
+- **GIVEN** Chorus registers a bundled provider for `deck`
+- **WHEN** app `deck` registers its own provider
+- **THEN** Chorus uses the app's provider
+
+#### Scenario: The app registers before the bundled provider
+
+- **GIVEN** app `deck` registers its own provider
+- **WHEN** Chorus then registers a bundled provider for `deck`
+- **THEN** Chorus uses the app's provider
+
+#### Scenario: The app registers no provider
+
+- **WHEN** Chorus registers a bundled provider for `files` and app `files` registers none
+- **THEN** Chorus uses the bundled provider
+
+### Requirement: Contract version
+
+The contract SHALL carry a semantic version in `Contract::VERSION`, today `0.1.0`. Chorus SHALL advertise it in the OCS capabilities as `chorus.providerContract`. Before 1.0.0, a minor version MAY break the contract. Each break SHALL raise the version and have a CHANGELOG entry.
+
+#### Scenario: A provider app reads the version
+
+- **WHEN** a client reads the OCS capabilities
+- **THEN** `chorus.providerContract` is `0.1.0`
