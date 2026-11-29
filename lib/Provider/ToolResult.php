@@ -31,13 +31,26 @@ final class ToolResult {
 	}
 
 	/**
-	 * Structured data. Clients get it as structuredContent and as JSON text.
+	 * Structured data. Clients get it as structuredContent and as JSON text. For a list, use list():
+	 * data([]) gives {}.
 	 *
 	 * @param array<mixed> $data a list is wrapped as {"items": [...]}, because MCP requires an object
 	 */
 	public static function data(array $data): self {
 		$structured = array_is_list($data) && $data !== [] ? ['items' => $data] : $data;
 		$text = json_encode($structured === [] ? new \stdClass() : $structured, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+		return new self($text, $structured, false);
+	}
+
+	/**
+	 * A list. Clients always get {"items": [...]}, also when the list is empty, where data([])
+	 * would give {}.
+	 *
+	 * @param array<mixed> $items keys are dropped, so items is always a JSON array
+	 */
+	public static function list(array $items): self {
+		$structured = ['items' => array_values($items)];
+		$text = json_encode($structured, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 		return new self($text, $structured, false);
 	}
 

@@ -16,6 +16,8 @@ and versions follow [semantic versioning](https://semver.org).
 - OCS capability `chorus` with the endpoint, the contract version and the MCP protocol versions.
 - Specs in `openspec/specs/` for the provider contract, the MCP endpoint and the Files provider.
 - Provider guide in `docs/writing-a-provider.md`.
+- Provider contract 0.2.0: `ToolResult::list()` always gives `{"items": [...]}`, also for an
+  empty list, where `data([])` gives `{}`.
 
 ### Changed
 
