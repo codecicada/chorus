@@ -165,4 +165,50 @@ class ToolRegistryTest extends TestCase {
 		$this->expectException(UnknownToolException::class);
 		$registry->callTool('demo_echo', ['text' => 'hi'], $this->user);
 	}
+
+	// Specified in openspec/specs/provider-contract/spec.md, previously untested.
+
+	/**
+	 * Requirement: App id check.
+	 */
+	public function testAProviderWithAnInvalidAppIdIsIgnoredAndLogged(): void {
+		$this->registered = ['My-App' => FakeProvider::class];
+		$this->enabledApps = ['My-App' => true];
+		$this->logger->expects($this->atLeastOnce())->method('warning')
+			->with($this->stringContains('invalid app id'), ['app' => 'My-App']);
+		$registry = $this->registry();
+
+		$this->assertSame([], $registry->listTools($this->user));
+		try {
+			$registry->callTool('My-App_echo', ['text' => 'hi'], $this->user);
+			$this->fail('A tool of a provider with an invalid app id must not be callable');
+		} catch (UnknownToolException) {
+		}
+		$this->assertSame([], $this->provider->calls);
+	}
+
+	/**
+	 * Requirement: Hints map to MCP annotations, scenario "readOnly overrides destructive".
+	 */
+	public function testReadOnlyOverridesDestructive(): void {
+		$this->provider->tools = [new ToolDefinition('peek', 'Peek', 'Reads.', ['type' => 'object'], readOnly: true, destructive: true)];
+
+		$annotations = $this->registry()->listTools($this->user)[0]['annotations'];
+
+		$this->assertTrue($annotations['readOnlyHint']);
+		$this->assertFalse($annotations['destructiveHint']);
+	}
+
+	/**
+	 * Requirement: Hints map to MCP annotations, scenario "A destructive, idempotent tool".
+	 */
+	public function testDestructiveIdempotentToolHints(): void {
+		$this->provider->tools = [new ToolDefinition('wipe', 'Wipe', 'Wipes.', ['type' => 'object'], destructive: true, idempotent: true)];
+
+		$annotations = $this->registry()->listTools($this->user)[0]['annotations'];
+
+		$this->assertFalse($annotations['readOnlyHint']);
+		$this->assertTrue($annotations['destructiveHint']);
+		$this->assertTrue($annotations['idempotentHint']);
+	}
 }
