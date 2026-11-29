@@ -16,5 +16,5 @@ namespace OCA\Chorus\Provider;
  * the contract need an accepted OpenSpec change (openspec/specs/provider-contract/spec.md).
  */
 final class Contract {
-	public const VERSION = '0.1.0';
+	public const VERSION = '0.2.0';
 }
