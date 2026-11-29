@@ -97,7 +97,7 @@ Chorus SHALL publish the annotations `title` (the tool title), `readOnlyHint` (=
 
 ### Requirement: ToolResult
 
-A provider SHALL return a `ToolResult` built with `text()`, `data()` or `error()`. `text()` SHALL give one text content item. `data()` SHALL give `structuredContent` and the same data as JSON text; a non-empty list SHALL be wrapped as `{"items": [...]}` and an empty array SHALL encode as `{}`. `error()` SHALL give one text content item and `isError: true`.
+A provider SHALL return a `ToolResult` built with `text()`, `data()`, `list()` or `error()`. `data()` and `list()` SHALL give `structuredContent` and the same JSON as text. `data()` SHALL wrap a non-empty list as `{"items": [...]}`. `list()` SHALL always give `{"items": [...]}`, even for an empty list. `error()` SHALL set `isError: true`.
 
 #### Scenario: Text result
 
@@ -120,6 +120,23 @@ A provider SHALL return a `ToolResult` built with `text()`, `data()` or `error()
 
 - **WHEN** a provider returns `ToolResult::data([])`
 - **THEN** `structuredContent` and the text content are both `{}`
+
+#### Scenario: List result
+
+- **WHEN** a provider returns `ToolResult::list([1, 2])`
+- **THEN** `structuredContent` is `{"items": [1, 2]}`
+- **AND** the text content is `{"items":[1,2]}`
+- **AND** the result has no `isError`
+
+#### Scenario: Empty list result
+
+- **WHEN** a provider returns `ToolResult::list([])`
+- **THEN** `structuredContent` and the text content are both `{"items":[]}`
+
+#### Scenario: List keys are dropped
+
+- **WHEN** a provider returns `ToolResult::list(['a' => 1, 'b' => 2])`
+- **THEN** `structuredContent` is `{"items": [1, 2]}`
 
 #### Scenario: Error result
 
@@ -259,9 +276,9 @@ Chorus MAY carry a provider for an app in `lib/Providers/<App>/` and register it
 
 ### Requirement: Contract version
 
-The contract SHALL carry a semantic version in `Contract::VERSION`, today `0.1.0`. Chorus SHALL advertise it in the OCS capabilities as `chorus.providerContract`. Before 1.0.0, a minor version MAY break the contract. Each break SHALL raise the version and have a CHANGELOG entry.
+The contract SHALL carry a semantic version in `Contract::VERSION`, today `0.2.0`. Chorus SHALL advertise it in the OCS capabilities as `chorus.providerContract`. Before 1.0.0, a minor version MAY break the contract. Each break SHALL raise the version and have a CHANGELOG entry.
 
 #### Scenario: A provider app reads the version
 
 - **WHEN** a client reads the OCS capabilities
-- **THEN** `chorus.providerContract` is `0.1.0`
+- **THEN** `chorus.providerContract` is `0.2.0`
