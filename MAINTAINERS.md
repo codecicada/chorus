@@ -9,7 +9,8 @@ See [GOVERNANCE.md](GOVERNANCE.md) for what each role means.
 | Yannick Lescure | [@yannicklescure](https://github.com/yannicklescure) |
 
 Chorus is looking for a second core maintainer. Until then, the no-self-merge rule in
-GOVERNANCE.md does not apply yet.
+GOVERNANCE.md does not apply yet, and the one core maintainer may approve an OpenSpec change or a
+change to GOVERNANCE.md alone.
 
 ## Provider maintainers
 
