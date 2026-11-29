@@ -49,11 +49,8 @@ class McpController extends Controller {
 			return $this->jsonRpcError(Http::STATUS_FORBIDDEN, JsonRpcException::INVALID_REQUEST, 'Origin not allowed');
 		}
 
-		$protocolVersion = $this->request->getHeader('MCP-Protocol-Version');
-		if ($protocolVersion !== '' && !$this->server->isSupportedProtocolVersion($protocolVersion)) {
-			return $this->jsonRpcError(Http::STATUS_BAD_REQUEST, JsonRpcException::INVALID_REQUEST, 'Unsupported MCP-Protocol-Version: ' . $protocolVersion);
-		}
-
+		// Defence in depth: Nextcloud's sign-in middleware answers unauthenticated requests with 401
+		// before this controller runs.
 		$user = $this->userSession->getUser();
 		if ($user === null) {
 			return $this->jsonRpcError(Http::STATUS_UNAUTHORIZED, JsonRpcException::INVALID_REQUEST, 'Not signed in');
@@ -63,6 +60,13 @@ class McpController extends Controller {
 			$message = json_decode((string)file_get_contents('php://input'), true, 64, JSON_THROW_ON_ERROR);
 		} catch (\JsonException) {
 			return $this->jsonRpcError(Http::STATUS_BAD_REQUEST, JsonRpcException::PARSE_ERROR, 'Parse error');
+		}
+
+		// An initialize request negotiates the version in its body, so it ignores the header.
+		$isInitialize = is_array($message) && ($message['method'] ?? null) === 'initialize' && array_key_exists('id', $message);
+		$protocolVersion = $this->request->getHeader('MCP-Protocol-Version');
+		if (!$isInitialize && $protocolVersion !== '' && !$this->server->isSupportedProtocolVersion($protocolVersion)) {
+			return $this->jsonRpcError(Http::STATUS_BAD_REQUEST, JsonRpcException::INVALID_REQUEST, 'Unsupported MCP-Protocol-Version: ' . $protocolVersion);
 		}
 
 		$response = $this->server->handle($message, $user);
