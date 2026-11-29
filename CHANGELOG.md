@@ -21,6 +21,10 @@ and versions follow [semantic versioning](https://semver.org).
 
 ### Changed
 
+- Provider contract 0.2.0: the public tool name `<appId>_<name>` must match
+  `^[a-z0-9][a-z0-9_]*$` and be 64 characters at most; app ids follow Nextcloud's rule
+  (`^[a-z][a-z0-9_]*[a-z0-9]$`, so none starts or ends with `_`); when two apps publish the same
+  public name, both tools are dropped instead of keeping the first one collected.
 - Changes to the provider contract, the MCP endpoint, a provider's tools or the security model
   now go through an OpenSpec change instead of an RFC. The review rules are the same. Outside
   contributors do not need to write specs.
