@@ -17,8 +17,8 @@ tools. Chorus uses [OpenSpec](https://github.com/Fission-AI/OpenSpec) to change 
 - When your pull request changes that behaviour, a maintainer writes the OpenSpec change (the
   spec delta) and adds it to your pull request or to a follow-up. You do not need to install or
   learn OpenSpec.
-- Such a pull request stays open for at least 7 days and needs two core maintainers. See
-  [GOVERNANCE.md](GOVERNANCE.md).
+- Such a pull request stays open for at least 7 days and needs two core maintainers (one, while
+  Chorus has only one). See [GOVERNANCE.md](GOVERNANCE.md).
 - Bug fixes and documentation need no OpenSpec change.
 - If you want to write the OpenSpec change yourself, you are welcome to: `openspec new change
   <name>`, then follow the rules in [`openspec/config.yaml`](openspec/config.yaml).

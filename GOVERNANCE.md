@@ -30,7 +30,10 @@ Chorus is a community project. This file says who decides what, and how.
   it carries an OpenSpec change in `openspec/changes/<name>/`. A maintainer writes that change
   when the author has not; see [CONTRIBUTING.md](CONTRIBUTING.md). The pull request stays open for
   at least 7 days. It is accepted when two core maintainers approve and no core maintainer
-  objects. When maintainers disagree, the core maintainers vote and the majority decides.
+  objects. The two-approval rule starts to apply when Chorus has two core maintainers. Until
+  then, the one core maintainer may approve alone, after the same 7 days. A provider maintainer
+  does not count as a second approver. When maintainers disagree, the core maintainers vote and
+  the majority decides.
 - **Bug fixes and documentation** need only a normal pull request, under the rules above. A bug
   fix restores the behaviour the specs describe, so it needs no OpenSpec change.
 
@@ -48,5 +51,7 @@ removes its copy in the next minor release.
 ## Changes to this file
 
 A pull request that changes GOVERNANCE.md needs the same review as an OpenSpec change: it stays
-open for at least 7 days, two core maintainers approve, and no core maintainer objects. It needs
+open for at least 7 days, two core maintainers approve, and no core maintainer objects. Until
+Chorus has two core maintainers, the one core maintainer may approve alone, as for an OpenSpec
+change. It needs
 no OpenSpec change and no separate proposal document: the pull request is the proposal.
