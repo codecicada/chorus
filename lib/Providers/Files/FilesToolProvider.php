@@ -1,0 +1,173 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 Chorus contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\Chorus\Providers\Files;
+
+use OCA\Chorus\Provider\InvalidToolArgumentException;
+use OCA\Chorus\Provider\IToolProvider;
+use OCA\Chorus\Provider\ToolContext;
+use OCA\Chorus\Provider\ToolDefinition;
+use OCA\Chorus\Provider\ToolResult;
+use OCP\Files\File;
+use OCP\Files\Folder;
+use OCP\Files\IRootFolder;
+use OCP\Files\Node;
+use OCP\Files\NotFoundException;
+use OCP\Files\NotPermittedException;
+
+/**
+ * Create, read, update and delete in the user's files, through the public OCP\Files API.
+ *
+ * Files is part of Nextcloud server, so this provider stays in Chorus. It is also the reference
+ * example for provider authors.
+ */
+class FilesToolProvider implements IToolProvider {
+	public const MAX_READ_BYTES = 1048576;
+
+	public function __construct(
+		private IRootFolder $rootFolder,
+	) {
+	}
+
+	public function getTools(ToolContext $context): array {
+		$path = [
+			'type' => 'string',
+			'description' => 'Path in the user\'s files, for example "Documents/notes.md". Use "/" for the top folder.',
+		];
+		$pathOnly = ['type' => 'object', 'properties' => ['path' => $path], 'required' => ['path']];
+
+		return [
+			new ToolDefinition('list', 'List a folder', 'List the files and folders in one folder.', $pathOnly, readOnly: true),
+			new ToolDefinition('read', 'Read a text file', 'Read a UTF-8 text file of at most 1 MiB.', $pathOnly, readOnly: true),
+			new ToolDefinition(
+				'write',
+				'Write a text file',
+				'Create a text file, or replace all content of an existing one. The parent folder must exist.',
+				[
+					'type' => 'object',
+					'properties' => ['path' => $path, 'content' => ['type' => 'string', 'description' => 'The complete new content.']],
+					'required' => ['path', 'content'],
+				],
+				destructive: true,
+				idempotent: true,
+			),
+			new ToolDefinition('create_folder', 'Create a folder', 'Create a folder. The parent folder must exist.', $pathOnly),
+			new ToolDefinition(
+				'delete',
+				'Delete a file or folder',
+				'Delete a file or folder. With the Deleted files app enabled, it moves to the trash and the user can restore it.',
+				$pathOnly,
+				destructive: true,
+				idempotent: true,
+			),
+		];
+	}
+
+	public function callTool(string $name, array $arguments, ToolContext $context): ToolResult {
+		$path = $this->path($arguments['path'] ?? null);
+		$home = $this->rootFolder->getUserFolder($context->getUserId());
+
+		try {
+			return match ($name) {
+				'list' => $this->list($home, $path),
+				'read' => $this->read($home, $path),
+				'write' => $this->write($home, $path, $arguments['content'] ?? null),
+				'create_folder' => $this->createFolder($home, $path),
+				'delete' => $this->delete($home, $path),
+				default => throw new InvalidToolArgumentException('Unknown tool: ' . $name),
+			};
+		} catch (NotFoundException) {
+			return ToolResult::error('Not found: /' . $path);
+		} catch (NotPermittedException) {
+			return ToolResult::error('Not permitted: /' . $path);
+		}
+	}
+
+	/**
+	 * Normalizes a path relative to the user's home. Rejects ".." so a path cannot leave the home folder.
+	 */
+	private function path(mixed $path): string {
+		if (!is_string($path) || str_contains($path, "\0")) {
+			throw new InvalidToolArgumentException('path must be a string');
+		}
+		$segments = array_values(array_filter(explode('/', $path), static fn (string $s): bool => $s !== '' && $s !== '.'));
+		if (in_array('..', $segments, true)) {
+			throw new InvalidToolArgumentException('path must not contain ".."');
+		}
+		return implode('/', $segments);
+	}
+
+	private function list(Folder $home, string $path): ToolResult {
+		$folder = $path === '' ? $home : $home->get($path);
+		if (!$folder instanceof Folder) {
+			return ToolResult::error('Not a folder: /' . $path);
+		}
+		$items = array_map(static fn (Node $node): array => [
+			'name' => $node->getName(),
+			'type' => $node instanceof Folder ? 'folder' : 'file',
+			'size' => $node->getSize(),
+			'mimetype' => $node->getMimetype(),
+			'modified' => date(DATE_ATOM, $node->getMTime()),
+		], $folder->getDirectoryListing());
+		return ToolResult::data(['path' => '/' . $path, 'items' => $items]);
+	}
+
+	private function read(Folder $home, string $path): ToolResult {
+		$file = $home->get($path);
+		if (!$file instanceof File) {
+			return ToolResult::error('Not a file: /' . $path);
+		}
+		if ($file->getSize() > self::MAX_READ_BYTES) {
+			return ToolResult::error(sprintf('The file has %d bytes. files_read reads at most %d bytes.', $file->getSize(), self::MAX_READ_BYTES));
+		}
+		$content = $file->getContent();
+		if (!mb_check_encoding($content, 'UTF-8')) {
+			return ToolResult::error('Not a UTF-8 text file: /' . $path);
+		}
+		return ToolResult::text($content);
+	}
+
+	private function write(Folder $home, string $path, mixed $content): ToolResult {
+		if (!is_string($content)) {
+			throw new InvalidToolArgumentException('content must be a string');
+		}
+		if ($path === '') {
+			throw new InvalidToolArgumentException('path must name a file');
+		}
+		if ($home->nodeExists($path)) {
+			$file = $home->get($path);
+			if (!$file instanceof File) {
+				return ToolResult::error('Not a file: /' . $path);
+			}
+			$file->putContent($content);
+			return ToolResult::data(['path' => '/' . $path, 'size' => strlen($content), 'created' => false]);
+		}
+		$home->newFile($path, $content);
+		return ToolResult::data(['path' => '/' . $path, 'size' => strlen($content), 'created' => true]);
+	}
+
+	private function createFolder(Folder $home, string $path): ToolResult {
+		if ($path === '') {
+			throw new InvalidToolArgumentException('path must name a folder');
+		}
+		if ($home->nodeExists($path)) {
+			return ToolResult::error('Already exists: /' . $path);
+		}
+		$home->newFolder($path);
+		return ToolResult::data(['path' => '/' . $path]);
+	}
+
+	private function delete(Folder $home, string $path): ToolResult {
+		if ($path === '') {
+			throw new InvalidToolArgumentException('Refusing to delete the top folder');
+		}
+		$home->get($path)->delete();
+		return ToolResult::data(['deleted' => '/' . $path]);
+	}
+}

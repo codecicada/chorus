@@ -1,0 +1,31 @@
+{
+    "name": "codecicada/chorus",
+    "description": "Chorus for Nextcloud: an MCP server inside Nextcloud, with tools contributed by each app",
+    "type": "project",
+    "license": "AGPL-3.0-or-later",
+    "require": {
+        "php": ">=8.2"
+    },
+    "require-dev": {
+        "nextcloud/ocp": "^34.0",
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "OCA\\Chorus\\": "lib/",
+            "OCA\\Chorus\\Tests\\": "tests/",
+            "OCP\\": "vendor/nextcloud/ocp/OCP/",
+            "NCU\\": "vendor/nextcloud/ocp/NCU/"
+        }
+    },
+    "scripts": {
+        "lint": "find lib tests -name '*.php' -print0 | xargs -0 -n1 php -l",
+        "test:unit": "phpunit"
+    },
+    "config": {
+        "platform": {
+            "php": "8.2"
+        },
+        "sort-packages": true
+    }
+}

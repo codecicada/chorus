@@ -1,0 +1,67 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 Chorus contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\Chorus\Provider;
+
+/**
+ * The result of one tool call.
+ *
+ * Use error() for a failure the model can act on, for example "Not found: Documents/x.md". The
+ * model reads the message and can correct its next call.
+ */
+final class ToolResult {
+	/**
+	 * @param array<string, mixed>|null $structured
+	 */
+	private function __construct(
+		private readonly string $text,
+		private readonly ?array $structured,
+		private readonly bool $isError,
+	) {
+	}
+
+	public static function text(string $text): self {
+		return new self($text, null, false);
+	}
+
+	/**
+	 * Structured data. Clients get it as structuredContent and as JSON text.
+	 *
+	 * @param array<mixed> $data a list is wrapped as {"items": [...]}, because MCP requires an object
+	 */
+	public static function data(array $data): self {
+		$structured = array_is_list($data) && $data !== [] ? ['items' => $data] : $data;
+		$text = json_encode($structured === [] ? new \stdClass() : $structured, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+		return new self($text, $structured, false);
+	}
+
+	public static function error(string $message): self {
+		return new self($message, null, true);
+	}
+
+	public function isError(): bool {
+		return $this->isError;
+	}
+
+	/**
+	 * The MCP CallToolResult.
+	 *
+	 * @return array{content: list<array{type: string, text: string}>, structuredContent?: array<string, mixed>|\stdClass, isError?: true}
+	 */
+	public function toArray(): array {
+		$result = ['content' => [['type' => 'text', 'text' => $this->text]]];
+		if ($this->structured !== null) {
+			$result['structuredContent'] = $this->structured === [] ? new \stdClass() : $this->structured;
+		}
+		if ($this->isError) {
+			$result['isError'] = true;
+		}
+		return $result;
+	}
+}

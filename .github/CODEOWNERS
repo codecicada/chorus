@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Chorus contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Core maintainers own everything by default. Each provider folder names its own maintainers.
+# Keep this file in step with MAINTAINERS.md.
+
+*                       @yannicklescure
+
+# The provider contract: changes need an RFC (see GOVERNANCE.md).
+/lib/Provider/          @yannicklescure
+
+# Providers
+/lib/Providers/Files/   @yannicklescure
