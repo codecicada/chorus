@@ -148,6 +148,10 @@ class FilesToolProvider implements IToolProvider {
 			$file->putContent($content);
 			return ToolResult::data(['path' => '/' . $path, 'size' => strlen($content), 'created' => false]);
 		}
+		$parentError = $this->checkParentFolder($home, $path);
+		if ($parentError !== null) {
+			return $parentError;
+		}
 		$home->newFile($path, $content);
 		return ToolResult::data(['path' => '/' . $path, 'size' => strlen($content), 'created' => true]);
 	}
@@ -159,8 +163,51 @@ class FilesToolProvider implements IToolProvider {
 		if ($home->nodeExists($path)) {
 			return ToolResult::error('Already exists: /' . $path);
 		}
+		$parentError = $this->checkParentFolder($home, $path);
+		if ($parentError !== null) {
+			return $parentError;
+		}
 		$home->newFolder($path);
 		return ToolResult::data(['path' => '/' . $path]);
+	}
+
+	/**
+	 * Returns a tool error when the parent of a normalized path is missing or is not a folder.
+	 * Nextcloud itself would create missing parents for newFolder() and refuse newFile() with
+	 * NotPermittedException, so the provider checks first.
+	 */
+	private function checkParentFolder(Folder $home, string $path): ?ToolResult {
+		$slash = strrpos($path, '/');
+		if ($slash === false) {
+			return null;
+		}
+		$parent = substr($path, 0, $slash);
+		try {
+			$node = $home->get($parent);
+		} catch (NotFoundException) {
+			// A file higher up makes the parent impossible to create; name that file instead.
+			$file = $this->nearestFileAncestor($home, $parent);
+			return ToolResult::error($file === null ? 'Parent folder not found: /' . $parent : 'Not a folder: /' . $file);
+		}
+		if (!$node instanceof Folder) {
+			return ToolResult::error('Not a folder: /' . $parent);
+		}
+		return null;
+	}
+
+	/**
+	 * Walks up from a missing path and returns the first existing ancestor if it is a file.
+	 */
+	private function nearestFileAncestor(Folder $home, string $path): ?string {
+		while (($slash = strrpos($path, '/')) !== false) {
+			$path = substr($path, 0, $slash);
+			try {
+				return $home->get($path) instanceof Folder ? null : $path;
+			} catch (NotFoundException) {
+				// Keep walking up.
+			}
+		}
+		return null;
 	}
 
 	private function delete(Folder $home, string $path): ToolResult {

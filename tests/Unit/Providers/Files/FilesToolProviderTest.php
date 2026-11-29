@@ -16,6 +16,7 @@ use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
+use OCP\Files\NotPermittedException;
 use OCP\IUser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -135,5 +136,96 @@ class FilesToolProviderTest extends TestCase {
 
 		$this->assertTrue($result->isError());
 		$this->assertSame('Not found: /gone.txt', $result->toArray()['content'][0]['text']);
+	}
+
+	// Writes need an existing parent folder (files-provider spec).
+
+	/** @return array<string, array{string, array<string, string>, string}> */
+	public static function creatingTools(): array {
+		return [
+			'write' => ['write', ['content' => 'x'], 'newFile'],
+			'create_folder' => ['create_folder', [], 'newFolder'],
+		];
+	}
+
+	/** @param array<string, string> $extra */
+	#[DataProvider('creatingTools')]
+	public function testCreateRefusesAMissingParentFolder(string $tool, array $extra, string $creator): void {
+		$this->home->method('nodeExists')->willReturn(false);
+		$this->home->method('get')->with('missing')->willThrowException(new NotFoundException());
+		$this->home->expects($this->never())->method($creator);
+
+		$result = $this->provider->callTool($tool, ['path' => 'missing/a'] + $extra, $this->context);
+
+		$this->assertTrue($result->isError());
+		$this->assertSame('Parent folder not found: /missing', $result->toArray()['content'][0]['text']);
+	}
+
+	/** @param array<string, string> $extra */
+	#[DataProvider('creatingTools')]
+	public function testCreateRefusesAParentThatIsAFile(string $tool, array $extra, string $creator): void {
+		$this->home->method('nodeExists')->willReturn(false);
+		$this->home->method('get')->with('notes.md')->willReturn($this->createMock(File::class));
+		$this->home->expects($this->never())->method($creator);
+
+		$result = $this->provider->callTool($tool, ['path' => 'notes.md/a'] + $extra, $this->context);
+
+		$this->assertTrue($result->isError());
+		$this->assertSame('Not a folder: /notes.md', $result->toArray()['content'][0]['text']);
+	}
+
+	/** @param array<string, string> $extra */
+	#[DataProvider('creatingTools')]
+	public function testCreateWorksInAnExistingNestedFolder(string $tool, array $extra, string $creator): void {
+		$this->home->method('nodeExists')->with('Documents/Notes/a')->willReturn(false);
+		$this->home->method('get')->with('Documents/Notes')->willReturn($this->createMock(Folder::class));
+		$this->home->expects($this->once())->method($creator)->with('Documents/Notes/a');
+
+		$result = $this->provider->callTool($tool, ['path' => 'Documents/Notes/a'] + $extra, $this->context);
+
+		$this->assertFalse($result->isError());
+		$this->assertSame('/Documents/Notes/a', $result->toArray()['structuredContent']['path']);
+	}
+
+	/** @param array<string, string> $extra */
+	#[DataProvider('creatingTools')]
+	public function testCreateNamesAFileHigherUp(string $tool, array $extra, string $creator): void {
+		$this->home->method('nodeExists')->willReturn(false);
+		$this->home->method('get')->willReturnCallback(fn (string $p) => match ($p) {
+			'notes.md' => $this->createMock(File::class),
+			default => throw new NotFoundException(),
+		});
+		$this->home->expects($this->never())->method($creator);
+
+		$result = $this->provider->callTool($tool, ['path' => 'notes.md/x/a'] + $extra, $this->context);
+
+		$this->assertSame('Not a folder: /notes.md', $result->toArray()['content'][0]['text']);
+	}
+
+	/** @param array<string, string> $extra */
+	#[DataProvider('creatingTools')]
+	public function testCreateKeepsTheNearestMissingParentInTheMessage(string $tool, array $extra, string $creator): void {
+		$this->home->method('nodeExists')->willReturn(false);
+		$this->home->method('get')->willReturnCallback(fn (string $p) => match ($p) {
+			'Documents' => $this->createMock(Folder::class),
+			default => throw new NotFoundException(),
+		});
+		$this->home->expects($this->never())->method($creator);
+
+		$result = $this->provider->callTool($tool, ['path' => 'Documents/x/y/a'] + $extra, $this->context);
+
+		$this->assertSame('Parent folder not found: /Documents/x/y', $result->toArray()['content'][0]['text']);
+	}
+
+	/** @param array<string, string> $extra */
+	#[DataProvider('creatingTools')]
+	public function testCreateReportsAForbiddenParentAsNotPermitted(string $tool, array $extra, string $creator): void {
+		$this->home->method('nodeExists')->willReturn(false);
+		$this->home->method('get')->with('private')->willThrowException(new NotPermittedException());
+		$this->home->expects($this->never())->method($creator);
+
+		$result = $this->provider->callTool($tool, ['path' => 'private/a'] + $extra, $this->context);
+
+		$this->assertSame('Not permitted: /private/a', $result->toArray()['content'][0]['text']);
 	}
 }
