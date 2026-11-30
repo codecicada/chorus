@@ -38,9 +38,11 @@ rules:
     - Lead with a 3-bullet TL;DR
   design:
     - "ADR format only: Context, Decision, Consequences, Alternatives. No tutorials."
+    - Name the existing seam the change extends; each new module, dependency, config key or migration names the spec scenario that needs it
   specs:
     - Terse requirements; let Given/When/Then scenarios carry the detail
   tasks:
     - Atomic tasks, 2-5 minutes each, with file paths and verification steps
     - Include acceptance criteria per task
     - "Under each task, declare `- tdd: yes|no — <reason>` at propose; a done `tdd: yes` task records `- red: <command> → <failing line>` from before the fix"
+    - A task that would duplicate existing behaviour refactors its owner instead, and says so
