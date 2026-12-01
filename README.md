@@ -45,6 +45,23 @@ docker compose up -d
 Then point your MCP client at `http://localhost:8080/index.php/apps/chorus/mcp` with HTTP Basic
 auth. Use `admin` and an app password from *Settings → Security*.
 
+## Grants
+
+Every user starts with `read` on every app: only read-only tools are listed. An admin grants
+more, per app, with `occ`:
+
+```bash
+occ chorus:grant:set files write --group=staff   # a group: the highest of a user's groups counts
+occ chorus:grant:set files delete --user=alice   # a user: overrides the user's groups
+occ chorus:grant:set files read --default        # the app's default for everyone else
+occ chorus:grant:remove files --user=alice
+occ chorus:grant:list [files] [--output=json]
+```
+
+Levels are `none`, `read`, `write` and `delete`, and each includes the ones below it. A tool needs
+`read` if it is read-only, `delete` if it is destructive (`files_write` can overwrite, so it needs
+`delete`), and `write` otherwise.
+
 ## Tools today
 
 | App | Tools | Where the code lives |
@@ -60,8 +77,9 @@ installed. Until your app ships its provider, it can live in this repository und
 
 ## Roadmap
 
-1. Provider contract 0.1 and the Files provider. **(this scaffold)**
-2. Per-user grants: an admin sets read, write and delete rights per user and per app.
+1. Provider contract 0.1 and the Files provider. **(done)**
+2. Per-user grants: an admin sets read, write and delete rights per user and per app. **(done,
+   with `occ`; an admin settings page is still to come)**
 3. Incubated providers with full create, read, update and delete: Notes, Calendar, Contacts, Deck,
    Tasks.
 4. OAuth 2.1 sign-in for MCP clients, next to app passwords.

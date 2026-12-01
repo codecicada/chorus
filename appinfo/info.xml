@@ -18,7 +18,7 @@ sign-in and the permission checks.
 
 **Status:** early development. Do not use it on a production instance yet.
     ]]></description>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
     <licence>agpl</licence>
     <author homepage="https://github.com/codecicada/chorus">Chorus contributors</author>
     <bugs>https://github.com/codecicada/chorus/issues</bugs>
@@ -30,4 +30,10 @@ sign-in and the permission checks.
         <php min-version="8.2"/>
         <nextcloud min-version="34" max-version="35"/>
     </dependencies>
+
+    <commands>
+        <command>OCA\Chorus\Command\GrantSet</command>
+        <command>OCA\Chorus\Command\GrantRemove</command>
+        <command>OCA\Chorus\Command\GrantList</command>
+    </commands>
 </info>

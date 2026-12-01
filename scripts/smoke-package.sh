@@ -40,4 +40,6 @@ compose exec -T -u www-data nextcloud sh -c '
 
 occ app:enable chorus
 
-NC_URL="http://localhost:${NC_PORT:-8080}" ./scripts/smoke.sh
+NC_URL="http://localhost:${NC_PORT:-8080}" \
+	SMOKE_OCC="docker compose -f docker-compose.package.yml exec -T -u www-data nextcloud php /var/www/html/occ" \
+	./scripts/smoke.sh

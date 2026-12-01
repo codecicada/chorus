@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Tests\Unit\Mcp;
 
+use OCA\Chorus\Grants\GrantResolver;
 use OCA\Chorus\Mcp\McpServer;
 use OCA\Chorus\Provider\ToolResult;
 use OCA\Chorus\Tools\ToolRegistry;
@@ -170,6 +171,7 @@ class McpServerTest extends TestCase {
 			$this->createMock(ContainerInterface::class),
 			$appManager,
 			$this->createMock(LoggerInterface::class),
+			$this->createMock(GrantResolver::class),
 		);
 		$server = new McpServer($registry, $appManager);
 

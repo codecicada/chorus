@@ -3,12 +3,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # End-to-end check of the MCP endpoint against a running Nextcloud (docker compose up -d).
-# Needs curl and jq. Settings: NC_URL (default http://localhost:8080), NC_USER, NC_PASSWORD.
+# Needs curl and jq. Settings: NC_URL (default http://localhost:8080), NC_USER, NC_PASSWORD,
+# SMOKE_OCC (the command that runs occ in that Nextcloud).
 set -eu
 
 NC_URL="${NC_URL:-http://localhost:8080}"
 NC_USER="${NC_USER:-admin}"
 NC_PASSWORD="${NC_PASSWORD:-admin}"
+SMOKE_OCC="${SMOKE_OCC:-docker compose exec -T -u www-data nextcloud php /var/www/html/occ}"
 ENDPOINT="$NC_URL/index.php/apps/chorus/mcp"
 FILE="chorus-smoke-$$.txt"
 
@@ -93,6 +95,32 @@ rpc 1 initialize '{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo"
 	| jq -e '.result.serverInfo.name == "chorus" and .result.protocolVersion == "2025-11-25"' >/dev/null \
 	|| fail "initialize"
 echo "ok   initialize"
+
+# --- Grants (spec: grants) -----------------------------------------------------------------
+# occ <args...>: runs occ in the Nextcloud under test.
+occ() { $SMOKE_OCC "$@"; }
+# A user grant overrides any group grant or default left on a dev instance.
+occ chorus:grant:set files read --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set"
+trap 'occ chorus:grant:remove files --user="$NC_USER" >/dev/null 2>&1 || true' EXIT
+
+rpc 15 tools/list '{}' \
+	| jq -e '[.result.tools[].name] | (index("files_read") != null) and (index("files_write") == null) and (index("files_create_folder") == null) and (index("files_delete") == null)' >/dev/null \
+	|| fail "with grant read, tools/list must hold files_read and no write or delete tool"
+echo "ok   grant read hides the write and delete tools"
+
+rpc 16 tools/call "{\"name\":\"files_delete\",\"arguments\":{\"path\":\"$FILE\"}}" \
+	| jq -e '.error.code == -32602 and .error.message == "Unknown tool: files_delete"' >/dev/null \
+	|| fail "with grant read, files_delete must be refused as an unknown tool"
+echo "ok   grant read refuses files_delete as an unknown tool"
+
+occ chorus:grant:list files --output=json \
+	| jq -e --arg u "$NC_USER" 'index({"app": "files", "target": "user", "id": $u, "level": "read"}) != null' >/dev/null \
+	|| fail "occ chorus:grant:list must show the user grant"
+echo "ok   occ chorus:grant:list"
+
+occ chorus:grant:set files delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set delete"
+echo "ok   granted delete on files to $NC_USER"
+# --- end of grants -------------------------------------------------------------------------
 
 rpc 2 tools/list '{}' | jq -e '[.result.tools[].name] | index("files_write") != null' >/dev/null || fail "tools/list has no files_write"
 echo "ok   tools/list"

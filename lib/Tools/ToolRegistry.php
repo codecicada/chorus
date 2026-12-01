@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Tools;
 
+use OCA\Chorus\Grants\GrantResolver;
+use OCA\Chorus\Grants\Level;
 use OCA\Chorus\Provider\InvalidToolArgumentException;
 use OCA\Chorus\Provider\IToolProvider;
 use OCA\Chorus\Provider\RegisterToolProvidersEvent;
@@ -29,8 +31,8 @@ use Psr\Log\LoggerInterface;
  */
 class ToolRegistry {
 	private const TOOL_NAME_PATTERN = '/^[a-z0-9][a-z0-9_]{0,47}$/D';
-	/** Nextcloud's app id rule (resources/app-info.xsd), at most 64 characters. */
-	private const APP_ID_PATTERN = '/^[a-z][a-z0-9_]{0,62}[a-z0-9]$/D';
+	/** Nextcloud's app id rule (resources/app-info.xsd), at most 64 characters. The grant commands use it too. */
+	public const APP_ID_PATTERN = '/^[a-z][a-z0-9_]{0,62}[a-z0-9]$/D';
 	/** MCP clients commonly refuse tool names longer than 64 characters. */
 	private const PUBLIC_NAME_PATTERN = '/^[a-z0-9][a-z0-9_]{0,63}$/D';
 
@@ -42,6 +44,7 @@ class ToolRegistry {
 		private ContainerInterface $container,
 		private IAppManager $appManager,
 		private LoggerInterface $logger,
+		private GrantResolver $grants,
 	) {
 	}
 
@@ -160,6 +163,16 @@ class ToolRegistry {
 				continue;
 			}
 			$catalog[$publicName] = reset($byApp);
+		}
+
+		// Grants come after the collision check, so they never decide which tool keeps a name.
+		// Chorus never calls a provider for a tool above the caller's grant.
+		$grants = [];
+		foreach ($catalog as $publicName => $entry) {
+			$grant = $grants[$entry['appId']] ??= $this->grants->effective($user, $entry['appId']);
+			if (!$grant->allows(Level::forTool($entry['tool']))) {
+				unset($catalog[$publicName]);
+			}
 		}
 		return $catalog;
 	}

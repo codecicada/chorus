@@ -29,7 +29,7 @@ annotations.
 6. **Storage.** Table `chorus_grants` (`target_type` `user|group|default`, `target_id`, `app_id`,
    `level`), unique on the first three. Needed by "Effective grant" scenarios; one query per
    request loads the user's rows, their groups' rows and the defaults. Migration
-   `Version000100Date20261130000000`; `appinfo/info.xml` rises to `0.2.0` so existing installs
+   `Version000200Date20261130000000`; `appinfo/info.xml` rises to `0.2.0` so existing installs
    run it.
 7. **Cleanup.** Listeners for `UserDeletedEvent` and `GroupDeletedEvent` delete the target's rows,
    needed by "Grants of deleted users and groups are removed". A user re-created under the same
