@@ -12,7 +12,7 @@
 
 ## 2. Integration and docs
 
-- [ ] 2.1 In `scripts/smoke.sh`, on the smoke card before it is deleted: add a comment, add a reply, list them newest first, update the first, delete the reply; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
+- [x] 2.1 In `scripts/smoke.sh`, on the smoke card before it is deleted: add a comment, add a reply, list them newest first, update the first, delete the reply; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
   - tdd: no — integration through the real Deck app
   - Acceptance: the checks pass on Deck 1.18.7 and 1.19.3
 - [x] 2.2 README tool table and CHANGELOG `Unreleased`
