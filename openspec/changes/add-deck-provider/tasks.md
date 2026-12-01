@@ -19,7 +19,7 @@
 - [x] 2.1 Install Deck in the dev hook, the dev healthcheck and `scripts/smoke-package.sh`; verify with `docker compose up -d --wait` on 34 and 35
   - tdd: no — environment setup
   - Acceptance: Deck is enabled on Nextcloud 34 and 35 in both setups
-- [ ] 2.2 In `scripts/smoke.sh`, grant `delete` on `deck`; create a board with two stacks through Deck's REST API (the tools do not create boards); create a card with a description and due date, list it, rename it and check the description and due date stay, mark it done, move it to the second stack, delete it and check it is gone; delete the board in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
+- [x] 2.2 In `scripts/smoke.sh`, grant `delete` on `deck`; create a board with two stacks through Deck's REST API (the tools do not create boards); create a card with a description and due date, list it, rename it and check the description and due date stay, mark it done, move it to the second stack, delete it and check it is gone; delete the board in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
   - tdd: no — integration through the real Deck app
   - Acceptance: every new smoke check passes on Nextcloud 34 and 35
 - [x] 2.3 Docs: README provider table and roadmap, MAINTAINERS.md, `.github/CODEOWNERS`, CHANGELOG `Unreleased`
