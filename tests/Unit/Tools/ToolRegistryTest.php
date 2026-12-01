@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Tests\Unit\Tools;
 
+use OCA\Chorus\Grants\GrantResolver;
+use OCA\Chorus\Grants\Level;
 use OCA\Chorus\Provider\RegisterToolProvidersEvent;
 use OCA\Chorus\Provider\ToolDefinition;
 use OCA\Chorus\Tools\ToolRegistry;
@@ -34,6 +36,9 @@ class ToolRegistryTest extends TestCase {
 	private array $enabledApps = ['demo' => true];
 	/** @var array<string, FakeProvider> provider class => instance, for tests with several providers */
 	private array $providers = [];
+	/** @var array<string, Level> app id => effective grant; apps not listed get delete, so earlier tests see every tool */
+	private array $grants = [];
+	private ?GrantResolver $grantResolver = null;
 
 	protected function setUp(): void {
 		$this->provider = new FakeProvider();
@@ -59,7 +64,12 @@ class ToolRegistryTest extends TestCase {
 			FakeProvider::class => $this->provider,
 			default => new \stdClass(),
 		});
-		return new ToolRegistry($dispatcher, $container, $this->appManager, $this->logger);
+		if ($this->grantResolver === null) {
+			$this->grantResolver = $this->createMock(GrantResolver::class);
+			$this->grantResolver->method('effective')
+				->willReturnCallback(fn (IUser $user, string $appId): Level => $this->grants[$appId] ?? Level::Delete);
+		}
+		return new ToolRegistry($dispatcher, $container, $this->appManager, $this->logger, $this->grantResolver);
 	}
 
 	public function testListsToolsWithAppPrefixAndAnnotations(): void {
@@ -342,5 +352,84 @@ class ToolRegistryTest extends TestCase {
 		$this->assertFalse($annotations['readOnlyHint']);
 		$this->assertTrue($annotations['destructiveHint']);
 		$this->assertTrue($annotations['idempotentHint']);
+	}
+
+	/**
+	 * A read, a write and a delete tool, as in the Files provider.
+	 */
+	private function useToolsOfEveryLevel(): void {
+		$this->provider->tools = [
+			FakeProvider::echoTool(),
+			new ToolDefinition('create', 'Create', 'Write level.', ['type' => 'object']),
+			new ToolDefinition('remove', 'Remove', 'Delete level.', ['type' => 'object'], destructive: true, idempotent: true),
+		];
+	}
+
+	/**
+	 * @return array<string, array{Level, list<string>}>
+	 */
+	public static function grantsAndVisibleTools(): array {
+		return [
+			'none' => [Level::None, []],
+			'read' => [Level::Read, ['demo_echo']],
+			'write' => [Level::Write, ['demo_echo', 'demo_create']],
+			'delete' => [Level::Delete, ['demo_echo', 'demo_create', 'demo_remove']],
+		];
+	}
+
+	/**
+	 * @param list<string> $expected
+	 */
+	#[DataProvider('grantsAndVisibleTools')]
+	public function testListsOnlyToolsTheGrantAllows(Level $grant, array $expected): void {
+		$this->useToolsOfEveryLevel();
+		$this->grants = ['demo' => $grant];
+
+		$names = array_column($this->registry()->listTools($this->user), 'name');
+
+		$this->assertSame($expected, $names);
+	}
+
+	public function testRefusesAToolAboveTheGrantWithoutCallingTheProvider(): void {
+		$this->useToolsOfEveryLevel();
+		$this->grants = ['demo' => Level::Read];
+
+		try {
+			$this->registry()->callTool('demo_remove', [], $this->user);
+			$this->fail('demo_remove must not be callable with a read grant');
+		} catch (UnknownToolException $e) {
+			$this->assertSame('Unknown tool: demo_remove', $e->getMessage());
+		}
+		$this->assertSame([], $this->provider->calls);
+	}
+
+	public function testAToolHiddenByAGrantStillCollides(): void {
+		$deck = new class extends FakeProvider {
+		};
+		$deck->tools = [new ToolDefinition('board_list', 'Board list', 'From app deck.', ['type' => 'object'])];
+		$deckBoard = new class extends FakeProvider {
+		};
+		$deckBoard->tools = [new ToolDefinition('list', 'List', 'From app deck_board.', ['type' => 'object'], readOnly: true)];
+		$this->providers = [$deck::class => $deck, $deckBoard::class => $deckBoard];
+		$this->registered = ['deck' => $deck::class, 'deck_board' => $deckBoard::class];
+		$this->enabledApps = ['deck' => true, 'deck_board' => true];
+		$this->grants = ['deck' => Level::None, 'deck_board' => Level::Delete];
+
+		$names = array_column($this->registry()->listTools($this->user), 'name');
+
+		$this->assertSame([], $names);
+	}
+
+	public function testAsksForTheGrantOfEachAppWithTheCaller(): void {
+		$asked = [];
+		$this->grantResolver = $this->createMock(GrantResolver::class);
+		$this->grantResolver->method('effective')->willReturnCallback(function (IUser $user, string $appId) use (&$asked): Level {
+			$asked[] = [$user->getUID(), $appId];
+			return Level::Read;
+		});
+
+		$this->registry()->listTools($this->user);
+
+		$this->assertSame([['alice', 'demo']], $asked);
 	}
 }

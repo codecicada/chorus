@@ -11,7 +11,7 @@ differ.
 ## The contract
 
 All contract types live in the `OCA\Chorus\Provider` namespace (`lib/Provider/`), at contract
-version `0.2.0`:
+version `0.3.0`:
 
 | Type | Role |
 |---|---|
@@ -96,6 +96,11 @@ In short (the spec has the details and the exact messages):
   apps publish the same name (app `deck` tool `board_list`, app `deck_board` tool `list`), both
   tools are dropped and the warning names both apps.
 - **App access.** Your tools are listed and run only for users who have your app enabled.
+- **Grants.** An admin grants each user `none`, `read`, `write` or `delete` on your app; with no
+  grant a user has `read`. Your hints set the level a tool needs: `readOnly` needs `read`,
+  `destructive` needs `delete`, anything else needs `write`. A tool above the user's grant is
+  not listed, and a call to it is refused as unknown before it reaches your provider. You do not
+  check grants yourself, and `ToolContext` does not carry them. Since contract `0.3.0`.
 - **Identity.** `callTool` runs as the signed-in user, so your services apply that user's
   permissions.
 - **Required arguments.** Chorus checks that every key in the schema's `required` list is
@@ -104,7 +109,8 @@ In short (the spec has the details and the exact messages):
 - **Isolation.** If your provider throws, the other providers keep working. The client gets a
   generic tool error and the details go to the Nextcloud log.
 - **Annotations.** Your hints become MCP tool annotations. Set them honestly: clients use them
-  to decide when to ask the user.
+  to decide when to ask the user, and Chorus uses them to decide who may call the tool. A tool
+  that deletes or overwrites data without `destructive` is open to users who only have `write`.
 
 ## Incubated providers
 
