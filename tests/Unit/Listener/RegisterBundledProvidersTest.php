@@ -1,0 +1,27 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 Chorus contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\Chorus\Tests\Unit\Listener;
+
+use OCA\Chorus\Listener\RegisterBundledProviders;
+use OCA\Chorus\Provider\RegisterToolProvidersEvent;
+use OCA\Chorus\Providers\Calendar\CalendarToolProvider;
+use OCA\Chorus\Providers\Files\FilesToolProvider;
+use PHPUnit\Framework\TestCase;
+
+class RegisterBundledProvidersTest extends TestCase {
+	public function testRegistersEveryBundledProvider(): void {
+		$event = new RegisterToolProvidersEvent();
+		(new RegisterBundledProviders())->handle($event);
+		$this->assertSame([
+			'files' => ['class' => FilesToolProvider::class, 'bundled' => true],
+			'calendar' => ['class' => CalendarToolProvider::class, 'bundled' => true],
+		], $event->getProviders());
+	}
+}

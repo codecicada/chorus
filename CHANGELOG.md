@@ -5,6 +5,16 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Calendar provider, bundled under the app id `calendar` (listed for users with the Calendar app
+  enabled): `calendar_list_calendars`, `calendar_list_events`, `calendar_create_event`,
+  `calendar_update_event`, `calendar_delete_event`, and the same for tasks (VTODO). Plain fields
+  and ISO 8601 times; no attendees, so no invitations are sent. Updates and deletes go through
+  Nextcloud's CalDAV server as the user, so calendar permissions and the trash bin apply. A
+  user with no grant on `calendar` can list but not create, change or delete.
+- The dev stack and the package smoke test install the Calendar app.
+
 ## 0.2.0 - 2026-12-01
 
 ### Added

@@ -6,6 +6,10 @@
 services:
   nextcloud:
     image: nextcloud:${NC_VERSION:-35}-apache
+    # Docker creates custom_apps as root to hold the Chorus mounts below. Hand it to the web server
+    # user first, so the post-installation hook can install the Calendar app from the app store.
+    entrypoint: ["sh", "-c", "mkdir -p /var/www/html/custom_apps && chown www-data:www-data /var/www/html/custom_apps && exec /entrypoint.sh \"$$@\"", "--"]
+    command: ["apache2-foreground"]
     ports:
       - "${NC_PORT:-8080}:80"
     environment:
@@ -24,8 +28,9 @@ services:
       - ./img:/var/www/html/custom_apps/chorus/img:ro
       - ./docker/hooks/post-installation:/docker-entrypoint-hooks.d/post-installation:ro
     healthcheck:
-      # occ refuses to run as root, so the check runs as the web server user.
-      test: ["CMD-SHELL", "runuser -u www-data -- php /var/www/html/occ app:list --enabled --output=json | grep -q '\"chorus\"'"]
+      # occ refuses to run as root, so the check runs as the web server user. Healthy means Chorus
+      # and Calendar are both enabled.
+      test: ["CMD-SHELL", "runuser -u www-data -- php /var/www/html/occ app:list --enabled --output=json | grep -q '\"chorus\"' && runuser -u www-data -- php /var/www/html/occ app:list --enabled --output=json | grep -q '\"calendar\"'"]
       interval: 5s
       timeout: 10s
       retries: 60
