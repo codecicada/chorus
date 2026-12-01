@@ -5,6 +5,15 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Notes provider, bundled under the app id `notes` (listed for users with the Notes app
+  enabled): `notes_list`, `notes_read`, `notes_create`, `notes_update`, `notes_delete`. Title,
+  Markdown content, category and favorite; a missing title comes from the content. Notes has no
+  public API, so the provider calls the Notes app's `NotesService` (written against Notes 6.1.1).
+  A deleted note goes to the Files trash bin.
+- The dev stack and the package smoke test install the Notes app.
+
 ## 0.4.0 - 2026-12-01
 
 ### Added
