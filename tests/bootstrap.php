@@ -11,3 +11,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../vendor/autoload.php';
 // Private OC\ interfaces that some OCP interfaces extend.
 require_once __DIR__ . '/stubs/OC/Hooks/Emitter.php';
+// Stubs of the Notes app, which nextcloud/ocp does not ship; the Notes provider mocks them.
+foreach (glob(__DIR__ . '/stubs/OCA/Notes/Service/*.php') ?: [] as $stub) {
+	require_once $stub;
+}

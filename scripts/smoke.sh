@@ -131,6 +131,7 @@ cleanup() {
 	occ chorus:grant:remove files --default >/dev/null 2>&1 || true
 	occ chorus:grant:remove calendar --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove contacts --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove notes --user="$NC_USER" >/dev/null 2>&1 || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE "$TASKS_URL" 2>/dev/null || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
 		"$NC_URL/ocs/v2.php/cloud/users/$SMOKE_USER" 2>/dev/null || true
@@ -374,5 +375,40 @@ tool 56 contacts_delete_contact "{\"addressBook\":\"contacts\",\"id\":\"$CONTACT
 	| jq -e --arg t "Not found: contact $CONTACT_ID" '.isError == true and .content[0].text == $t' >/dev/null \
 	|| fail "a deleted contact must be gone"
 echo "ok   contacts_delete_contact, and the contact is gone"
+
+# --- Notes provider (spec: notes-provider) ----------------------------------------------------
+occ chorus:grant:set notes delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set notes"
+
+NOTE=$(tool 60 notes_create "{\"title\":\"Chorus smoke $$\",\"content\":\"milk-$$ and eggs\",\"category\":\"Chorus smoke\"}")
+NOTE_ID=$(printf '%s' "$NOTE" | jq -r '.structuredContent.id // empty')
+[ -n "$NOTE_ID" ] || fail "notes_create: $NOTE"
+printf '%s' "$NOTE" | jq -e --arg t "Chorus smoke $$" '.structuredContent.title == $t and .structuredContent.category == "Chorus smoke"' >/dev/null \
+	|| fail "notes_create must keep the title and category: $NOTE"
+echo "ok   notes_create"
+
+tool 61 notes_list "{\"query\":\"milk-$$\"}" \
+	| jq -e --argjson id "$NOTE_ID" '.structuredContent.items | (map(.id) == [$id]) and (.[0] | has("content") | not)' >/dev/null \
+	|| fail "notes_list must find the note by its content, without content"
+echo "ok   notes_list finds it"
+
+tool 62 notes_update "{\"id\":$NOTE_ID,\"content\":\"milk-$$, bread\"}" \
+	| jq -e --arg t "Chorus smoke $$" --arg c "milk-$$, bread" '.structuredContent.content == $c and .structuredContent.title == $t and .structuredContent.category == "Chorus smoke"' >/dev/null \
+	|| fail "notes_update must change the content and keep the title and category"
+tool 63 notes_read "{\"id\":$NOTE_ID}" | jq -e --arg c "milk-$$, bread" '.structuredContent.content == $c' >/dev/null \
+	|| fail "notes_read must return the new content"
+echo "ok   notes_update changes only the content; notes_read sees it"
+
+FROM=$(tool 64 notes_create "{\"content\":\"# Plan $$ for Monday\\nsecond line\"}")
+FROM_ID=$(printf '%s' "$FROM" | jq -r '.structuredContent.id // empty')
+printf '%s' "$FROM" | jq -e --arg t "Plan $$ for Monday" '.structuredContent.title == $t' >/dev/null \
+	|| fail "notes_create without a title must take it from the content: $FROM"
+echo "ok   notes_create takes the title from the content"
+
+for id in "$NOTE_ID" "$FROM_ID"; do
+	tool 65 notes_delete "{\"id\":$id}" | jq -e --argjson id "$id" '.structuredContent.deleted == $id' >/dev/null || fail "notes_delete $id"
+	tool 66 notes_read "{\"id\":$id}" | jq -e --arg t "Not found: note $id" '.isError == true and .content[0].text == $t' >/dev/null \
+		|| fail "a deleted note must be gone"
+done
+echo "ok   notes_delete, and the notes are gone"
 
 echo "All smoke checks passed."

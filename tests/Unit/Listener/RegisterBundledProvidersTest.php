@@ -14,6 +14,7 @@ use OCA\Chorus\Provider\RegisterToolProvidersEvent;
 use OCA\Chorus\Providers\Calendar\CalendarToolProvider;
 use OCA\Chorus\Providers\Contacts\ContactsToolProvider;
 use OCA\Chorus\Providers\Files\FilesToolProvider;
+use OCA\Chorus\Providers\Notes\NotesToolProvider;
 use PHPUnit\Framework\TestCase;
 
 class RegisterBundledProvidersTest extends TestCase {
@@ -24,6 +25,7 @@ class RegisterBundledProvidersTest extends TestCase {
 			'files' => ['class' => FilesToolProvider::class, 'bundled' => true],
 			'calendar' => ['class' => CalendarToolProvider::class, 'bundled' => true],
 			'contacts' => ['class' => ContactsToolProvider::class, 'bundled' => true],
+			'notes' => ['class' => NotesToolProvider::class, 'bundled' => true],
 		], $event->getProviders());
 	}
 }
