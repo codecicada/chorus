@@ -55,17 +55,17 @@ Time arguments SHALL be ISO 8601: a date-time with an offset (`2026-12-03T14:00:
 
 ### Requirement: Event fields
 
-An event SHALL be returned as `{calendar, id, summary, start, end, allDay, location, description, recurrence}`, where `id` is the object's file name and `recurrence` is the RRULE text or `null`.
+An event SHALL be returned as `{calendar, id, summary, start, end, allDay, location, description, recurring}`, where `id` is the object's file name and `recurring` says whether it belongs to a recurring series. A series SHALL be updated and deleted as a whole, through its `id`.
 
 #### Scenario: Recurring event
 
-- **GIVEN** a weekly event `Standup` with `RRULE:FREQ=WEEKLY`
-- **WHEN** it is returned by any Calendar tool
-- **THEN** its `recurrence` is `FREQ=WEEKLY`
+- **GIVEN** a weekly event `Standup` starting Monday 2026-12-07
+- **WHEN** a user calls `calendar_list_events` from `2026-12-07` to `2026-12-21`
+- **THEN** `structuredContent.items` holds two `Standup` items with the same `id`, `recurring` `true`, and starts on 2026-12-07 and 2026-12-14
 
 ### Requirement: List events
 
-`calendar_list_events` SHALL require `from` and `to`, take optional `calendar`, `query` (matched against summary, location and description) and `limit` (1 to 200, default 50), and return the events that overlap the range, a recurring event once. `to` not after `from` SHALL give the tool error `to must be after from`.
+`calendar_list_events` SHALL require `from` and `to`, take optional `calendar`, `query` (matched against summary, location and description) and `limit` (1 to 200, default 50), and return at most `limit` events that overlap the range, sorted by start, each occurrence of a recurring event as its own item. In a calendar shared with the user, only events marked public are listed, as in Nextcloud's own search. `to` not after `from` SHALL give the tool error `to must be after from`.
 
 #### Scenario: List events in a range
 
@@ -80,7 +80,7 @@ An event SHALL be returned as `{calendar, id, summary, start, end, allDay, locat
 
 ### Requirement: Create an event
 
-`calendar_create_event` SHALL require `calendar`, `summary` and `start`, and take `end`, `location` and `description`. A date `start` SHALL make an all-day event. Without `end`, a timed event SHALL last one hour and an all-day event one day. It SHALL store a new object with a new UID and return the event.
+`calendar_create_event` SHALL require `calendar`, `summary` and `start`, and take `end`, `location` and `description`. A date `start` SHALL make an all-day event. Without `end`, a timed event SHALL last one hour and an all-day event one day. `start` and `end` of different kinds SHALL give the tool error `start and end must both be dates or both date-times`, and an `end` not after `start` the tool error `end must be after start`. It SHALL store a new object with a new UID and return the event.
 
 #### Scenario: Create a timed event
 
@@ -92,6 +92,12 @@ An event SHALL be returned as `{calendar, id, summary, start, end, allDay, locat
 
 - **WHEN** a user calls `calendar_create_event` with start `2026-12-24`
 - **THEN** the result has `allDay` `true`, `start` `2026-12-24` and `end` `2026-12-25`
+
+#### Scenario: End before start
+
+- **WHEN** a user calls `calendar_create_event` with start `2026-12-03T14:00:00Z` and end `2026-12-03T13:00:00Z`
+- **THEN** the client gets the tool error `end must be after start`
+- **AND** nothing is stored
 
 ### Requirement: Writes go through CalDAV
 
@@ -113,6 +119,17 @@ Updates and deletes SHALL go through Nextcloud's CalDAV server as the calling us
 - **GIVEN** the event `Dentist` with location `Main St`
 - **WHEN** a user calls `calendar_update_event` with its `id` and summary `Dentist (moved)`
 - **THEN** the result has summary `Dentist (moved)` and location `Main St`
+
+#### Scenario: Move an event
+
+- **GIVEN** the event `Dentist` from 14:00 to 14:30 on 2026-12-03
+- **WHEN** a user calls `calendar_update_event` with its `id` and start `2026-12-04T10:00:00-05:00`
+- **THEN** the result has `end` `2026-12-04T10:30:00-05:00`: the duration is kept
+
+#### Scenario: Clear a field
+
+- **WHEN** a user calls `calendar_update_event` with its `id` and location ``
+- **THEN** the result has `location` `null`
 
 #### Scenario: Nothing to change
 
@@ -146,7 +163,7 @@ A task SHALL be returned as `{calendar, id, summary, start, due, priority, compl
 
 ### Requirement: Create and update tasks
 
-`calendar_create_task` SHALL require `calendar` and `summary`, and take `start`, `due`, `priority` and `description`. `calendar_update_task` SHALL take the same fields plus `completed`, under the rules of `calendar_update_event`. `completed` `true` SHALL set `STATUS:COMPLETED` and `COMPLETED`; `false` SHALL remove them. An unknown `id`, or the `id` of an event, SHALL give the tool error `Not found: task <id>`.
+`calendar_create_task` SHALL require `calendar` and `summary`, and take `start`, `due`, `priority` and `description`. `calendar_update_task` SHALL take the same fields plus `completed`, under the rules of `calendar_update_event`. `completed` `true` SHALL set `STATUS:COMPLETED` and `COMPLETED`; `false` SHALL remove them. A `due` before `start` SHALL give the tool error `due must not be before start`. An unknown `id`, or the `id` of an event, SHALL give the tool error `Not found: task <id>`.
 
 #### Scenario: Complete a task
 

@@ -28,7 +28,11 @@ calendar's permissions apply.
 new `<uuid>.ics` name. Writability comes from `ICalendarIsWritable`; deleted calendars
 (`isDeleted()`) are skipped (scenarios "List calendars", "Write to a read-only calendar").
 
-**Consequences.** No dependency on internal classes for reads and creates.
+**Consequences.** No dependency on internal classes for reads and creates. The search
+expands recurring events in the range into occurrences and returns parsed properties, not
+iCalendar text, so `list_events` returns occurrences with `recurring` instead of the RRULE, and
+the mapper reads those parsed properties. In calendars shared with the user, the search returns
+only public events (scenario "Recurring event").
 
 **Alternatives.** `CalDavBackend` for everything: internal, and it skips the CalDAV
 permission checks.

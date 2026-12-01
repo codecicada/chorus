@@ -11,6 +11,7 @@ namespace OCA\Chorus\Listener;
 
 use OCA\Chorus\Provider\IToolProvider;
 use OCA\Chorus\Provider\RegisterToolProvidersEvent;
+use OCA\Chorus\Providers\Calendar\CalendarToolProvider;
 use OCA\Chorus\Providers\Files\FilesToolProvider;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
@@ -27,6 +28,7 @@ class RegisterBundledProviders implements IEventListener {
 	/** @var array<string, class-string<IToolProvider>> app id => provider class */
 	public const BUNDLED = [
 		'files' => FilesToolProvider::class,
+		'calendar' => CalendarToolProvider::class,
 	];
 
 	public function handle(Event $event): void {
