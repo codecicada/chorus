@@ -12,6 +12,7 @@ namespace OCA\Chorus\Tests\Unit\Mcp;
 use OCA\Chorus\Grants\GrantResolver;
 use OCA\Chorus\Mcp\McpServer;
 use OCA\Chorus\Provider\ToolResult;
+use OCA\Chorus\Tools\BundledProviders;
 use OCA\Chorus\Tools\ToolRegistry;
 use OCA\Chorus\Tools\UnknownToolException;
 use OCP\App\IAppManager;
@@ -172,6 +173,7 @@ class McpServerTest extends TestCase {
 			$appManager,
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(GrantResolver::class),
+			new BundledProviders([]),
 		);
 		$server = new McpServer($registry, $appManager);
 

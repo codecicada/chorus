@@ -10,9 +10,7 @@ declare(strict_types=1);
 namespace OCA\Chorus\AppInfo;
 
 use OCA\Chorus\Capabilities;
-use OCA\Chorus\Listener\RegisterBundledProviders;
 use OCA\Chorus\Listener\RemoveGrantsOfDeletedTarget;
-use OCA\Chorus\Provider\RegisterToolProvidersEvent;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
@@ -29,8 +27,6 @@ class Application extends App implements IBootstrap {
 
 	public function register(IRegistrationContext $context): void {
 		$context->registerCapability(Capabilities::class);
-		// Chorus registers the providers it incubates through the same event that other apps use.
-		$context->registerEventListener(RegisterToolProvidersEvent::class, RegisterBundledProviders::class);
 		$context->registerEventListener(UserDeletedEvent::class, RemoveGrantsOfDeletedTarget::class);
 		$context->registerEventListener(GroupDeletedEvent::class, RemoveGrantsOfDeletedTarget::class);
 	}

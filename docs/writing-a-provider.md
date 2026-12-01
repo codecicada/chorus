@@ -11,11 +11,11 @@ differ.
 ## The contract
 
 All contract types live in the `OCA\Chorus\Provider` namespace (`lib/Provider/`), at contract
-version `0.4.0`:
+version `0.5.0`:
 
 | Type | Role |
 |---|---|
-| `RegisterToolProvidersEvent` | Chorus dispatches it to collect providers. Apps call `register($appId, $providerClass)`. |
+| `RegisterToolProvidersEvent` | Chorus dispatches it to collect providers. Apps call `register($appId, $providerClass)`, its only method for apps. |
 | `IToolProvider` | `getTools(ToolContext): list<ToolDefinition>` and `callTool(string, array, ToolContext): ToolResult`. |
 | `ToolDefinition` | Name, title, description, JSON Schema, and the hints `readOnly`, `destructive`, `idempotent`. |
 | `ToolResult` | `text()`, `data()`, `list()` or `error()`. |
@@ -122,9 +122,11 @@ In short (the spec has the details and the exact messages):
 
 ## Incubated providers
 
-Until an app ships its own provider, Chorus can carry one in `lib/Providers/<App>/`. When the app
-registers its own provider, it replaces the bundled one, and Chorus removes its copy in the next
-minor release.
+Until an app ships its own provider, Chorus can carry one in `lib/Providers/<App>/`, listed in
+`lib/Tools/BundledProviders.php`. Bundled providers do not go through `RegisterToolProvidersEvent`:
+Chorus adds them after the event, for apps that registered none. When the app registers its own
+provider, it replaces the bundled one, and Chorus removes its copy in the next minor release.
+Since contract `0.5.0`; before, Chorus registered them on the event with `registerBundled()`.
 
 ## Changing the contract
 
