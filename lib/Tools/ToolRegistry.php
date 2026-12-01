@@ -38,6 +38,7 @@ class ToolRegistry {
 
 	/** @var array<string, array{class: class-string<IToolProvider>, bundled: bool}>|null */
 	private ?array $registrations = null;
+	private SchemaValidator $schemaValidator;
 
 	public function __construct(
 		private IEventDispatcher $eventDispatcher,
@@ -46,6 +47,7 @@ class ToolRegistry {
 		private LoggerInterface $logger,
 		private GrantResolver $grants,
 	) {
+		$this->schemaValidator = new SchemaValidator();
 	}
 
 	/**
@@ -85,11 +87,9 @@ class ToolRegistry {
 			throw new UnknownToolException('Unknown tool: ' . $publicName);
 		}
 
-		$required = $entry['tool']->inputSchema['required'] ?? [];
-		foreach (is_array($required) ? $required : [] as $key) {
-			if (is_string($key) && !array_key_exists($key, $arguments)) {
-				return ToolResult::error('Missing required argument: ' . $key);
-			}
+		$violation = $this->schemaValidator->validate(self::rootSchema($entry['tool']), $arguments);
+		if ($violation !== null) {
+			return ToolResult::error($violation);
 		}
 
 		try {
@@ -141,6 +141,11 @@ class ToolRegistry {
 				$publicName = $appId . '_' . $tool->name;
 				if (!preg_match(self::PUBLIC_NAME_PATTERN, $publicName)) {
 					$this->logger->warning('Ignoring tool {tool} of app {app}: the public name is invalid or longer than 64 characters', ['tool' => $publicName, 'app' => $appId]);
+					continue;
+				}
+				$reason = $this->schemaValidator->check(self::rootSchema($tool));
+				if ($reason !== null) {
+					$this->logger->warning('Ignoring tool {tool} of app {app}: invalid input schema: {reason}', ['tool' => $publicName, 'app' => $appId, 'reason' => $reason]);
 					continue;
 				}
 				// Within one app the provider's own order decides: keep the first.
@@ -230,5 +235,15 @@ class ToolRegistry {
 			$schema['properties'] = new \stdClass();
 		}
 		return $schema;
+	}
+
+	/**
+	 * The schema Chorus checks and validates against: the published one, whose root is always an
+	 * object, without the stdClass that normalizeSchema() adds for encoding.
+	 *
+	 * @return array<array-key, mixed>
+	 */
+	private static function rootSchema(ToolDefinition $tool): array {
+		return array_merge($tool->inputSchema, ['type' => 'object']);
 	}
 }

@@ -13,6 +13,7 @@ use OCA\Chorus\Provider\InvalidToolArgumentException;
 use OCA\Chorus\Provider\ToolContext;
 use OCA\Chorus\Provider\ToolResult;
 use OCA\Chorus\Providers\Files\FilesToolProvider;
+use OCA\Chorus\Tools\SchemaValidator;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -36,6 +37,13 @@ class FilesToolProviderTest extends TestCase {
 		$user->method('getUID')->willReturn('alice');
 		$this->context = new ToolContext($user);
 		$this->provider = new FilesToolProvider($root);
+	}
+
+	public function testEverySchemaIsOneChorusCanEnforce(): void {
+		$validator = new SchemaValidator();
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			$this->assertNull($validator->check($tool->inputSchema), $tool->name);
+		}
 	}
 
 	public function testPublishesFiveToolsWithHonestHints(): void {

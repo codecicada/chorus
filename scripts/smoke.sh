@@ -253,6 +253,13 @@ rpc 13 tools/call "{\"name\":\"files_list\",\"arguments\":{\"path\":\"$MISSING\"
 echo "ok   the missing parent folder was not created"
 # --- end of missing parent folder checks ---
 
+# Argument validation (spec: provider-contract, "Required-argument check"): Chorus refuses the
+# wrong type before the provider runs.
+rpc 17 tools/call '{"name":"files_list","arguments":{"path":3}}' \
+	| jq -e '.result.isError == true and .result.content[0].text == "path must be a string"' >/dev/null \
+	|| fail "files_list with path 3 must give 'path must be a string'"
+echo "ok   a wrong argument type is refused"
+
 rpc 7 tools/call '{"name":"files_read","arguments":{"path":"../admin2/x"}}' \
 	| jq -e '.result.isError == true' >/dev/null || fail "path with .. must be refused"
 echo "ok   path with .. is refused"

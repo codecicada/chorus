@@ -95,7 +95,8 @@ installed. Until your app ships its provider, it can live in this repository und
 3. Incubated providers with full create, read, update and delete: Notes, Calendar, Contacts, Deck,
    Tasks.
 4. OAuth 2.1 sign-in for MCP clients, next to app passwords.
-5. Input validation against the full JSON Schema of each tool.
+5. Input validation against the JSON Schema of each tool. **(done: the common keywords; see the
+   provider guide)**
 6. First release in the Nextcloud app store, once there are two maintainers.
 
 ## Get involved
