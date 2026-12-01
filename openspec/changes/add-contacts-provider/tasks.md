@@ -19,7 +19,7 @@
 - [x] 2.1 Install the Contacts app in `docker/hooks/post-installation/10-enable-chorus.sh`, `scripts/smoke-package.sh` and the dev healthcheck; verify with `docker compose up -d --wait` and `occ app:list | grep contacts`
   - tdd: no — environment setup
   - Acceptance: Contacts is enabled on Nextcloud 34 and 35 in both setups
-- [ ] 2.2 In `scripts/smoke.sh`, grant `delete` on `contacts` (removed by the cleanup trap); list address books; create a contact in `contacts`, find it with `contacts_search`, update its phones, check its other fields stay, delete it and check it is gone; check a bad birthday is refused; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
+- [x] 2.2 In `scripts/smoke.sh`, grant `delete` on `contacts` (removed by the cleanup trap); list address books; create a contact in `contacts`, find it with `contacts_search`, update its phones, check its other fields stay, delete it and check it is gone; check a bad birthday is refused; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
   - tdd: no — integration through the real backend
   - Acceptance: every new smoke check passes on Nextcloud 34 and 35
 - [x] 2.3 Docs: README provider table and roadmap, MAINTAINERS.md, `.github/CODEOWNERS`, CHANGELOG `Unreleased`
