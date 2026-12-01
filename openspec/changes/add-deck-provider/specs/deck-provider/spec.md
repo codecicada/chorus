@@ -19,12 +19,17 @@ The provider SHALL publish `list_boards` and `list_cards` readOnly, `create_card
 
 ### Requirement: Deck's permissions apply
 
-Every tool SHALL act as the calling user with Deck's own board permissions. A board, stack or card the user cannot reach SHALL give the tool error `Not found: <board|stack|card> <id>` or `Not permitted: <board|stack|card> <id>`, and a refusal Deck explains (for example an archived board) SHALL give Deck's message.
+Every tool SHALL act as the calling user with Deck's own board permissions. A board, stack or card that Deck reports missing SHALL give the tool error `Not found: <board|stack|card> <id>`, one it refuses `Not permitted: <board|stack|card> <id>`, and a refusal Deck explains (for example an archived board) Deck's message. Deck refuses a missing card or stack as not permitted.
 
 #### Scenario: Unknown card
 
 - **WHEN** a user calls `deck_update_card` with id `999999` and title `x`
-- **THEN** the client gets the tool error `Not found: card 999999`
+- **THEN** the client gets the tool error `Not permitted: card 999999`
+
+#### Scenario: Unknown board
+
+- **WHEN** a user calls `deck_list_cards` with boardId `999999`
+- **THEN** the client gets the tool error `Not found: board 999999`
 
 ### Requirement: Boards and cards
 

@@ -1,0 +1,311 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 Chorus contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\Chorus\Providers\Deck;
+
+use DateTimeImmutable;
+use DateTimeInterface;
+use OCA\Chorus\Provider\InvalidToolArgumentException;
+use OCA\Chorus\Provider\IToolProvider;
+use OCA\Chorus\Provider\ToolContext;
+use OCA\Chorus\Provider\ToolDefinition;
+use OCA\Chorus\Provider\ToolResult;
+use OCA\Deck\Db\Card;
+use OCA\Deck\Model\OptionalNullableValue;
+use OCA\Deck\NoPermissionException;
+use OCA\Deck\Service\BoardService;
+use OCA\Deck\Service\CardService;
+use OCA\Deck\Service\StackService;
+use OCA\Deck\StatusException;
+use OCP\AppFramework\Db\DoesNotExistException;
+
+/**
+ * Boards and cards from the Deck app.
+ *
+ * Deck has no OCP API, so this calls the app's internal OCA\Deck\Service\BoardService,
+ * StackService and CardService (written against Deck 1.18.7, checked on 1.19.3). They check Deck's own board
+ * permissions for the signed-in user. Chorus builds this provider only for users with Deck
+ * enabled, so these classes are always there when it runs.
+ */
+class DeckToolProvider implements IToolProvider {
+	private const ISO_8601 = '/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/';
+
+	public function __construct(
+		private BoardService $boards,
+		private StackService $stacks,
+		private CardService $cards,
+	) {
+	}
+
+	public function getTools(ToolContext $context): array {
+		$id = static fn (string $what): array => ['type' => 'integer', 'minimum' => 1, 'description' => $what];
+		$cardId = $id('Card id from deck_list_cards.');
+		$stackId = $id('Stack (column) id from deck_list_cards.');
+		$duedate = ['type' => 'string', 'description' => 'Due date: an ISO 8601 date or date-time, for example "2026-12-10" or "2026-12-10T17:00:00-05:00".'];
+		$object = static fn (array $properties, array $required): array => ['type' => 'object', 'properties' => $properties, 'required' => $required];
+
+		return [
+			new ToolDefinition('list_boards', 'List boards', 'List the user\'s Deck boards.', $object([], []), readOnly: true),
+			new ToolDefinition(
+				'list_cards', 'List cards',
+				'List the stacks (columns) of a board in order, each with its cards. Archived cards are left out.',
+				$object(['boardId' => $id('Board id from deck_list_boards.')], ['boardId']),
+				readOnly: true,
+			),
+			new ToolDefinition(
+				'create_card', 'Create a card', 'Add a card to the top of a stack.',
+				$object([
+					'stackId' => $stackId,
+					'title' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 255, 'description' => 'Title.'],
+					'description' => ['type' => 'string', 'description' => 'Description, in Markdown.'],
+					'duedate' => $duedate,
+				], ['stackId', 'title']),
+			),
+			new ToolDefinition(
+				'update_card', 'Update a card',
+				'Change the given fields of a card and keep the rest. An empty duedate removes it.',
+				$object([
+					'id' => $cardId,
+					'title' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 255, 'description' => 'Title.'],
+					'description' => ['type' => 'string', 'description' => 'Description, in Markdown. Replaces the whole description.'],
+					'duedate' => $duedate,
+					'done' => ['type' => 'boolean', 'description' => 'Whether the card is done.'],
+					'archived' => ['type' => 'boolean', 'description' => 'Whether the card is archived.'],
+				], ['id']),
+				destructive: true, idempotent: true,
+			),
+			new ToolDefinition(
+				'move_card', 'Move a card', 'Move a card to a stack, at a position (0 is the top).',
+				$object(['id' => $cardId, 'stackId' => $stackId, 'order' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Position in the stack. Default 0, the top.']], ['id', 'stackId']),
+			),
+			new ToolDefinition(
+				'delete_card', 'Delete a card', 'Delete a card. Deck keeps deleted cards for a while and can restore them.',
+				$object(['id' => $cardId], ['id']),
+				destructive: true,
+			),
+		];
+	}
+
+	public function callTool(string $name, array $arguments, ToolContext $context): ToolResult {
+		$userId = $context->getUserId();
+		[$kind, $id] = match ($name) {
+			'list_cards' => ['board', self::int($arguments, 'boardId')],
+			'create_card' => ['stack', self::int($arguments, 'stackId')],
+			'update_card', 'move_card', 'delete_card' => ['card', self::int($arguments, 'id')],
+			default => ['board', 0],
+		};
+		try {
+			return match ($name) {
+				'list_boards' => $this->listBoards(),
+				'list_cards' => $this->listCards($id),
+				'create_card' => $this->createCard($userId, $id, $arguments),
+				'update_card' => $this->updateCard($id, $arguments),
+				'move_card' => $this->moveCard($id, self::int($arguments, 'stackId'), $arguments['order'] ?? 0),
+				'delete_card' => $this->deleteCard($id),
+				default => throw new InvalidToolArgumentException('Unknown tool: ' . $name),
+			};
+		} catch (DoesNotExistException) {
+			throw new InvalidToolArgumentException('Not found: ' . $kind . ' ' . $id);
+		} catch (NoPermissionException) {
+			throw new InvalidToolArgumentException('Not permitted: ' . $kind . ' ' . $id);
+		} catch (StatusException $e) {
+			throw new InvalidToolArgumentException($e->getMessage());
+		}
+	}
+
+	private function listBoards(): ToolResult {
+		$boards = [];
+		foreach ($this->boards->findAll() as $board) {
+			$json = $board->jsonSerialize();
+			if ((int)($json['deletedAt'] ?? 0) > 0) {
+				continue;
+			}
+			$boards[] = [
+				'id' => (int)($json['id'] ?? 0),
+				'title' => (string)($json['title'] ?? ''),
+				'color' => $json['color'] ?? null,
+				'archived' => (bool)($json['archived'] ?? false),
+			];
+		}
+		return ToolResult::list($boards);
+	}
+
+	private function listCards(int $boardId): ToolResult {
+		$stacks = array_map(static fn (\JsonSerializable $stack): array => $stack->jsonSerialize(), $this->stacks->findAll($boardId));
+		usort($stacks, static fn (array $a, array $b): int => [(int)($a['order'] ?? 0), (int)($a['id'] ?? 0)] <=> [(int)($b['order'] ?? 0), (int)($b['id'] ?? 0)]);
+		return ToolResult::list(array_map(static fn (array $stack): array => [
+			'id' => (int)($stack['id'] ?? 0),
+			'title' => (string)($stack['title'] ?? ''),
+			'cards' => array_values(array_map(
+				static fn (Card $card): array => self::fields($card),
+				array_filter(is_array($stack['cards'] ?? null) ? $stack['cards'] : [], static fn ($card): bool => $card instanceof Card && !$card->getArchived()),
+			)),
+		], $stacks));
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private function createCard(string $userId, int $stackId, array $arguments): ToolResult {
+		$title = self::string($arguments, 'title');
+		if ($title === null || trim($title) === '') {
+			throw new InvalidToolArgumentException('Missing required argument: title');
+		}
+		$duedate = self::duedate($arguments);
+		$card = $this->cards->create($title, $stackId, 'plain', 0, $userId, self::string($arguments, 'description') ?? '', $duedate === '' ? null : $duedate);
+		return $this->cardResult($card->getId());
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private function updateCard(int $id, array $arguments): ToolResult {
+		$title = self::string($arguments, 'title');
+		$description = self::string($arguments, 'description');
+		$duedate = self::duedate($arguments);
+		$done = self::bool($arguments, 'done');
+		$archived = self::bool($arguments, 'archived');
+		if ($title === null && $description === null && $duedate === null && $done === null && $archived === null) {
+			throw new InvalidToolArgumentException('Give at least one field to change');
+		}
+		if ($title !== null && trim($title) === '') {
+			throw new InvalidToolArgumentException('title must not be empty');
+		}
+		$card = $this->cards->find($id);
+		$isDone = $done ?? ($card->getDone() !== null);
+		// CardService::update() resets every field it is not given, so the card's current values
+		// go back in for the fields this call does not change. Done goes through done() afterwards:
+		// update() clears it when given null, and Deck 1.19 refuses any other value there.
+		$this->cards->update(
+			$id,
+			$title ?? $card->getTitle(),
+			$card->getStackId(),
+			$card->getType(),
+			$card->getOwner(),
+			$description ?? ($card->getDescription() ?? ''),
+			$card->getOrder(),
+			$duedate === null ? self::format($card->getDuedate()) : ($duedate === '' ? null : $duedate),
+			null,
+			($archived === null || $archived === $card->getArchived()) ? null : $archived,
+			null,
+			self::format($card->getStartdate()),
+			$this->colorArgument($card->getColor()),
+		);
+		if ($isDone) {
+			$this->cards->done($id);
+		}
+		return $this->cardResult($id);
+	}
+
+	/**
+	 * Deck 1.18 takes the color as ?string, Deck 1.19 as ?OptionalNullableValue.
+	 */
+	private function colorArgument(?string $color): string|OptionalNullableValue|null {
+		$type = (new \ReflectionMethod($this->cards, 'update'))->getParameters()[12]->getType();
+		return $type instanceof \ReflectionNamedType && $type->getName() === OptionalNullableValue::class
+			? new OptionalNullableValue($color)
+			: $color;
+	}
+
+	private function moveCard(int $id, int $stackId, mixed $order): ToolResult {
+		if (!is_int($order) || $order < 0) {
+			throw new InvalidToolArgumentException('order must be an integer of 0 or more');
+		}
+		$this->cards->reorder($id, $stackId, $order);
+		return $this->cardResult($id);
+	}
+
+	private function deleteCard(int $id): ToolResult {
+		$this->cards->delete($id);
+		return ToolResult::data(['deleted' => $id]);
+	}
+
+	private function cardResult(int $id): ToolResult {
+		return ToolResult::data(self::fields($this->cards->find($id)));
+	}
+
+	/**
+	 * @return array{id: int, stackId: int, title: string, description: ?string, duedate: ?string, done: bool, archived: bool, labels: list<string>}
+	 */
+	private static function fields(Card $card): array {
+		$labels = [];
+		foreach ((array)($card->jsonSerialize()['labels'] ?? []) as $label) {
+			$label = $label instanceof \JsonSerializable ? $label->jsonSerialize() : $label;
+			if (is_array($label) && is_string($label['title'] ?? null)) {
+				$labels[] = $label['title'];
+			}
+		}
+		$description = $card->getDescription();
+		return [
+			'id' => $card->getId(),
+			'stackId' => $card->getStackId(),
+			'title' => $card->getTitle(),
+			'description' => $description === '' ? null : $description,
+			'duedate' => self::format($card->getDuedate()),
+			'done' => $card->getDone() !== null,
+			'archived' => $card->getArchived(),
+			'labels' => $labels,
+		];
+	}
+
+	private static function format(?DateTimeInterface $time): ?string {
+		return $time?->format('c');
+	}
+
+	/**
+	 * The duedate argument as Deck takes it: null when absent, '' to clear, else ISO 8601.
+	 *
+	 * @param array<string, mixed> $arguments
+	 */
+	private static function duedate(array $arguments): ?string {
+		$value = self::string($arguments, 'duedate');
+		if ($value === null || $value === '') {
+			return $value;
+		}
+		$time = preg_match(self::ISO_8601, $value) === 1 ? date_create_immutable($value) : false;
+		$errors = DateTimeImmutable::getLastErrors();
+		if ($time === false || ($errors !== false && $errors['warning_count'] > 0)) {
+			throw new InvalidToolArgumentException('duedate must be an ISO 8601 date or date-time');
+		}
+		return $time->format('c');
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private static function int(array $arguments, string $key): int {
+		$value = $arguments[$key] ?? null;
+		if (!is_int($value) || $value < 1) {
+			throw new InvalidToolArgumentException($value === null ? 'Missing required argument: ' . $key : $key . ' must be a positive integer');
+		}
+		return $value;
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private static function string(array $arguments, string $key): ?string {
+		$value = $arguments[$key] ?? null;
+		if ($value !== null && !is_string($value)) {
+			throw new InvalidToolArgumentException($key . ' must be a string');
+		}
+		return $value;
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private static function bool(array $arguments, string $key): ?bool {
+		$value = $arguments[$key] ?? null;
+		if ($value !== null && !is_bool($value)) {
+			throw new InvalidToolArgumentException($key . ' must be a boolean');
+		}
+		return $value;
+	}
+}

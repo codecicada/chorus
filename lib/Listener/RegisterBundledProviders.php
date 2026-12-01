@@ -13,6 +13,7 @@ use OCA\Chorus\Provider\IToolProvider;
 use OCA\Chorus\Provider\RegisterToolProvidersEvent;
 use OCA\Chorus\Providers\Calendar\CalendarToolProvider;
 use OCA\Chorus\Providers\Contacts\ContactsToolProvider;
+use OCA\Chorus\Providers\Deck\DeckToolProvider;
 use OCA\Chorus\Providers\Files\FilesToolProvider;
 use OCA\Chorus\Providers\Notes\NotesToolProvider;
 use OCP\EventDispatcher\Event;
@@ -33,6 +34,7 @@ class RegisterBundledProviders implements IEventListener {
 		'calendar' => CalendarToolProvider::class,
 		'contacts' => ContactsToolProvider::class,
 		'notes' => NotesToolProvider::class,
+		'deck' => DeckToolProvider::class,
 	];
 
 	public function handle(Event $event): void {

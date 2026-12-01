@@ -37,10 +37,14 @@ they are not passed.
 
 **Decision.** `update_card` reads the card, then calls `update()` with the card's current values
 for every field it was not given (title, stack, type, owner, description, order, due date, start
-date, color, done) and `archived` only when it changes (scenario "Update a card").
+date, color) and `archived` only when it changes. `done` goes through `CardService::done()` after
+the update: Deck 1.19's validator refuses any `done` value but `null` in `update()`, which clears
+it. Deck 1.18 takes `color` as `?string` and 1.19 as `?OptionalNullableValue`; the provider reads
+the parameter's type and passes the matching one (scenarios "Update a card", "Mark a card done").
 
 **Consequences.** Fields Chorus does not expose survive an update; the smoke test checks the
-description and due date survive a title change.
+description and due date survive a title change. A done card's done time moves to the time of the
+update, and Deck may move it to the board's done column, as its own `done()` does.
 
 **Alternatives.** Only `rename()`, `done()` and `archive()`: no way to change a description or due
 date.
