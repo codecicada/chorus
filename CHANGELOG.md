@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-01
+
 ### Added
 
 - Notes provider, bundled under the app id `notes` (listed for users with the Notes app
