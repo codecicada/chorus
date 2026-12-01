@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-01
+
 ### Added
 
 - Contacts provider, bundled under the app id `contacts` (listed for users with the Contacts app
