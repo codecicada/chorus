@@ -48,7 +48,7 @@ auth. Use `admin` and an app password from *Settings → Security*.
 ## Grants
 
 Every user starts with `read` on every app: only read-only tools are listed. An admin grants
-more, per app, with `occ`:
+more, per app, under **Settings → Administration → Chorus**, or with `occ`:
 
 ```bash
 occ chorus:grant:set files write --group=staff   # a group: the highest of a user's groups counts
@@ -61,6 +61,18 @@ occ chorus:grant:list [files] [--output=json]
 Levels are `none`, `read`, `write` and `delete`, and each includes the ones below it. A tool needs
 `read` if it is read-only, `delete` if it is destructive (`files_write` can overwrite, so it needs
 `delete`), and `write` otherwise.
+
+The settings page uses an admin-only OCS API, which scripts can call too. It takes the same
+target options as `occ` and refuses the same input with the same messages. Send
+`OCS-APIRequest: true`:
+
+```bash
+API=https://cloud.example.com/ocs/v2.php/apps/chorus/api/v1/grants
+grants() { curl -u admin:APP_PASSWORD -H 'OCS-APIRequest: true' -H 'Accept: application/json' "$@"; }
+grants "$API?app=files"                                              # list
+grants --data app=files --data level=write --data group=staff "$API"  # set
+grants -X DELETE "$API?app=files&user=alice"                         # remove
+```
 
 ## Tools today
 
@@ -78,8 +90,8 @@ installed. Until your app ships its provider, it can live in this repository und
 ## Roadmap
 
 1. Provider contract 0.1 and the Files provider. **(done)**
-2. Per-user grants: an admin sets read, write and delete rights per user and per app. **(done,
-   with `occ`; an admin settings page is still to come)**
+2. Per-user grants: an admin sets read, write and delete rights per user and per app. **(done:
+   settings page and `occ`)**
 3. Incubated providers with full create, read, update and delete: Notes, Calendar, Contacts, Deck,
    Tasks.
 4. OAuth 2.1 sign-in for MCP clients, next to app passwords.

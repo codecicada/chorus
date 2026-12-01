@@ -36,4 +36,9 @@ sign-in and the permission checks.
         <command>OCA\Chorus\Command\GrantRemove</command>
         <command>OCA\Chorus\Command\GrantList</command>
     </commands>
+
+    <settings>
+        <admin>OCA\Chorus\Settings\Admin</admin>
+        <admin-section>OCA\Chorus\Settings\AdminSection</admin-section>
+    </settings>
 </info>

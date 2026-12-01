@@ -13,6 +13,7 @@ use OCA\Chorus\Command\GrantList;
 use OCA\Chorus\Command\GrantRemove;
 use OCA\Chorus\Command\GrantSet;
 use OCA\Chorus\Grants\Grant;
+use OCA\Chorus\Grants\GrantInput;
 use OCA\Chorus\Grants\GrantStore;
 use OCA\Chorus\Grants\Level;
 use OCP\IGroupManager;
@@ -35,12 +36,16 @@ class GrantCommandsTest extends TestCase {
 		$this->groupManager->method('groupExists')->willReturnCallback(fn (string $gid): bool => $gid === 'ops');
 	}
 
+	private function grantInput(): GrantInput {
+		return new GrantInput($this->userManager, $this->groupManager);
+	}
+
 	private function set(): CommandTester {
-		return new CommandTester(new GrantSet($this->store, $this->userManager, $this->groupManager));
+		return new CommandTester(new GrantSet($this->store, $this->grantInput()));
 	}
 
 	private function remove(): CommandTester {
-		return new CommandTester(new GrantRemove($this->store, $this->userManager, $this->groupManager));
+		return new CommandTester(new GrantRemove($this->store, $this->grantInput()));
 	}
 
 	/**
@@ -133,7 +138,7 @@ class GrantCommandsTest extends TestCase {
 			new Grant(Grant::TARGET_DEFAULT, null, 'files', Level::Write),
 			new Grant(Grant::TARGET_GROUP, 'ops', 'files', Level::Delete),
 		]);
-		$tester = new CommandTester(new GrantList($this->store));
+		$tester = new CommandTester(new GrantList($this->store, $this->grantInput()));
 
 		$status = $tester->execute(['app' => 'files', '--output' => 'json']);
 
@@ -148,7 +153,7 @@ class GrantCommandsTest extends TestCase {
 		$this->store->expects($this->once())->method('list')->with(null)->willReturn([
 			new Grant(Grant::TARGET_USER, 'alice', 'files', Level::None),
 		]);
-		$tester = new CommandTester(new GrantList($this->store));
+		$tester = new CommandTester(new GrantList($this->store, $this->grantInput()));
 
 		$status = $tester->execute([]);
 
@@ -158,7 +163,7 @@ class GrantCommandsTest extends TestCase {
 
 	public function testRefusesAnInvalidAppIdInTheList(): void {
 		$this->store->expects($this->never())->method('list');
-		$tester = new CommandTester(new GrantList($this->store));
+		$tester = new CommandTester(new GrantList($this->store, $this->grantInput()));
 
 		$status = $tester->execute(['app' => 'My-App']);
 

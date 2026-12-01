@@ -20,7 +20,7 @@
         }
     },
     "scripts": {
-        "lint": "find lib tests -name '*.php' -print0 | xargs -0 -n1 php -l",
+        "lint": "find lib templates tests -name '*.php' -print0 | xargs -0 -n1 php -l",
         "test:unit": "phpunit"
     },
     "config": {

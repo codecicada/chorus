@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # Builds the installable app package from a tag or other git ref:
-#   build/chorus-<version>.tar.gz, with appinfo/, lib/, LICENSE, README.md and CHANGELOG.md
+#   build/chorus-<version>.tar.gz, with appinfo/, lib/, templates/, js/, css/, img/, LICENSE,
+#   README.md and CHANGELOG.md
 #   under the prefix chorus/. <version> is read from appinfo/info.xml at that ref.
 # Refuses a dirty working tree. Example: ./scripts/package.sh v0.1.0
 set -eu
@@ -29,7 +30,7 @@ fi
 mkdir -p build
 out="build/chorus-$version.tar.gz"
 git archive --format=tar.gz --prefix=chorus/ --output="$out" "$commit" \
-	appinfo lib LICENSE README.md CHANGELOG.md
+	appinfo lib templates js css img LICENSE README.md CHANGELOG.md
 
 echo "Built $out from $ref ($(git rev-parse --short "$commit"))"
 if command -v sha256sum >/dev/null 2>&1; then
