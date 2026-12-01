@@ -82,7 +82,7 @@ grants -X DELETE "$API?app=files&user=alice"                         # remove
 | Calendar (events and tasks; needs the Calendar app) | `calendar_list_calendars`, `calendar_list_events`, `calendar_create_event`, `calendar_update_event`, `calendar_delete_event`, `calendar_list_tasks`, `calendar_create_task`, `calendar_update_task`, `calendar_delete_task` | [lib/Providers/Calendar](lib/Providers/Calendar) |
 | Contacts (needs the Contacts app) | `contacts_list_address_books`, `contacts_search`, `contacts_create_contact`, `contacts_update_contact`, `contacts_delete_contact` | [lib/Providers/Contacts](lib/Providers/Contacts) |
 | Notes (needs the Notes app) | `notes_list`, `notes_read`, `notes_create`, `notes_update`, `notes_delete` | [lib/Providers/Notes](lib/Providers/Notes) |
-| Deck (needs the Deck app) | `deck_list_boards`, `deck_list_cards`, `deck_create_card`, `deck_update_card`, `deck_move_card`, `deck_delete_card` | [lib/Providers/Deck](lib/Providers/Deck) |
+| Deck (needs the Deck app) | `deck_list_boards`, `deck_list_cards`, `deck_create_card`, `deck_update_card`, `deck_move_card`, `deck_delete_card`, `deck_list_comments`, `deck_add_comment`, `deck_update_comment`, `deck_delete_comment` | [lib/Providers/Deck](lib/Providers/Deck) |
 
 ## Add tools for your app
 

@@ -458,6 +458,25 @@ tool 76 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -e --argjson c "$CARD_ID"
 	|| fail "the moved card must be listed under Done"
 echo "ok   deck_move_card"
 
+COMMENT=$(tool 80 deck_add_comment "{\"cardId\":$CARD_ID,\"message\":\"Waiting on review\"}")
+COMMENT_ID=$(printf '%s' "$COMMENT" | jq -r '.structuredContent.id // empty')
+[ -n "$COMMENT_ID" ] || fail "deck_add_comment: $COMMENT"
+printf '%s' "$COMMENT" | jq -e --arg u "$NC_USER" '.structuredContent.author == $u and .structuredContent.replyTo == null' >/dev/null \
+	|| fail "deck_add_comment must return the comment by the user: $COMMENT"
+REPLY_ID=$(tool 81 deck_add_comment "{\"cardId\":$CARD_ID,\"message\":\"Done\",\"replyTo\":$COMMENT_ID}" \
+	| jq -r --argjson p "$COMMENT_ID" 'select(.structuredContent.replyTo == $p) | .structuredContent.id // empty')
+[ -n "$REPLY_ID" ] || fail "deck_add_comment with replyTo must answer the first comment"
+tool 82 deck_list_comments "{\"cardId\":$CARD_ID}" \
+	| jq -e --argjson a "$COMMENT_ID" --argjson b "$REPLY_ID" '.structuredContent.items | map(.id) == [$b, $a]' >/dev/null \
+	|| fail "deck_list_comments must list both comments, newest first"
+tool 83 deck_update_comment "{\"cardId\":$CARD_ID,\"commentId\":$COMMENT_ID,\"message\":\"Reviewed\"}" \
+	| jq -e '.structuredContent.message == "Reviewed"' >/dev/null || fail "deck_update_comment"
+tool 84 deck_delete_comment "{\"cardId\":$CARD_ID,\"commentId\":$REPLY_ID}" \
+	| jq -e --argjson c "$REPLY_ID" '.structuredContent.deleted == $c' >/dev/null || fail "deck_delete_comment"
+tool 85 deck_list_comments "{\"cardId\":$CARD_ID}" | jq -e --argjson a "$COMMENT_ID" '.structuredContent.items | map(.id) == [$a]' >/dev/null \
+	|| fail "a deleted comment must not be listed"
+echo "ok   deck comments: add, reply, list, update, delete"
+
 tool 77 deck_delete_card "{\"id\":$CARD_ID}" | jq -e --argjson c "$CARD_ID" '.structuredContent.deleted == $c' >/dev/null || fail "deck_delete_card"
 tool 78 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -e '[.structuredContent.items[].cards[]] == []' >/dev/null \
 	|| fail "a deleted card must not be listed"
