@@ -21,6 +21,9 @@ and versions follow [semantic versioning](https://semver.org).
 - Grants: an admin sets `none`, `read`, `write` or `delete` per app for a user, a group or as the
   app's default, with `occ chorus:grant:set`, `chorus:grant:remove` and `chorus:grant:list`.
   Grants of a deleted user or group are removed. New table `chorus_grants`.
+- Grants settings page under Settings → Administration → Chorus, and the admin-only OCS API
+  behind it at `/ocs/v2.php/apps/chorus/api/v1/grants` (list, set, remove). It refuses the same
+  input as `occ`, with the same messages.
 
 ### Changed
 

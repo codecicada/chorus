@@ -102,6 +102,7 @@ occ() { $SMOKE_OCC "$@"; }
 # A user grant overrides any group grant or default left on a dev instance.
 occ chorus:grant:set files read --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set"
 trap 'occ chorus:grant:remove files --user="$NC_USER" >/dev/null 2>&1 || true' EXIT
+# The admin API checks below replace this trap with one that also removes what they create.
 
 rpc 15 tools/list '{}' \
 	| jq -e '[.result.tools[].name] | (index("files_read") != null) and (index("files_write") == null) and (index("files_create_folder") == null) and (index("files_delete") == null)' >/dev/null \
@@ -117,6 +118,93 @@ occ chorus:grant:list files --output=json \
 	| jq -e --arg u "$NC_USER" 'index({"app": "files", "target": "user", "id": $u, "level": "read"}) != null' >/dev/null \
 	|| fail "occ chorus:grant:list must show the user grant"
 echo "ok   occ chorus:grant:list"
+
+# --- Grants admin API (spec: grants, "Admin API manages grants") ------------------------------
+API="$NC_URL/ocs/v2.php/apps/chorus/api/v1/grants"
+SMOKE_USER="chorus-smoke-$$"
+SMOKE_USER_PASSWORD="Smoke-$$-$(date +%s)-pw-Xq7v"
+JAR=$(mktemp)
+cleanup() {
+	occ chorus:grant:remove files --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove files --group=admin >/dev/null 2>&1 || true
+	occ chorus:grant:remove files --default >/dev/null 2>&1 || true
+	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
+		"$NC_URL/ocs/v2.php/cloud/users/$SMOKE_USER" 2>/dev/null || true
+	rm -f "$JAR"
+}
+trap cleanup EXIT
+
+# api <curl args...>: calls the grants API as an OCS client; sets api_status and api_body.
+api() {
+	api_out=$(curl -sS -w '\n%{http_code}' -H 'OCS-APIRequest: true' -H 'Accept: application/json' "$@")
+	api_body=$(printf '%s\n' "$api_out" | sed '$d')
+	api_status=$(printf '%s\n' "$api_out" | tail -n 1)
+}
+# api_admin <curl args...>: api as the admin.
+api_admin() { api -u "$NC_USER:$NC_PASSWORD" "$@"; }
+
+api_admin --data app=files --data level=write --data group=admin "$API"
+[ "$api_status" = "200" ] || fail "API set returned $api_status: $api_body"
+printf '%s' "$api_body" | jq -e '.ocs.data == {"app": "files", "target": "group", "id": "admin", "level": "write"}' >/dev/null \
+	|| fail "API set: unexpected body $api_body"
+echo "ok   API sets a group grant"
+
+api_admin "$API?app=files"
+printf '%s' "$api_body" | jq -e '.ocs.data | index({"app": "files", "target": "group", "id": "admin", "level": "write"}) != null' >/dev/null \
+	|| fail "API list must hold the group grant: $api_body"
+occ chorus:grant:list files --output=json | jq -e 'index({"app": "files", "target": "group", "id": "admin", "level": "write"}) != null' >/dev/null \
+	|| fail "occ must see the grant the API set"
+echo "ok   API lists grants in occ's shape, and occ sees the API's change"
+
+# api_refused <message> <curl args...>: the admin's request must give 400 with occ's message.
+api_refused() {
+	expected="$1"; shift
+	api_admin "$@"
+	[ "$api_status" = "400" ] || fail "expected 400 '$expected', got $api_status: $api_body"
+	printf '%s' "$api_body" | jq -e --arg m "$expected" '.ocs.meta.message == $m' >/dev/null \
+		|| fail "expected message '$expected', got $api_body"
+}
+api_refused 'Unknown user: nobody' --data app=files --data level=read --data user=nobody "$API"
+api_refused 'Unknown level: admin' --data app=files --data level=admin --data group=admin "$API"
+api_refused 'Invalid app id: My-App' --data app=My-App --data level=read --data default=true "$API"
+api_refused 'Give exactly one of --user, --group or --default' --data app=files --data level=read --data group=admin --data default=true "$API"
+occ chorus:grant:list files --output=json | jq -e 'map(select(.target == "default")) == []' >/dev/null \
+	|| fail "a refused API call must change nothing"
+echo "ok   API refuses bad input with occ's messages and changes nothing"
+
+api_admin -X DELETE "$API?app=files&group=admin"
+printf '%s' "$api_body" | jq -e '.ocs.data.removed == true' >/dev/null || fail "API remove: $api_status $api_body"
+api_admin -X DELETE "$API?app=files&group=admin"
+[ "$api_status" = "200" ] || fail "API remove of a missing grant returned $api_status"
+printf '%s' "$api_body" | jq -e '.ocs.data.removed == false' >/dev/null || fail "API remove of a missing grant: $api_body"
+echo "ok   API removes a grant; removing a missing one succeeds with removed false"
+
+api_admin --data-urlencode "userid=$SMOKE_USER" --data-urlencode "password=$SMOKE_USER_PASSWORD" "$NC_URL/ocs/v2.php/cloud/users"
+[ "$api_status" = "200" ] || fail "could not create the non-admin user: $api_status $api_body"
+api -u "$SMOKE_USER:$SMOKE_USER_PASSWORD" "$API"
+[ "$api_status" = "403" ] || fail "non-admin API list returned $api_status, expected 403"
+api -u "$SMOKE_USER:$SMOKE_USER_PASSWORD" --data app=files --data level=delete --data default=true "$API"
+[ "$api_status" = "403" ] || fail "non-admin API set returned $api_status, expected 403"
+echo "ok   API refuses a non-admin (403)"
+
+# A browser session: sign in through the login form, then call the API with only the cookie.
+token=$(curl -sS -c "$JAR" -b "$JAR" "$NC_URL/login" | sed -n 's/.*data-requesttoken="\([^"]*\)".*/\1/p' | head -n 1)
+[ -n "$token" ] || fail "no requesttoken on the login page"
+status=$(curl -sS -o /dev/null -w '%{http_code}' -c "$JAR" -b "$JAR" -H "Origin: $NC_URL" \
+	--data-urlencode "user=$NC_USER" --data-urlencode "password=$NC_PASSWORD" --data-urlencode "requesttoken=$token" "$NC_URL/login")
+[ "$status" = "303" ] || fail "browser sign-in returned $status, expected 303"
+token=$(curl -sS -c "$JAR" -b "$JAR" "$NC_URL/index.php/settings/admin/chorus" | sed -n 's/.*data-requesttoken="\([^"]*\)".*/\1/p' | head -n 1)
+[ -n "$token" ] || fail "no requesttoken on the Chorus settings page"
+status=$(curl -sS -o /dev/null -w '%{http_code}' -b "$JAR" -H 'Accept: application/json' \
+	--data app=files --data level=delete --data default=true "$API")
+[ "$status" = "412" ] || fail "browser-session API set without requesttoken or OCS-APIRequest returned $status, expected 412"
+occ chorus:grant:list files --output=json | jq -e 'map(select(.target == "default")) == []' >/dev/null \
+	|| fail "a CSRF-refused API call must change nothing"
+status=$(curl -sS -o /dev/null -w '%{http_code}' -b "$JAR" -H 'Accept: application/json' -H "requesttoken: $token" \
+	-X DELETE "$API?app=files&default=true")
+[ "$status" = "200" ] || fail "browser-session API call with the requesttoken returned $status, expected 200"
+echo "ok   API refuses a browser-session call without CSRF token or OCS-APIRequest (412), accepts one with the token"
+# --- end of grants admin API ---------------------------------------------------------------
 
 occ chorus:grant:set files delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set delete"
 echo "ok   granted delete on files to $NC_USER"

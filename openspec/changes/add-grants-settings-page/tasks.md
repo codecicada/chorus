@@ -32,12 +32,13 @@
 
 ## 4. Integration and docs
 
-- [ ] 4.1 Extend `scripts/smoke.sh` with the API: set, list, remove, remove missing, a refusal with occ's message, a non-admin 403, and a browser-session `POST` without token or `OCS-APIRequest` refused; verify with `docker compose up -d && ./scripts/smoke.sh`
+- [x] 4.1 Extend `scripts/smoke.sh` with the API: set, list, remove, remove missing, a refusal with occ's message, a non-admin 403, and a browser-session `POST` without token or `OCS-APIRequest` refused; verify with `docker compose up -d && ./scripts/smoke.sh`
   - tdd: no — end-to-end check of the scenarios above
   - Acceptance: every "Admin API manages grants" scenario is exercised against a live Nextcloud; the smoke test leaves no grant or user behind
-- [ ] 4.2 Update `README.md` (Grants: the settings page), `CHANGELOG.md` (Unreleased); verify by reading
+  - Passed on Nextcloud 35.0.3 (`NC_PORT=8081`); `occ chorus:grant:list` empty and no smoke user afterwards
+- [x] 4.2 Update `README.md` (Grants: the settings page), `CHANGELOG.md` (Unreleased); verify by reading
   - tdd: no — docs
-  - Acceptance: README names the page and the API path
+  - Acceptance: README names the page and the API path; the roadmap no longer says the page is still to come
 
 ## Workflow follow-up
 
