@@ -21,6 +21,7 @@ use OCA\Deck\Model\OptionalNullableValue;
 use OCA\Deck\NoPermissionException;
 use OCA\Deck\Service\BoardService;
 use OCA\Deck\Service\CardService;
+use OCA\Deck\Service\CommentService;
 use OCA\Deck\Service\StackService;
 use OCA\Deck\StatusException;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -30,7 +31,7 @@ use OCP\IDateTimeZone;
  * Boards and cards from the Deck app.
  *
  * Deck has no OCP API, so this calls the app's internal OCA\Deck\Service\BoardService,
- * StackService and CardService (written against Deck 1.18.7, checked on 1.19.3). They check Deck's own board
+ * StackService, CardService and CommentService (written against Deck 1.18.7, checked on 1.19.3). They check Deck's own board
  * permissions for the signed-in user. Chorus builds this provider only for users with Deck
  * enabled, so these classes are always there when it runs.
  */
@@ -42,6 +43,7 @@ class DeckToolProvider implements IToolProvider {
 		private StackService $stacks,
 		private CardService $cards,
 		private IDateTimeZone $dateTimeZone,
+		private CommentService $comments,
 	) {
 	}
 
@@ -91,6 +93,33 @@ class DeckToolProvider implements IToolProvider {
 				$object(['id' => $cardId], ['id']),
 				destructive: true,
 			),
+			new ToolDefinition(
+				'list_comments', 'List card comments', 'List the comments on a card, newest first.',
+				$object(['cardId' => $cardId, 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200, 'description' => 'At most this many comments. Default 50.']], ['cardId']),
+				readOnly: true,
+			),
+			new ToolDefinition(
+				'add_comment', 'Comment on a card', 'Add a comment to a card. Mention someone with @ and their user id.',
+				$object([
+					'cardId' => $cardId,
+					'message' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 1000, 'description' => 'The comment, in plain text.'],
+					'replyTo' => $id('Id of the comment this one answers.'),
+				], ['cardId', 'message']),
+			),
+			new ToolDefinition(
+				'update_comment', 'Edit a comment', 'Replace the text of a comment. Only its author can.',
+				$object([
+					'cardId' => $cardId,
+					'commentId' => $id('Comment id from deck_list_comments.'),
+					'message' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 1000, 'description' => 'The new text.'],
+				], ['cardId', 'commentId', 'message']),
+				destructive: true, idempotent: true,
+			),
+			new ToolDefinition(
+				'delete_comment', 'Delete a comment', 'Delete a comment. Only its author can.',
+				$object(['cardId' => $cardId, 'commentId' => $id('Comment id from deck_list_comments.')], ['cardId', 'commentId']),
+				destructive: true,
+			),
 		];
 	}
 
@@ -102,6 +131,7 @@ class DeckToolProvider implements IToolProvider {
 			'list_cards' => ['board', self::int($arguments, 'boardId')],
 			'create_card' => ['stack', self::int($arguments, 'stackId')],
 			'update_card', 'move_card', 'delete_card' => ['card', self::int($arguments, 'id')],
+			'list_comments', 'add_comment', 'update_comment', 'delete_comment' => ['card', self::int($arguments, 'cardId')],
 			default => ['board', 0],
 		};
 		try {
@@ -112,6 +142,10 @@ class DeckToolProvider implements IToolProvider {
 				'update_card' => $this->updateCard($id, $arguments, $zone),
 				'move_card' => $this->moveCard($id, self::int($arguments, 'stackId'), $arguments['order'] ?? 0, $zone),
 				'delete_card' => $this->deleteCard($id),
+				'list_comments' => $this->listComments($id, $arguments['limit'] ?? 50, $zone),
+				'add_comment' => $this->addComment($id, $arguments, $zone),
+				'update_comment' => $this->updateComment($id, self::int($arguments, 'commentId'), $arguments, $zone),
+				'delete_comment' => $this->deleteComment($id, self::int($arguments, 'commentId')),
 				default => throw new InvalidToolArgumentException('Unknown tool: ' . $name),
 			};
 		} catch (DoesNotExistException) {
@@ -228,6 +262,87 @@ class DeckToolProvider implements IToolProvider {
 	private function deleteCard(int $id): ToolResult {
 		$this->cards->delete($id);
 		return ToolResult::data(['deleted' => $id]);
+	}
+
+	private function listComments(int $cardId, mixed $limit, \DateTimeZone $zone): ToolResult {
+		if (!is_int($limit) || $limit < 1 || $limit > 200) {
+			throw new InvalidToolArgumentException('limit must be an integer from 1 to 200');
+		}
+		$comments = $this->comments->list($cardId, $limit, 0)->getData();
+		return ToolResult::list(array_values(array_map(
+			static fn (array $comment): array => self::commentFields($comment, $zone),
+			array_filter(is_array($comments) ? $comments : [], 'is_array'),
+		)));
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private function addComment(int $cardId, array $arguments, \DateTimeZone $zone): ToolResult {
+		$replyTo = $arguments['replyTo'] ?? 0;
+		if ($replyTo !== 0) {
+			$replyTo = self::int($arguments, 'replyTo');
+		}
+		$comment = $this->comments->create($cardId, self::message($arguments), $replyTo)->getData();
+		return ToolResult::data(self::commentFields(is_array($comment) ? $comment : [], $zone));
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private function updateComment(int $cardId, int $commentId, array $arguments, \DateTimeZone $zone): ToolResult {
+		$message = self::message($arguments);
+		try {
+			$comment = $this->comments->update($cardId, $commentId, $message)->getData();
+		} catch (NoPermissionException $e) {
+			throw self::authorOnly($e);
+		}
+		return ToolResult::data(self::commentFields(is_array($comment) ? $comment : [], $zone));
+	}
+
+	private function deleteComment(int $cardId, int $commentId): ToolResult {
+		try {
+			$this->comments->delete($cardId, $commentId);
+		} catch (NoPermissionException $e) {
+			throw self::authorOnly($e);
+		}
+		return ToolResult::data(['deleted' => $commentId]);
+	}
+
+	/**
+	 * Deck refuses someone else's comment with its own message; other refusals stay generic.
+	 */
+	private static function authorOnly(NoPermissionException $e): \Throwable {
+		return str_starts_with($e->getMessage(), 'Only authors') ? new InvalidToolArgumentException($e->getMessage()) : $e;
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private static function message(array $arguments): string {
+		$message = self::string($arguments, 'message');
+		if ($message === null || trim($message) === '') {
+			throw new InvalidToolArgumentException($message === null ? 'Missing required argument: message' : 'message must not be empty');
+		}
+		return $message;
+	}
+
+	/**
+	 * @param array<array-key, mixed> $comment a comment as Deck's CommentService formats it
+	 * @return array{id: int, cardId: int, message: string, author: string, authorName: string, created: ?string, replyTo: ?int}
+	 */
+	private static function commentFields(array $comment, \DateTimeZone $zone): array {
+		$created = is_string($comment['creationDateTime'] ?? null) ? date_create_immutable($comment['creationDateTime']) : false;
+		$replyTo = $comment['replyTo'] ?? null;
+		return [
+			'id' => (int)($comment['id'] ?? 0),
+			'cardId' => (int)($comment['objectId'] ?? 0),
+			'message' => (string)($comment['message'] ?? ''),
+			'author' => (string)($comment['actorId'] ?? ''),
+			'authorName' => (string)($comment['actorDisplayName'] ?? $comment['actorId'] ?? ''),
+			'created' => $created === false ? null : $created->setTimezone($zone)->format('c'),
+			'replyTo' => is_array($replyTo) && isset($replyTo['id']) ? (int)$replyTo['id'] : null,
+		];
 	}
 
 	private function cardResult(int $id, \DateTimeZone $zone): ToolResult {

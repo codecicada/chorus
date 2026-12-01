@@ -5,6 +5,12 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Deck provider: card comments with `deck_list_comments`, `deck_add_comment` (with an optional
+  `replyTo`), `deck_update_comment` and `deck_delete_comment`, through Deck's own comment
+  service, so its permissions apply and only a comment's author can edit or delete it.
+
 ### Changed
 
 - Provider contract 0.5.0: `RegisterToolProvidersEvent` no longer has `registerBundled()`, and

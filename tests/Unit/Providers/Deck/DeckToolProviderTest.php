@@ -19,9 +19,11 @@ use OCA\Deck\Db\Card;
 use OCA\Deck\NoPermissionException;
 use OCA\Deck\Service\BoardService;
 use OCA\Deck\Service\CardService;
+use OCA\Deck\Service\CommentService;
 use OCA\Deck\Service\StackService;
 use OCA\Deck\StatusException;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Http\DataResponse;
 use OCP\IDateTimeZone;
 use OCP\IUser;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -31,6 +33,7 @@ class DeckToolProviderTest extends TestCase {
 	private BoardService&MockObject $boards;
 	private StackService&MockObject $stacks;
 	private CardService&MockObject $cards;
+	private CommentService&MockObject $comments;
 	private DeckToolProvider $provider;
 	private ToolContext $context;
 	private string $userZone = 'UTC';
@@ -39,12 +42,13 @@ class DeckToolProviderTest extends TestCase {
 		$this->boards = $this->createMock(BoardService::class);
 		$this->stacks = $this->createMock(StackService::class);
 		$this->cards = $this->createMock(CardService::class);
+		$this->comments = $this->createMock(CommentService::class);
 		$user = $this->createMock(IUser::class);
 		$user->method('getUID')->willReturn('alice');
 		$this->context = new ToolContext($user);
 		$zone = $this->createMock(IDateTimeZone::class);
 		$zone->method('getTimeZone')->willReturnCallback(fn ($timestamp, ?string $userId): \DateTimeZone => new \DateTimeZone($userId === 'alice' ? $this->userZone : 'UTC'));
-		$this->provider = new DeckToolProvider($this->boards, $this->stacks, $this->cards, $zone);
+		$this->provider = new DeckToolProvider($this->boards, $this->stacks, $this->cards, $zone, $this->comments);
 	}
 
 	/**
@@ -120,6 +124,10 @@ class DeckToolProviderTest extends TestCase {
 			'update_card' => [false, true],
 			'move_card' => [false, false],
 			'delete_card' => [false, true],
+			'list_comments' => [true, false],
+			'add_comment' => [false, false],
+			'update_comment' => [false, true],
+			'delete_comment' => [false, true],
 		], $hints);
 	}
 
@@ -130,7 +138,7 @@ class DeckToolProviderTest extends TestCase {
 				$allowed[] = $tool->name;
 			}
 		}
-		$this->assertSame(['list_boards', 'list_cards', 'create_card', 'move_card'], $allowed);
+		$this->assertSame(['list_boards', 'list_cards', 'create_card', 'move_card', 'list_comments', 'add_comment'], $allowed);
 	}
 
 	public function testListBoardsSkipsDeletedBoards(): void {
@@ -268,6 +276,66 @@ class DeckToolProviderTest extends TestCase {
 		$this->cards->expects($this->once())->method('reorder')->with(5, 11, 0)->willReturn([$card]);
 		$this->cards->method('find')->with(5)->willReturn($card);
 		$this->assertSame(11, $this->call('move_card', ['id' => 5, 'stackId' => 11])['structuredContent']['stackId']);
+	}
+
+	/**
+	 * @return array<string, mixed> a comment as Deck's CommentService formats it
+	 */
+	private static function deckComment(int $id, string $message, string $actor = 'alice', ?array $replyTo = null): array {
+		$comment = [
+			'id' => $id, 'objectId' => 5, 'message' => $message, 'actorId' => $actor, 'actorType' => 'users',
+			'actorDisplayName' => ucfirst($actor), 'creationDateTime' => '2026-12-01T20:00:00+00:00', 'mentions' => [],
+		];
+		return $replyTo === null ? $comment : $comment + ['replyTo' => $replyTo];
+	}
+
+	public function testListComments(): void {
+		$this->comments->expects($this->once())->method('list')->with(5, 50, 0)->willReturn(new DataResponse([
+			self::deckComment(8, 'second', replyTo: self::deckComment(7, 'first')),
+			self::deckComment(7, 'first', 'bob'),
+		]));
+		$this->assertSame([
+			['id' => 8, 'cardId' => 5, 'message' => 'second', 'author' => 'alice', 'authorName' => 'Alice', 'created' => '2026-12-01T20:00:00+00:00', 'replyTo' => 7],
+			['id' => 7, 'cardId' => 5, 'message' => 'first', 'author' => 'bob', 'authorName' => 'Bob', 'created' => '2026-12-01T20:00:00+00:00', 'replyTo' => null],
+		], $this->call('list_comments', ['cardId' => 5])['structuredContent']['items']);
+	}
+
+	public function testListCommentsInTheUserZoneWithALimit(): void {
+		$this->userZone = 'America/Toronto';
+		$this->comments->expects($this->once())->method('list')->with(5, 2, 0)->willReturn(new DataResponse([self::deckComment(8, 'x')]));
+		$this->assertSame('2026-12-01T15:00:00-05:00', $this->call('list_comments', ['cardId' => 5, 'limit' => 2])['structuredContent']['items'][0]['created']);
+	}
+
+	public function testAddAComment(): void {
+		$this->comments->expects($this->once())->method('create')->with(5, 'Waiting on review', 0)
+			->willReturn(new DataResponse(self::deckComment(9, 'Waiting on review')));
+		$result = $this->call('add_comment', ['cardId' => 5, 'message' => 'Waiting on review'])['structuredContent'];
+		$this->assertSame([9, 'Waiting on review', 'alice', null], [$result['id'], $result['message'], $result['author'], $result['replyTo']]);
+	}
+
+	public function testReplyToAComment(): void {
+		$this->comments->expects($this->once())->method('create')->with(5, 'Done', 7)
+			->willReturn(new DataResponse(self::deckComment(10, 'Done', replyTo: self::deckComment(7, 'first'))));
+		$this->assertSame(7, $this->call('add_comment', ['cardId' => 5, 'message' => 'Done', 'replyTo' => 7])['structuredContent']['replyTo']);
+	}
+
+	public function testUpdateAndDeleteAComment(): void {
+		$this->comments->expects($this->once())->method('update')->with(5, 9, 'Reviewed')->willReturn(new DataResponse(self::deckComment(9, 'Reviewed')));
+		$this->comments->expects($this->once())->method('delete')->with(5, 9)->willReturn(new DataResponse([]));
+		$this->assertSame('Reviewed', $this->call('update_comment', ['cardId' => 5, 'commentId' => 9, 'message' => 'Reviewed'])['structuredContent']['message']);
+		$this->assertSame(['deleted' => 9], $this->call('delete_comment', ['cardId' => 5, 'commentId' => 9])['structuredContent']);
+	}
+
+	public function testCommentRefusals(): void {
+		$this->comments->method('update')->willThrowException(new NoPermissionException('Only authors are allowed to edit their comment.'));
+		$this->comments->method('list')->willThrowException(new NoPermissionException('Permission denied'));
+		$this->comments->method('create')->willThrowException(new \OCA\Deck\BadRequestException('Message exceeds allowed character limit of 1000'));
+		$this->comments->method('delete')->willThrowException(new \OCA\Deck\NotFoundException('No comment found.'));
+		$this->assertRefused('Only authors are allowed to edit their comment.', 'update_comment', ['cardId' => 5, 'commentId' => 9, 'message' => 'x']);
+		$this->assertRefused('Not permitted: card 5', 'list_comments', ['cardId' => 5]);
+		$this->assertRefused('Message exceeds allowed character limit of 1000', 'add_comment', ['cardId' => 5, 'message' => 'x']);
+		$this->assertRefused('No comment found.', 'delete_comment', ['cardId' => 5, 'commentId' => 9]);
+		$this->assertRefused('message must not be empty', 'add_comment', ['cardId' => 5, 'message' => ' ']);
 	}
 
 	public function testDeleteCard(): void {
