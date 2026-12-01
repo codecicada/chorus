@@ -25,7 +25,7 @@ The provider SHALL publish nine tools. `list_calendars`, `list_events` and `list
 
 ### Requirement: The caller's calendars
 
-Every tool SHALL act on the calendars of the calling user's principal, including calendars shared with the user, and SHALL skip calendars in the trash bin. A calendar SHALL be named by its URI, given as `calendar`. An unknown calendar SHALL give the tool error `Not found: calendar <calendar>`.
+Every tool SHALL act on the calendars of the calling user's principal, including calendars shared with the user, and SHALL skip calendars in the trash bin. A calendar SHALL be named by its URI, given as `calendar`. An unknown calendar SHALL give the tool error `Not found: calendar <calendar>`. Creating in a calendar that does not take that kind SHALL give the tool error `Calendar does not take events: <calendar>` or `Calendar does not take tasks: <calendar>`.
 
 #### Scenario: List calendars
 
@@ -37,6 +37,12 @@ Every tool SHALL act on the calendars of the calling user's principal, including
 
 - **WHEN** a user calls `calendar_list_events` with calendar `nope`
 - **THEN** the client gets the tool error `Not found: calendar nope`
+
+#### Scenario: Calendar that takes no tasks
+
+- **GIVEN** the calendar `personal` takes events only
+- **WHEN** a user calls `calendar_create_task` with calendar `personal`
+- **THEN** the client gets the tool error `Calendar does not take tasks: personal`
 
 #### Scenario: Write to a read-only calendar
 

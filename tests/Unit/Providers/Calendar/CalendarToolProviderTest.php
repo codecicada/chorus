@@ -153,10 +153,10 @@ class CalendarToolProviderTest extends TestCase {
 		$this->query->expects($this->once())->method('setLimit')->with(50);
 		$this->manager->method('searchForPrincipal')->with($this->query)->willReturn([
 			['calendar-uri' => 'personal', 'uri' => 'b.ics', 'type' => 'VEVENT', 'objects' => [
-				['SUMMARY' => [['Second', []]], 'DTSTART' => [[new DateTimeImmutable('2026-12-03 20:00', $utc), []]]],
+				['SUMMARY' => ['Second', []], 'DTSTART' => [new DateTimeImmutable('2026-12-03 20:00', $utc), []]],
 			]],
 			['calendar-uri' => 'personal', 'uri' => 'a.ics', 'type' => 'VEVENT', 'objects' => [
-				['SUMMARY' => [['Dentist', []]], 'DTSTART' => [[new DateTimeImmutable('2026-12-03 19:00', $utc), []]], 'DTEND' => [[new DateTimeImmutable('2026-12-03 20:00', $utc), []]]],
+				['SUMMARY' => ['Dentist', []], 'DTSTART' => [new DateTimeImmutable('2026-12-03 19:00', $utc), []], 'DTEND' => [new DateTimeImmutable('2026-12-03 20:00', $utc), []]],
 			]],
 		]);
 		$items = $this->call('list_events', ['from' => '2026-12-03', 'to' => '2026-12-04', 'calendar' => 'personal', 'query' => 'dent'])['structuredContent']['items'];
@@ -169,9 +169,9 @@ class CalendarToolProviderTest extends TestCase {
 	public function testListEventsGivesEachOccurrence(): void {
 		$utc = new DateTimeZone('UTC');
 		$occurrence = static fn (string $day): array => [
-			'SUMMARY' => [['Standup', []]],
-			'DTSTART' => [[new DateTimeImmutable($day . ' 14:00', $utc), []]],
-			'RECURRENCE-ID' => [[new DateTimeImmutable($day . ' 14:00', $utc), []]],
+			'SUMMARY' => ['Standup', []],
+			'DTSTART' => [new DateTimeImmutable($day . ' 14:00', $utc), []],
+			'RECURRENCE-ID' => [new DateTimeImmutable($day . ' 14:00', $utc), []],
 		];
 		$this->manager->method('searchForPrincipal')->willReturn([
 			['calendar-uri' => 'personal', 'uri' => 's.ics', 'type' => 'VEVENT', 'objects' => [$occurrence('2026-12-07'), $occurrence('2026-12-14')]],
@@ -191,8 +191,8 @@ class CalendarToolProviderTest extends TestCase {
 		$this->query->expects($this->once())->method('addType')->with('VTODO');
 		$this->query->expects($this->never())->method('setTimerangeStart');
 		$this->manager->method('searchForPrincipal')->willReturn([
-			['calendar-uri' => 'personal', 'uri' => 'old.ics', 'type' => 'VTODO', 'objects' => [['SUMMARY' => [['Old chore', []]], 'STATUS' => [['COMPLETED', []]]]]],
-			['calendar-uri' => 'personal', 'uri' => 'milk.ics', 'type' => 'VTODO', 'objects' => [['SUMMARY' => [['Buy milk', []]], 'PRIORITY' => [[1, []]]]]],
+			['calendar-uri' => 'personal', 'uri' => 'old.ics', 'type' => 'VTODO', 'objects' => [['SUMMARY' => ['Old chore', []], 'STATUS' => ['COMPLETED', []]]]],
+			['calendar-uri' => 'personal', 'uri' => 'milk.ics', 'type' => 'VTODO', 'objects' => [['SUMMARY' => ['Buy milk', []], 'PRIORITY' => [1, []]]]],
 		]);
 		$items = $this->call('list_tasks')['structuredContent']['items'];
 		$this->assertSame(['Buy milk'], array_column($items, 'summary'));
@@ -201,7 +201,7 @@ class CalendarToolProviderTest extends TestCase {
 
 	public function testListTasksWithCompleted(): void {
 		$this->manager->method('searchForPrincipal')->willReturn([
-			['calendar-uri' => 'personal', 'uri' => 'old.ics', 'type' => 'VTODO', 'objects' => [['SUMMARY' => [['Old chore', []]], 'STATUS' => [['COMPLETED', []]]]]],
+			['calendar-uri' => 'personal', 'uri' => 'old.ics', 'type' => 'VTODO', 'objects' => [['SUMMARY' => ['Old chore', []], 'STATUS' => ['COMPLETED', []]]]],
 		]);
 		$items = $this->call('list_tasks', ['includeCompleted' => true])['structuredContent']['items'];
 		$this->assertSame([true], array_column($items, 'completed'));
@@ -225,6 +225,12 @@ class CalendarToolProviderTest extends TestCase {
 		$result = $this->call('create_event', ['calendar' => 'personal', 'summary' => 'Holiday', 'start' => '2026-12-24'])['structuredContent'];
 		$this->assertTrue($result['allDay']);
 		$this->assertSame(['2026-12-24', '2026-12-25'], [$result['start'], $result['end']]);
+	}
+
+	public function testCreateTaskInACalendarWithoutTasks(): void {
+		$this->calendars['personal']->method('createFromString')
+			->willThrowException(new \Sabre\CalDAV\Exception\InvalidComponentType('iCalendar objects must at least have a component of type VEVENT'));
+		$this->assertRefused('Calendar does not take tasks: personal', 'create_task', ['calendar' => 'personal', 'summary' => 'Buy milk']);
 	}
 
 	public function testCreateRefusesAReadOnlyCalendarAndAnEndBeforeTheStart(): void {

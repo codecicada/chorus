@@ -11,6 +11,7 @@ namespace OCA\Chorus\Providers\Calendar;
 
 use OCA\DAV\CalDAV\Auth\CustomPrincipalPlugin;
 use OCA\DAV\CalDAV\EmbeddedCalDavServer;
+use OCA\DAV\CalDAV\Schedule\Plugin as SchedulePlugin;
 use Sabre\DAV\Exception as DavException;
 use Sabre\HTTP\Request;
 use Sabre\HTTP\Response;
@@ -69,8 +70,15 @@ class CalDavGateway {
 			$auth->setCurrentPrincipal('principals/users/' . $userId);
 		}
 		$path = 'calendars/' . rawurlencode($userId) . '/' . rawurlencode($calendarUri) . '/' . rawurlencode($objectUri);
+		$schedule = $server->getPlugin('caldav-schedule');
+		if ($schedule instanceof SchedulePlugin) {
+			// As CalendarImpl::createFromString() does: the scheduling plugin needs the object's path.
+			$schedule->setPathOfCalendarObjectChange('calendars/' . $userId . '/' . $calendarUri . '/' . $objectUri);
+		}
 		$request = new Request($method, $server->getBaseUri() . $path, $headers, $body);
 		$request->setBaseUrl($server->getBaseUri());
+		// Plugins read the server's own request (beforeWriteContent, scheduling), so it must be this one.
+		$server->httpRequest = $request;
 		$response = new Response();
 		try {
 			$server->invokeMethod($request, $response, false);

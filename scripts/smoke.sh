@@ -124,10 +124,13 @@ API="$NC_URL/ocs/v2.php/apps/chorus/api/v1/grants"
 SMOKE_USER="chorus-smoke-$$"
 SMOKE_USER_PASSWORD="Smoke-$$-$(date +%s)-pw-Xq7v"
 JAR=$(mktemp)
+TASKS_URL="$NC_URL/remote.php/dav/calendars/$NC_USER/chorus-smoke-$$/"
 cleanup() {
 	occ chorus:grant:remove files --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove files --group=admin >/dev/null 2>&1 || true
 	occ chorus:grant:remove files --default >/dev/null 2>&1 || true
+	occ chorus:grant:remove calendar --user="$NC_USER" >/dev/null 2>&1 || true
+	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE "$TASKS_URL" 2>/dev/null || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
 		"$NC_URL/ocs/v2.php/cloud/users/$SMOKE_USER" 2>/dev/null || true
 	rm -f "$JAR"
@@ -263,5 +266,77 @@ echo "ok   a wrong argument type is refused"
 rpc 7 tools/call '{"name":"files_read","arguments":{"path":"../admin2/x"}}' \
 	| jq -e '.result.isError == true' >/dev/null || fail "path with .. must be refused"
 echo "ok   path with .. is refused"
+
+# --- Calendar provider (spec: calendar-provider) ----------------------------------------------
+occ chorus:grant:set calendar delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set calendar"
+# tool <id> <name> <arguments-json>: prints the tool call's result.
+tool() { rpc "$1" tools/call "{\"name\":\"$2\",\"arguments\":$3}" | jq -c '.result'; }
+
+tool 30 calendar_list_calendars '{}' | jq -e '.structuredContent.items | map(.id) | index("personal") != null' >/dev/null \
+	|| fail "calendar_list_calendars must list the calendar personal"
+echo "ok   calendar_list_calendars"
+
+EVENT=$(tool 31 calendar_create_event '{"calendar":"personal","summary":"Chorus smoke","start":"2030-01-07T14:00:00Z","location":"Main St"}')
+EVENT_ID=$(printf '%s' "$EVENT" | jq -r '.structuredContent.id // empty')
+[ -n "$EVENT_ID" ] || fail "calendar_create_event: $EVENT"
+printf '%s' "$EVENT" | jq -e '.structuredContent.allDay == false and (.structuredContent.end | startswith("2030-01-07T"))' >/dev/null \
+	|| fail "calendar_create_event must make a one-hour event: $EVENT"
+echo "ok   calendar_create_event"
+
+tool 32 calendar_list_events '{"from":"2030-01-07","to":"2030-01-08"}' \
+	| jq -e --arg id "$EVENT_ID" '.structuredContent.items | map(.id) | index($id) != null' >/dev/null \
+	|| fail "calendar_list_events must find the new event"
+echo "ok   calendar_list_events finds it"
+
+tool 33 calendar_update_event "{\"calendar\":\"personal\",\"id\":\"$EVENT_ID\",\"summary\":\"Chorus smoke (moved)\"}" \
+	| jq -e '.structuredContent.summary == "Chorus smoke (moved)" and .structuredContent.location == "Main St"' >/dev/null \
+	|| fail "calendar_update_event must change the summary and keep the location"
+echo "ok   calendar_update_event changes only the given field"
+
+tool 34 calendar_delete_event "{\"calendar\":\"personal\",\"id\":\"$EVENT_ID\"}" \
+	| jq -e --arg id "$EVENT_ID" '.structuredContent.deleted == $id' >/dev/null || fail "calendar_delete_event"
+tool 35 calendar_delete_event "{\"calendar\":\"personal\",\"id\":\"$EVENT_ID\"}" \
+	| jq -e --arg t "Not found: event $EVENT_ID" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "a deleted event must be gone"
+echo "ok   calendar_delete_event, and the event is gone"
+
+# A recurring event, written by a CalDAV client: each occurrence is listed with the series id.
+WEEKLY="chorus-smoke-$$-weekly.ics"
+curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X PUT -H 'Content-Type: text/calendar' \
+	--data-binary "$(printf 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//chorus smoke//EN\r\nBEGIN:VEVENT\r\nUID:chorus-smoke-%s-weekly\r\nDTSTAMP:20291201T000000Z\r\nDTSTART:20300107T140000Z\r\nDTEND:20300107T141500Z\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\nSUMMARY:Chorus smoke weekly\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n' $$)" \
+	"$NC_URL/remote.php/dav/calendars/$NC_USER/personal/$WEEKLY" || fail "could not write the recurring event over CalDAV"
+tool 36 calendar_list_events '{"from":"2030-01-07","to":"2030-01-21","query":"Chorus smoke weekly"}' \
+	| jq -e --arg id "$WEEKLY" '.structuredContent.items | map(select(.id == $id and .recurring)) | length == 2' >/dev/null \
+	|| fail "calendar_list_events must give each occurrence of a recurring event"
+tool 37 calendar_delete_event "{\"calendar\":\"personal\",\"id\":\"$WEEKLY\"}" >/dev/null
+echo "ok   recurring events are listed per occurrence"
+
+tool 38 calendar_list_events '{"from":"next week","to":"2030-01-08"}' \
+	| jq -e '.isError == true and .content[0].text == "from must be an ISO 8601 date or date-time"' >/dev/null \
+	|| fail "a bad from must give the ISO 8601 error"
+echo "ok   a time that is not ISO 8601 is refused"
+
+# Tasks need a calendar that takes VTODO; create one over CalDAV (removed by the cleanup trap).
+curl -sS -o /dev/null -w '%{http_code}' -u "$NC_USER:$NC_PASSWORD" -X MKCALENDAR -H 'Content-Type: application/xml' \
+	--data '<?xml version="1.0"?><c:mkcalendar xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:set><d:prop><d:displayname>Chorus smoke tasks</d:displayname><c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set></d:prop></d:set></c:mkcalendar>' \
+	"$TASKS_URL" | grep -q '^201$' || fail "could not create a task calendar over CalDAV"
+TASKS="chorus-smoke-$$"
+
+TASK=$(tool 39 calendar_create_task "{\"calendar\":\"$TASKS\",\"summary\":\"Buy milk\",\"due\":\"2030-01-08\",\"priority\":3}")
+TASK_ID=$(printf '%s' "$TASK" | jq -r '.structuredContent.id // empty')
+[ -n "$TASK_ID" ] || fail "calendar_create_task: $TASK"
+tool 40 calendar_update_task "{\"calendar\":\"$TASKS\",\"id\":\"$TASK_ID\",\"completed\":true}" \
+	| jq -e '.structuredContent.completed == true' >/dev/null || fail "calendar_update_task must complete the task"
+tool 41 calendar_list_tasks "{\"calendar\":\"$TASKS\"}" | jq -e '.structuredContent.items == []' >/dev/null \
+	|| fail "calendar_list_tasks must hide a completed task"
+tool 42 calendar_list_tasks "{\"calendar\":\"$TASKS\",\"includeCompleted\":true}" \
+	| jq -e --arg id "$TASK_ID" '.structuredContent.items | map(.id) == [$id]' >/dev/null \
+	|| fail "calendar_list_tasks with includeCompleted must list it"
+tool 43 calendar_delete_event "{\"calendar\":\"$TASKS\",\"id\":\"$TASK_ID\"}" \
+	| jq -e --arg t "Not found: event $TASK_ID" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "an event tool must not delete a task"
+tool 44 calendar_delete_task "{\"calendar\":\"$TASKS\",\"id\":\"$TASK_ID\"}" \
+	| jq -e --arg id "$TASK_ID" '.structuredContent.deleted == $id' >/dev/null || fail "calendar_delete_task"
+echo "ok   tasks: create, complete, hidden when completed, delete"
 
 echo "All smoke checks passed."

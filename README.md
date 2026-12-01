@@ -79,6 +79,7 @@ grants -X DELETE "$API?app=files&user=alice"                         # remove
 | App | Tools | Where the code lives |
 |---|---|---|
 | Files | `files_list`, `files_read`, `files_write`, `files_create_folder`, `files_delete` | [lib/Providers/Files](lib/Providers/Files) |
+| Calendar (events and tasks; needs the Calendar app) | `calendar_list_calendars`, `calendar_list_events`, `calendar_create_event`, `calendar_update_event`, `calendar_delete_event`, `calendar_list_tasks`, `calendar_create_task`, `calendar_update_task`, `calendar_delete_task` | [lib/Providers/Calendar](lib/Providers/Calendar) |
 
 ## Add tools for your app
 
@@ -92,8 +93,8 @@ installed. Until your app ships its provider, it can live in this repository und
 1. Provider contract 0.1 and the Files provider. **(done)**
 2. Per-user grants: an admin sets read, write and delete rights per user and per app. **(done:
    settings page and `occ`)**
-3. Incubated providers with full create, read, update and delete: Notes, Calendar, Contacts, Deck,
-   Tasks.
+3. Incubated providers with full create, read, update and delete: Calendar and Tasks **(done)**,
+   then Notes, Contacts, Deck.
 4. OAuth 2.1 sign-in for MCP clients, next to app passwords.
 5. Input validation against the JSON Schema of each tool. **(done: the common keywords; see the
    provider guide)**

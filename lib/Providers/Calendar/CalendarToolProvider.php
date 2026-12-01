@@ -21,6 +21,8 @@ use OCP\Calendar\ICalendarIsWritable;
 use OCP\Calendar\ICreateFromString;
 use OCP\Calendar\IManager;
 use OCP\IDateTimeZone;
+use Sabre\CalDAV\Exception\InvalidComponentType;
+use Sabre\DAV\Exception as DavException;
 use Sabre\VObject\Component\VCalendar;
 use Sabre\VObject\ParseException;
 use Sabre\VObject\Reader;
@@ -228,7 +230,10 @@ class CalendarToolProvider implements IToolProvider {
 		$id = $component->UID . '.ics';
 		try {
 			$calendar->createFromString($id, $vcalendar->serialize());
-		} catch (CalendarException $e) {
+		} catch (InvalidComponentType) {
+			// The calendar's supported-calendar-component-set leaves this type out.
+			throw new InvalidToolArgumentException('Calendar does not take ' . self::noun($type) . 's: ' . $calendar->getUri());
+		} catch (CalendarException|DavException $e) {
 			return ToolResult::error('Could not save the ' . self::noun($type) . ': ' . $e->getMessage());
 		}
 		return ToolResult::data(self::fieldsOf($mapper, $type, $component, $calendar->getUri(), $id));

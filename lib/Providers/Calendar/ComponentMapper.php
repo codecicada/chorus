@@ -44,20 +44,22 @@ final class ComponentMapper {
 	}
 
 	/**
-	 * Rebuilds a component from one object of an OCP\Calendar search result, where each property
-	 * is a list of [value, parameters] pairs and date-times are already DateTimeImmutable.
+	 * Rebuilds a component from one object of an OCP\Calendar search result, where a property is
+	 * a [value, parameters] pair, or a list of them, and date-times are already DateTimeImmutable.
 	 *
 	 * @param array<string, mixed> $data
 	 */
 	public static function fromSearch(string $type, array $data): Component {
 		$component = self::newCalendar()->createComponent($type, null, false);
 		foreach ($data as $name => $values) {
-			if (!is_string($name) || !is_array($values)) {
+			if (!is_string($name) || !is_array($values) || !array_key_exists(0, $values)) {
 				continue;
 			}
-			foreach ($values as $pair) {
-				// Sub-components (VALARM) are maps of properties, without a value at index 0.
-				if (!is_array($pair) || !array_key_exists(0, $pair)) {
+			// A property that occurs once is one [value, parameters] pair; one that may repeat is a
+			// list of pairs. Sub-components (VALARM) are lists of maps, without a value at index 0.
+			$pairs = is_array($values[0]) ? $values : [$values];
+			foreach ($pairs as $pair) {
+				if (!is_array($pair) || !array_key_exists(0, $pair) || is_array($pair[0]) && !array_is_list($pair[0])) {
 					continue;
 				}
 				[$value, $parameters] = [$pair[0], is_array($pair[1] ?? null) ? $pair[1] : []];

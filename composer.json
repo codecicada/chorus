@@ -9,6 +9,7 @@
     "require-dev": {
         "nextcloud/ocp": "^34.0",
         "phpunit/phpunit": "^11.5",
+        "sabre/dav": "^4.7",
         "sabre/vobject": "^4.5",
         "symfony/console": "^6.4"
     },
