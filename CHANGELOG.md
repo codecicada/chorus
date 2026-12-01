@@ -5,6 +5,12 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Fixed
+
+- Deck provider: a `duedate` without an offset (such as `2030-01-10`) is read in the user's time
+  zone instead of UTC, so it no longer lands on the evening before west of UTC. Due dates come
+  back with the user's offset.
+
 ## 0.6.0 - 2026-12-01
 
 ### Added

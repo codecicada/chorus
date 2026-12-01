@@ -24,6 +24,7 @@ use OCA\Deck\Service\CardService;
 use OCA\Deck\Service\StackService;
 use OCA\Deck\StatusException;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\IDateTimeZone;
 
 /**
  * Boards and cards from the Deck app.
@@ -40,6 +41,7 @@ class DeckToolProvider implements IToolProvider {
 		private BoardService $boards,
 		private StackService $stacks,
 		private CardService $cards,
+		private IDateTimeZone $dateTimeZone,
 	) {
 	}
 
@@ -94,6 +96,8 @@ class DeckToolProvider implements IToolProvider {
 
 	public function callTool(string $name, array $arguments, ToolContext $context): ToolResult {
 		$userId = $context->getUserId();
+		// Due dates without an offset are read, and all due dates shown, in the user's time zone.
+		$zone = $this->dateTimeZone->getTimeZone(false, $userId);
 		[$kind, $id] = match ($name) {
 			'list_cards' => ['board', self::int($arguments, 'boardId')],
 			'create_card' => ['stack', self::int($arguments, 'stackId')],
@@ -103,10 +107,10 @@ class DeckToolProvider implements IToolProvider {
 		try {
 			return match ($name) {
 				'list_boards' => $this->listBoards(),
-				'list_cards' => $this->listCards($id),
-				'create_card' => $this->createCard($userId, $id, $arguments),
-				'update_card' => $this->updateCard($id, $arguments),
-				'move_card' => $this->moveCard($id, self::int($arguments, 'stackId'), $arguments['order'] ?? 0),
+				'list_cards' => $this->listCards($id, $zone),
+				'create_card' => $this->createCard($userId, $id, $arguments, $zone),
+				'update_card' => $this->updateCard($id, $arguments, $zone),
+				'move_card' => $this->moveCard($id, self::int($arguments, 'stackId'), $arguments['order'] ?? 0, $zone),
 				'delete_card' => $this->deleteCard($id),
 				default => throw new InvalidToolArgumentException('Unknown tool: ' . $name),
 			};
@@ -136,14 +140,14 @@ class DeckToolProvider implements IToolProvider {
 		return ToolResult::list($boards);
 	}
 
-	private function listCards(int $boardId): ToolResult {
+	private function listCards(int $boardId, \DateTimeZone $zone): ToolResult {
 		$stacks = array_map(static fn (\JsonSerializable $stack): array => $stack->jsonSerialize(), $this->stacks->findAll($boardId));
 		usort($stacks, static fn (array $a, array $b): int => [(int)($a['order'] ?? 0), (int)($a['id'] ?? 0)] <=> [(int)($b['order'] ?? 0), (int)($b['id'] ?? 0)]);
 		return ToolResult::list(array_map(static fn (array $stack): array => [
 			'id' => (int)($stack['id'] ?? 0),
 			'title' => (string)($stack['title'] ?? ''),
 			'cards' => array_values(array_map(
-				static fn (Card $card): array => self::fields($card),
+				static fn (Card $card): array => self::fields($card, $zone),
 				array_filter(is_array($stack['cards'] ?? null) ? $stack['cards'] : [], static fn ($card): bool => $card instanceof Card && !$card->getArchived()),
 			)),
 		], $stacks));
@@ -152,23 +156,23 @@ class DeckToolProvider implements IToolProvider {
 	/**
 	 * @param array<string, mixed> $arguments
 	 */
-	private function createCard(string $userId, int $stackId, array $arguments): ToolResult {
+	private function createCard(string $userId, int $stackId, array $arguments, \DateTimeZone $zone): ToolResult {
 		$title = self::string($arguments, 'title');
 		if ($title === null || trim($title) === '') {
 			throw new InvalidToolArgumentException('Missing required argument: title');
 		}
-		$duedate = self::duedate($arguments);
+		$duedate = self::duedate($arguments, $zone);
 		$card = $this->cards->create($title, $stackId, 'plain', 0, $userId, self::string($arguments, 'description') ?? '', $duedate === '' ? null : $duedate);
-		return $this->cardResult($card->getId());
+		return $this->cardResult($card->getId(), $zone);
 	}
 
 	/**
 	 * @param array<string, mixed> $arguments
 	 */
-	private function updateCard(int $id, array $arguments): ToolResult {
+	private function updateCard(int $id, array $arguments, \DateTimeZone $zone): ToolResult {
 		$title = self::string($arguments, 'title');
 		$description = self::string($arguments, 'description');
-		$duedate = self::duedate($arguments);
+		$duedate = self::duedate($arguments, $zone);
 		$done = self::bool($arguments, 'done');
 		$archived = self::bool($arguments, 'archived');
 		if ($title === null && $description === null && $duedate === null && $done === null && $archived === null) {
@@ -200,7 +204,7 @@ class DeckToolProvider implements IToolProvider {
 		if ($isDone) {
 			$this->cards->done($id);
 		}
-		return $this->cardResult($id);
+		return $this->cardResult($id, $zone);
 	}
 
 	/**
@@ -213,12 +217,12 @@ class DeckToolProvider implements IToolProvider {
 			: $color;
 	}
 
-	private function moveCard(int $id, int $stackId, mixed $order): ToolResult {
+	private function moveCard(int $id, int $stackId, mixed $order, \DateTimeZone $zone): ToolResult {
 		if (!is_int($order) || $order < 0) {
 			throw new InvalidToolArgumentException('order must be an integer of 0 or more');
 		}
 		$this->cards->reorder($id, $stackId, $order);
-		return $this->cardResult($id);
+		return $this->cardResult($id, $zone);
 	}
 
 	private function deleteCard(int $id): ToolResult {
@@ -226,14 +230,14 @@ class DeckToolProvider implements IToolProvider {
 		return ToolResult::data(['deleted' => $id]);
 	}
 
-	private function cardResult(int $id): ToolResult {
-		return ToolResult::data(self::fields($this->cards->find($id)));
+	private function cardResult(int $id, \DateTimeZone $zone): ToolResult {
+		return ToolResult::data(self::fields($this->cards->find($id), $zone));
 	}
 
 	/**
 	 * @return array{id: int, stackId: int, title: string, description: ?string, duedate: ?string, done: bool, archived: bool, labels: list<string>}
 	 */
-	private static function fields(Card $card): array {
+	private static function fields(Card $card, \DateTimeZone $zone): array {
 		$labels = [];
 		foreach ((array)($card->jsonSerialize()['labels'] ?? []) as $label) {
 			$label = $label instanceof \JsonSerializable ? $label->jsonSerialize() : $label;
@@ -247,33 +251,42 @@ class DeckToolProvider implements IToolProvider {
 			'stackId' => $card->getStackId(),
 			'title' => $card->getTitle(),
 			'description' => $description === '' ? null : $description,
-			'duedate' => self::format($card->getDuedate()),
+			'duedate' => self::format($card->getDuedate(), $zone),
 			'done' => $card->getDone() !== null,
 			'archived' => $card->getArchived(),
 			'labels' => $labels,
 		];
 	}
 
-	private static function format(?DateTimeInterface $time): ?string {
-		return $time?->format('c');
+	/**
+	 * In $zone when given; without it, in the time's own zone (to hand a value back to Deck as is).
+	 */
+	private static function format(?DateTimeInterface $time, ?\DateTimeZone $zone = null): ?string {
+		if ($time === null) {
+			return null;
+		}
+		return $zone === null ? $time->format('c') : DateTimeImmutable::createFromInterface($time)->setTimezone($zone)->format('c');
 	}
 
 	/**
-	 * The duedate argument as Deck takes it: null when absent, '' to clear, else ISO 8601.
+	 * The duedate argument as Deck takes it: null when absent, '' to clear, else ISO 8601 in UTC.
+	 * A value without an offset is read in $zone; a date is midnight there. Deck stores the clock
+	 * time it is given without its zone and reads it back as UTC, as its web interface sends UTC,
+	 * so the time goes to Deck converted to UTC.
 	 *
 	 * @param array<string, mixed> $arguments
 	 */
-	private static function duedate(array $arguments): ?string {
+	private static function duedate(array $arguments, \DateTimeZone $zone): ?string {
 		$value = self::string($arguments, 'duedate');
 		if ($value === null || $value === '') {
 			return $value;
 		}
-		$time = preg_match(self::ISO_8601, $value) === 1 ? date_create_immutable($value) : false;
+		$time = preg_match(self::ISO_8601, $value) === 1 ? date_create_immutable($value, $zone) : false;
 		$errors = DateTimeImmutable::getLastErrors();
 		if ($time === false || ($errors !== false && $errors['warning_count'] > 0)) {
 			throw new InvalidToolArgumentException('duedate must be an ISO 8601 date or date-time');
 		}
-		return $time->format('c');
+		return $time->setTimezone(new \DateTimeZone('UTC'))->format('c');
 	}
 
 	/**

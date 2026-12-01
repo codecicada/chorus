@@ -133,6 +133,7 @@ cleanup() {
 	occ chorus:grant:remove contacts --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove notes --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove deck --user="$NC_USER" >/dev/null 2>&1 || true
+	occ user:setting --delete "$NC_USER" core timezone >/dev/null 2>&1 || true
 	[ -z "${BOARD_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
 		"$NC_URL/index.php/apps/deck/api/v1.0/boards/$BOARD_ID" 2>/dev/null || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE "$TASKS_URL" 2>/dev/null || true
@@ -416,6 +417,8 @@ echo "ok   notes_delete, and the notes are gone"
 
 # --- Deck provider (spec: deck-provider) ------------------------------------------------------
 occ chorus:grant:set deck delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set deck"
+# Due dates without an offset are read in the user's time zone (removed by the cleanup trap).
+occ user:setting "$NC_USER" core timezone America/Toronto >/dev/null || fail "occ user:setting timezone"
 # deck_api <method> <path> [json]: Deck's REST API, to set up the board the tools do not create.
 deck_api() {
 	curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -H 'Content-Type: application/json' \
@@ -438,6 +441,9 @@ tool 72 deck_list_cards "{\"boardId\":$BOARD_ID}" \
 	| jq -e --argjson c "$CARD_ID" '.structuredContent.items | (map(.title) == ["To do", "Done"]) and (.[0].cards | map(.id) == [$c])' >/dev/null \
 	|| fail "deck_list_cards must list the card in To do"
 echo "ok   deck_create_card, and deck_list_cards lists it"
+printf '%s' "$CARD" | jq -e '.structuredContent.duedate == "2030-01-10T00:00:00-05:00"' >/dev/null \
+	|| fail "a date-only duedate must be midnight in the user's time zone: $CARD"
+echo "ok   a date-only duedate is midnight in the user's time zone"
 
 tool 73 deck_update_card "{\"id\":$CARD_ID,\"title\":\"Write the spec\"}" \
 	| jq -e '.structuredContent.title == "Write the spec" and .structuredContent.description == "draft" and (.structuredContent.duedate | startswith("2030-01-10"))' >/dev/null \
