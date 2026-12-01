@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-01
+
 ### Added
 
 - Calendar provider, bundled under the app id `calendar` (listed for users with the Calendar app
