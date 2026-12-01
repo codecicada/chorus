@@ -1,0 +1,34 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 Chorus contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\Chorus\Tests\Unit\Tools;
+
+use OCA\Chorus\Providers\Calendar\CalendarToolProvider;
+use OCA\Chorus\Providers\Contacts\ContactsToolProvider;
+use OCA\Chorus\Providers\Deck\DeckToolProvider;
+use OCA\Chorus\Providers\Files\FilesToolProvider;
+use OCA\Chorus\Providers\Notes\NotesToolProvider;
+use OCA\Chorus\Tools\BundledProviders;
+use PHPUnit\Framework\TestCase;
+
+class BundledProvidersTest extends TestCase {
+	public function testListsEveryBundledProvider(): void {
+		$this->assertSame([
+			'files' => FilesToolProvider::class,
+			'calendar' => CalendarToolProvider::class,
+			'contacts' => ContactsToolProvider::class,
+			'notes' => NotesToolProvider::class,
+			'deck' => DeckToolProvider::class,
+		], (new BundledProviders())->all());
+	}
+
+	public function testTakesAnotherListForTests(): void {
+		$this->assertSame([], (new BundledProviders([]))->all());
+	}
+}

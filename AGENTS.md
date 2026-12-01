@@ -13,7 +13,7 @@ the specs in [openspec/specs/](openspec/specs/) and [docs/writing-a-provider.md]
   specified behaviour, a maintainer (or an agent working for one) writes the spec delta. Do not
   ask the contributor to.
 - **One provider, one folder.** Provider code lives in `lib/Providers/<App>/` and touches nothing
-  outside that folder, except one line in `lib/Listener/RegisterBundledProviders.php`.
+  outside that folder, except one line in `lib/Tools/BundledProviders.php`.
 - **Prefer public APIs.** Use `OCP\...` interfaces. Call another app's internal classes only where
   no public API exists, and add a comment naming the class.
 - **Every source file starts with an SPDX header** (`AGPL-3.0-or-later`, "Chorus contributors").

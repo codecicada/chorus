@@ -36,7 +36,7 @@ class ToolRegistry {
 	/** MCP clients commonly refuse tool names longer than 64 characters. */
 	private const PUBLIC_NAME_PATTERN = '/^[a-z0-9][a-z0-9_]{0,63}$/D';
 
-	/** @var array<string, array{class: class-string<IToolProvider>, bundled: bool}>|null */
+	/** @var array<string, class-string<IToolProvider>>|null app id => provider class */
 	private ?array $registrations = null;
 	private SchemaValidator $schemaValidator;
 
@@ -46,6 +46,7 @@ class ToolRegistry {
 		private IAppManager $appManager,
 		private LoggerInterface $logger,
 		private GrantResolver $grants,
+		private BundledProviders $bundled,
 	) {
 		$this->schemaValidator = new SchemaValidator();
 	}
@@ -123,7 +124,7 @@ class ToolRegistry {
 			if (!$this->appManager->isEnabledForUser($appId, $user)) {
 				continue;
 			}
-			$provider = $this->resolve($appId, $registration['class']);
+			$provider = $this->resolve($appId, $registration);
 			if ($provider === null) {
 				continue;
 			}
@@ -198,13 +199,15 @@ class ToolRegistry {
 	}
 
 	/**
-	 * @return array<string, array{class: class-string<IToolProvider>, bundled: bool}>
+	 * The apps' registrations, then Chorus's bundled providers for apps that registered none.
+	 *
+	 * @return array<string, class-string<IToolProvider>> app id => provider class
 	 */
 	private function registrations(): array {
 		if ($this->registrations === null) {
 			$event = new RegisterToolProvidersEvent();
 			$this->eventDispatcher->dispatchTyped($event);
-			$this->registrations = $event->getProviders();
+			$this->registrations = $event->getProviders() + $this->bundled->all();
 		}
 		return $this->registrations;
 	}

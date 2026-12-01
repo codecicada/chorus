@@ -5,6 +5,13 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Changed
+
+- Provider contract 0.5.0: `RegisterToolProvidersEvent` no longer has `registerBundled()`, and
+  `getProviders()` returns app id to provider class, without a `bundled` flag. Apps only call
+  `register()`, as before. Chorus's bundled providers are listed in
+  `lib/Tools/BundledProviders.php` and added after the event, under the apps' own registrations.
+
 ## 0.6.1 - 2026-12-01
 
 ### Fixed

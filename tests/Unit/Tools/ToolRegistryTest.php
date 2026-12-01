@@ -13,6 +13,7 @@ use OCA\Chorus\Grants\GrantResolver;
 use OCA\Chorus\Grants\Level;
 use OCA\Chorus\Provider\RegisterToolProvidersEvent;
 use OCA\Chorus\Provider\ToolDefinition;
+use OCA\Chorus\Tools\BundledProviders;
 use OCA\Chorus\Tools\ToolRegistry;
 use OCA\Chorus\Tools\UnknownToolException;
 use OCP\App\IAppManager;
@@ -32,6 +33,8 @@ class ToolRegistryTest extends TestCase {
 	private IUser&MockObject $user;
 	/** @var array<string, string> app id => provider class */
 	private array $registered = ['demo' => FakeProvider::class];
+	/** @var array<string, string> app id => provider class that Chorus bundles */
+	private array $bundled = [];
 	/** @var array<string, bool> */
 	private array $enabledApps = ['demo' => true];
 	/** @var array<string, FakeProvider> provider class => instance, for tests with several providers */
@@ -69,7 +72,7 @@ class ToolRegistryTest extends TestCase {
 			$this->grantResolver->method('effective')
 				->willReturnCallback(fn (IUser $user, string $appId): Level => $this->grants[$appId] ?? Level::Delete);
 		}
-		return new ToolRegistry($dispatcher, $container, $this->appManager, $this->logger, $this->grantResolver);
+		return new ToolRegistry($dispatcher, $container, $this->appManager, $this->logger, $this->grantResolver, new BundledProviders($this->bundled));
 	}
 
 	public function testListsToolsWithAppPrefixAndAnnotations(): void {
@@ -85,6 +88,20 @@ class ToolRegistryTest extends TestCase {
 			'idempotentHint' => true,
 			'openWorldHint' => false,
 		], $tools[0]['annotations']);
+	}
+
+	public function testABundledProviderIsUsedWhenTheAppRegistersNone(): void {
+		$this->registered = [];
+		$this->bundled = ['demo' => FakeProvider::class];
+		$this->assertSame(['demo_echo'], array_column($this->registry()->listTools($this->user), 'name'));
+	}
+
+	public function testTheAppsOwnProviderReplacesTheBundledOne(): void {
+		$bundled = new FakeProvider();
+		$bundled->tools = [new ToolDefinition('bundled', 'Bundled', 'From the bundled provider.', ['type' => 'object'], readOnly: true)];
+		$this->providers = ['Bundled\\DemoProvider' => $bundled];
+		$this->bundled = ['demo' => 'Bundled\\DemoProvider'];
+		$this->assertSame(['demo_echo'], array_column($this->registry()->listTools($this->user), 'name'));
 	}
 
 	public function testAppIdsListsAppsWithAProviderSortedAndValidOnly(): void {
