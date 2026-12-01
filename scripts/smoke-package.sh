@@ -40,10 +40,16 @@ compose exec -T -u www-data nextcloud sh -c '
 
 occ app:enable chorus
 # The bundled Calendar, Contacts, Notes and Deck providers need those apps (from the app store).
-occ app:install calendar
-occ app:install contacts
-occ app:install notes
-occ app:install deck
+# The download comes from GitHub releases, which sometimes answer 500, so each install is tried
+# four times.
+for app in calendar contacts notes deck; do
+	for wait in 5 15 30 0; do
+		occ app:install "$app" && break
+		[ "$wait" -ne 0 ] || fail "could not install $app"
+		echo "Retrying $app in ${wait}s ..."
+		sleep "$wait"
+	done
+done
 
 NC_URL="http://localhost:${NC_PORT:-8080}" \
 	SMOKE_OCC="docker compose -f docker-compose.package.yml exec -T -u www-data nextcloud php /var/www/html/occ" \
