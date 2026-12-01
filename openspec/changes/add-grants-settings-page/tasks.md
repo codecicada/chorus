@@ -22,10 +22,11 @@
 
 ## 3. Settings page
 
-- [ ] 3.1 Add `lib/Settings/AdminSection.php` (`IIconSection`, id `chorus`) and `lib/Settings/Admin.php` (`ISettings`, section `chorus`, initial state `endpoint` and `apps`), register both in `appinfo/info.xml` `<settings>`, add `templates/settings/admin.php`, `js/admin-settings.js`, `css/admin-settings.css`; add unit tests for `Admin` (section, initial state) in `tests/Unit/Settings/AdminTest.php`; verify with `composer test:unit` and in a browser on the dev instance
+- [x] 3.1 Add `lib/Settings/AdminSection.php` (`IIconSection`, id `chorus`) and `lib/Settings/Admin.php` (`ISettings`, section `chorus`, initial state `endpoint` and `apps`), register both in `appinfo/info.xml` `<settings>`, add `templates/settings/admin.php`, `js/admin-settings.js`, `css/admin-settings.css`, `img/app.svg`, `img/app-dark.svg`; add unit tests for `Admin` (section, initial state) in `tests/Unit/Settings/AdminTest.php`; verify with `composer test:unit` and in a browser on the dev instance
   - tdd: no — wiring and markup; behaviour is checked in the browser and by the smoke test
   - Acceptance: Settings → Administration → Chorus lists grants by app, sets and removes user, group and default grants, and shows `Unknown user: nobody` on a refused set
-- [ ] 3.2 Add `templates js css` to `scripts/package.sh` and mount them in `docker-compose.yml`; verify with `./scripts/package.sh HEAD` listing the files (`tar tzf`)
+  - Checked on Nextcloud 35.0.3 in a browser: set `files` write for group `staff`, refused user `nobody` with the message and an unchanged list, set and removed the default, changed a row's level; `occ chorus:grant:list` agreed
+- [x] 3.2 Add `templates js css img` to `scripts/package.sh` and `templates` to `composer lint`, and mount them in `docker-compose.yml`; verify with `./scripts/package.sh HEAD` listing the files (`tar tzf`)
   - tdd: no — packaging
   - Acceptance: the package holds `chorus/templates/settings/admin.php`, `chorus/js/admin-settings.js`, `chorus/css/admin-settings.css`
 

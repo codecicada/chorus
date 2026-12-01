@@ -1,0 +1,235 @@
+/**
+ * SPDX-FileCopyrightText: 2026 Chorus contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * The Chorus grants page. Plain script, no build step: it reads Nextcloud's initial state,
+ * calls the admin OCS API (GrantsApiController) and builds the list with DOM nodes and
+ * textContent only, so no grant value is ever parsed as HTML.
+ */
+(function () {
+	'use strict'
+
+	function initialState(key) {
+		const element = document.getElementById('initial-state-chorus-' + key)
+		if (element === null) {
+			throw new Error('Chorus: missing initial state ' + key)
+		}
+		return JSON.parse(atob(element.value))
+	}
+
+	function requestToken() {
+		return document.head.dataset.requesttoken || (window.OC && window.OC.requestToken) || ''
+	}
+
+	/**
+	 * Calls the API. Resolves with ocs.data; rejects with an Error holding the API's message.
+	 */
+	async function api(endpoint, method, params) {
+		let url = endpoint
+		const init = {
+			method,
+			credentials: 'same-origin',
+			headers: {
+				Accept: 'application/json',
+				'OCS-APIRequest': 'true',
+				requesttoken: requestToken(),
+			},
+		}
+		const query = new URLSearchParams()
+		for (const [key, value] of Object.entries(params)) {
+			if (value !== null && value !== undefined) {
+				query.set(key, String(value))
+			}
+		}
+		if (method === 'POST') {
+			init.headers['Content-Type'] = 'application/x-www-form-urlencoded'
+			init.body = query.toString()
+		} else if (query.toString() !== '') {
+			url += '?' + query.toString()
+		}
+
+		const response = await fetch(url, init)
+		let body = null
+		try {
+			body = await response.json()
+		} catch (e) {
+			// Not JSON: fall through to the status text.
+		}
+		if (!response.ok) {
+			const message = body && body.ocs && body.ocs.meta && body.ocs.meta.message
+			throw new Error(message || response.status + ' ' + response.statusText)
+		}
+		return body.ocs.data
+	}
+
+	function targetParams(target, id) {
+		if (target === 'default') {
+			return { default: 'true' }
+		}
+		return { [target]: id }
+	}
+
+	function element(tag, text, className) {
+		const node = document.createElement(tag)
+		if (text !== undefined) {
+			node.textContent = text
+		}
+		if (className !== undefined) {
+			node.className = className
+		}
+		return node
+	}
+
+	function start() {
+		const root = document.getElementById('chorus-grants')
+		if (root === null) {
+			return
+		}
+		const endpoint = initialState('endpoint')
+		const apps = initialState('apps')
+		const levels = initialState('levels')
+
+		const form = document.getElementById('chorus-grant-form')
+		const list = document.getElementById('chorus-grant-list')
+		const message = document.getElementById('chorus-grant-message')
+		const text = list.dataset
+
+		function show(textContent, isError) {
+			message.textContent = textContent
+			message.classList.toggle('chorus-grant-message--error', isError)
+			message.hidden = false
+		}
+
+		function levelSelect(selected) {
+			const select = element('select')
+			for (const level of levels) {
+				const option = element('option', level)
+				option.value = level
+				option.selected = level === selected
+				select.append(option)
+			}
+			return select
+		}
+
+		const datalist = document.getElementById('chorus-grant-apps')
+		for (const app of apps) {
+			const option = document.createElement('option')
+			option.value = app
+			datalist.append(option)
+		}
+		form.elements.level.replaceWith(Object.assign(levelSelect('read'), { name: 'level' }))
+
+		const idField = form.querySelector('.chorus-grant-id')
+		function syncTarget() {
+			const isDefault = form.elements.target.value === 'default'
+			idField.hidden = isDefault
+			form.elements.id.required = !isDefault
+		}
+		form.elements.target.addEventListener('change', syncTarget)
+		syncTarget()
+
+		async function change(method, params) {
+			try {
+				await api(endpoint, method, params)
+				show(text.saved, false)
+				await refresh()
+				return true
+			} catch (e) {
+				show(e.message, true)
+				return false
+			}
+		}
+
+		function render(grants) {
+			list.replaceChildren()
+			if (grants.length === 0) {
+				list.append(element('p', text.empty, 'chorus-grant-empty'))
+				return
+			}
+			const byApp = new Map()
+			for (const grant of grants) {
+				if (!byApp.has(grant.app)) {
+					byApp.set(grant.app, [])
+				}
+				byApp.get(grant.app).push(grant)
+			}
+			const order = { default: 0, group: 1, user: 2 }
+			for (const app of [...byApp.keys()].sort()) {
+				const section = element('section', undefined, 'chorus-grant-app')
+				section.dataset.app = app
+				section.append(element('h3', app))
+				const table = element('table', undefined, 'grid')
+				const head = element('tr')
+				head.append(element('th', text.target), element('th', text.level), element('th'))
+				const thead = element('thead')
+				thead.append(head)
+				table.append(thead)
+				const body = table.appendChild(element('tbody'))
+				const rows = byApp.get(app).sort((a, b) => order[a.target] - order[b.target] || String(a.id).localeCompare(String(b.id)))
+				for (const grant of rows) {
+					const row = element('tr')
+					row.dataset.target = grant.target
+					row.dataset.id = grant.id === null ? '' : grant.id
+					const who = grant.target === 'default' ? text.default : text[grant.target] + ' ' + grant.id
+					const select = levelSelect(grant.level)
+					select.setAttribute('aria-label', text.level + ': ' + app + ', ' + who)
+					select.addEventListener('change', async () => {
+						if (!await change('POST', { app, level: select.value, ...targetParams(grant.target, grant.id) })) {
+							select.value = grant.level
+						}
+					})
+					const remove = element('button', text.remove)
+					remove.type = 'button'
+					remove.setAttribute('aria-label', text.remove + ': ' + app + ', ' + who)
+					remove.addEventListener('click', () => change('DELETE', { app, ...targetParams(grant.target, grant.id) }))
+					const levelCell = element('td')
+					levelCell.append(select)
+					const actionCell = element('td')
+					actionCell.append(remove)
+					row.append(element('td', who), levelCell, actionCell)
+					body.append(row)
+				}
+				section.append(table)
+				list.append(section)
+			}
+		}
+
+		async function refresh() {
+			list.setAttribute('aria-busy', 'true')
+			try {
+				render(await api(endpoint, 'GET', {}))
+			} catch (e) {
+				show(e.message, true)
+			} finally {
+				list.setAttribute('aria-busy', 'false')
+			}
+		}
+
+		form.addEventListener('submit', async (event) => {
+			event.preventDefault()
+			const target = form.elements.target.value
+			const params = {
+				app: form.elements.app.value.trim(),
+				level: form.elements.level.value,
+				...targetParams(target, form.elements.id.value.trim()),
+			}
+			const button = form.querySelector('button[type="submit"]')
+			button.disabled = true
+			try {
+				if (await change('POST', params)) {
+					form.elements.id.value = ''
+				}
+			} finally {
+				button.disabled = false
+			}
+		})
+
+		refresh()
+	}
+
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', start)
+	} else {
+		start()
+	}
+})()

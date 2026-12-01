@@ -1,0 +1,55 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Chorus contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#chorus-grants .chorus-grant-form {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 8px 12px;
+	margin: 12px 0;
+}
+
+#chorus-grants .chorus-grant-form label {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+#chorus-grants .chorus-grant-form label[hidden] {
+	display: none;
+}
+
+#chorus-grants .chorus-grant-message {
+	margin: 8px 0;
+	color: var(--color-success-text, var(--color-main-text));
+}
+
+#chorus-grants .chorus-grant-message--error {
+	color: var(--color-error-text, var(--color-error));
+}
+
+#chorus-grants .chorus-grant-app {
+	margin-top: 20px;
+}
+
+#chorus-grants .chorus-grant-app h3 {
+	font-weight: bold;
+	margin-bottom: 4px;
+}
+
+#chorus-grants table {
+	min-width: 420px;
+}
+
+#chorus-grants th,
+#chorus-grants td {
+	padding: 4px 12px 4px 0;
+	text-align: start;
+	vertical-align: middle;
+}
+
+#chorus-grants .chorus-grant-empty {
+	color: var(--color-text-maxcontrast);
+}

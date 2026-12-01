@@ -36,8 +36,9 @@ Nextcloud's `OCSController` with its security middleware.
    The script is hand-written ES2020 with `fetch` and DOM nodes built with `textContent` (no
    `innerHTML`). Initial state (`IInitialState`) passes the API URL and the app ids with
    registered providers, from a new `ToolRegistry::appIds()`.
-4. **Packaging**: `package.sh` adds `templates js css` to the archive; `docker-compose.yml`
-   mounts them read-only. CI needs no new job.
+4. **Packaging**: `package.sh` adds `templates js css img` (`img/` holds the section icon) to
+   the archive; `docker-compose.yml` mounts them read-only; `composer lint` also checks
+   `templates/`. CI needs no new job.
 
 ## Consequences
 

@@ -28,5 +28,5 @@ Grants can only be managed with occ today. Admins without shell access cannot us
 
 ## Impact
 
-New `lib/Controller/GrantsApiController.php`, `lib/Settings/`, `templates/`, `js/`, `css/`;
+New `lib/Controller/GrantsApiController.php`, `lib/Settings/`, `templates/`, `js/`, `css/`, `img/`;
 `lib/Command/`, `appinfo/info.xml`, `scripts/`, `docker-compose.yml`, tests, docs.

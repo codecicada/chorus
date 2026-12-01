@@ -18,6 +18,10 @@ services:
       # The app is mounted read-only. Edits on the host show up after a page reload.
       - ./appinfo:/var/www/html/custom_apps/chorus/appinfo:ro
       - ./lib:/var/www/html/custom_apps/chorus/lib:ro
+      - ./templates:/var/www/html/custom_apps/chorus/templates:ro
+      - ./js:/var/www/html/custom_apps/chorus/js:ro
+      - ./css:/var/www/html/custom_apps/chorus/css:ro
+      - ./img:/var/www/html/custom_apps/chorus/img:ro
       - ./docker/hooks/post-installation:/docker-entrypoint-hooks.d/post-installation:ro
     healthcheck:
       # occ refuses to run as root, so the check runs as the web server user.
