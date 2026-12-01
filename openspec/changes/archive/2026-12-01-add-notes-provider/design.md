@@ -17,7 +17,7 @@ categories and favorites follow the Notes app's rules, which the provider would 
 
 ## ADR 2: The Notes app's service, named in a comment
 
-**Context.** Notes has no `OCP` API. `OCA\Notes\Service\NotesService` (Notes 6.1.1 on VM 100)
+**Context.** Notes has no `OCP` API. `OCA\Notes\Service\NotesService` (Notes 6.1.1)
 offers `getAll`, `get`, `search`, `create`, `delete` and `getTitleFromContent`; `Note` offers
 `getData`, `setTitleCategory`, `setContent` and `setFavorite`, and refuses writes to a read-only
 note with `NoteNotWritableException`.

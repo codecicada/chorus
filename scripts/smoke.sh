@@ -418,7 +418,7 @@ echo "ok   notes_delete, and the notes are gone"
 # --- Deck provider (spec: deck-provider) ------------------------------------------------------
 occ chorus:grant:set deck delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set deck"
 # Due dates without an offset are read in the user's time zone (removed by the cleanup trap).
-occ user:setting "$NC_USER" core timezone America/Toronto >/dev/null || fail "occ user:setting timezone"
+occ user:setting "$NC_USER" core timezone America/New_York >/dev/null || fail "occ user:setting timezone"
 # deck_api <method> <path> [json]: Deck's REST API, to set up the board the tools do not create.
 deck_api() {
 	curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -H 'Content-Type: application/json' \

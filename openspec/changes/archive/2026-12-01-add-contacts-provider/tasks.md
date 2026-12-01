@@ -29,4 +29,3 @@
 ## Workflow follow-up
 
 - Open the pull request; on verified green, archive the change, then merge on explicit request.
-- After merge: release, upgrade VM 100 with the Contacts app installed, grant `chorus` on `contacts`.

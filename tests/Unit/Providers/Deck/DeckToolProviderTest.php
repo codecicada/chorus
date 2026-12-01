@@ -183,7 +183,7 @@ class DeckToolProviderTest extends TestCase {
 	}
 
 	public function testADateOnlyDuedateIsMidnightInTheUserZone(): void {
-		$this->userZone = 'America/Toronto';
+		$this->userZone = 'America/New_York';
 		$card = $this->card(5, 'x', duedate: '2030-01-10T05:00:00+00:00');
 		$this->cards->expects($this->once())->method('create')
 			->with('x', 10, 'plain', 0, 'alice', '', '2030-01-10T05:00:00+00:00')->willReturn($card);
@@ -192,7 +192,7 @@ class DeckToolProviderTest extends TestCase {
 	}
 
 	public function testADuedateWithoutAnOffsetIsReadInTheUserZone(): void {
-		$this->userZone = 'America/Toronto';
+		$this->userZone = 'America/New_York';
 		$card = $this->card(5, 'x');
 		$this->cards->expects($this->exactly(2))->method('create')
 			->with('x', 10, 'plain', 0, 'alice', '', $this->logicalOr('2030-01-10T22:00:00+00:00', '2030-01-10T16:00:00+00:00'))->willReturn($card);
@@ -202,7 +202,7 @@ class DeckToolProviderTest extends TestCase {
 	}
 
 	public function testDuedatesComeBackInTheUserZone(): void {
-		$this->userZone = 'America/Toronto';
+		$this->userZone = 'America/New_York';
 		$this->stacks->method('findAll')->willReturn([
 			$this->json(['id' => 10, 'title' => 'To do', 'order' => 0, 'cards' => [$this->card(5, 'x', duedate: '2030-01-10T17:00:00+00:00')]]),
 		]);
@@ -301,7 +301,7 @@ class DeckToolProviderTest extends TestCase {
 	}
 
 	public function testListCommentsInTheUserZoneWithALimit(): void {
-		$this->userZone = 'America/Toronto';
+		$this->userZone = 'America/New_York';
 		$this->comments->expects($this->once())->method('list')->with(5, 2, 0)->willReturn(new DataResponse([self::deckComment(8, 'x')]));
 		$this->assertSame('2026-12-01T15:00:00-05:00', $this->call('list_comments', ['cardId' => 5, 'limit' => 2])['structuredContent']['items'][0]['created']);
 	}

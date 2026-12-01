@@ -52,4 +52,3 @@
 ## Workflow follow-up
 
 - Open the pull request; on verified green, archive the change, then merge on explicit request.
-- After merge: release, upgrade VM 100, and grant the `chorus` group on `calendar` (plan phase 3).

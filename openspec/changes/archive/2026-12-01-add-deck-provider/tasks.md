@@ -29,4 +29,3 @@
 ## Workflow follow-up
 
 - Open the pull request; on verified green, archive the change, then merge on explicit request.
-- After merge: release, upgrade VM 100 (Deck 1.18.7 is installed there), grant `chorus` on `deck`.
