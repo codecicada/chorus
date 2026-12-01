@@ -19,7 +19,7 @@
 - [x] 2.1 Install the Notes app in the dev hook, the dev healthcheck and `scripts/smoke-package.sh`; verify with `docker compose up -d --wait` and `occ app:list | grep notes`
   - tdd: no — environment setup
   - Acceptance: Notes is enabled on Nextcloud 34 and 35 in both setups
-- [ ] 2.2 In `scripts/smoke.sh`, grant `delete` on `notes` (removed by the cleanup trap); create a note with a category, find it with `notes_list`, read it, update its content and check the title and category stay, create one from content only and check its title, delete both and check they are gone; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
+- [x] 2.2 In `scripts/smoke.sh`, grant `delete` on `notes` (removed by the cleanup trap); create a note with a category, find it with `notes_list`, read it, update its content and check the title and category stay, create one from content only and check its title, delete both and check they are gone; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
   - tdd: no — integration through the real Notes app
   - Acceptance: every new smoke check passes on Nextcloud 34 and 35
 - [x] 2.3 Docs: README provider table and roadmap, MAINTAINERS.md, `.github/CODEOWNERS`, CHANGELOG `Unreleased`
