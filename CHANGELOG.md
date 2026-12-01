@@ -5,6 +5,31 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-01
+
+### Added
+
+- Grants: an admin sets `none`, `read`, `write` or `delete` per app for a user, a group or as the
+  app's default, with `occ chorus:grant:set`, `chorus:grant:remove` and `chorus:grant:list`.
+  Grants of a deleted user or group are removed. New table `chorus_grants`.
+- Grants settings page under Settings → Administration → Chorus, and the admin-only OCS API
+  behind it at `/ocs/v2.php/apps/chorus/api/v1/grants` (list, set, remove). It refuses the same
+  input as `occ`, with the same messages.
+
+### Changed
+
+- Provider contract 0.3.0: a tool's hints now decide who may use it. `readOnly` tools need the
+  grant `read`, `destructive` tools `delete`, others `write`. With no grant a user has `read`, so
+  write and delete tools are hidden, and refused as unknown, until an admin grants more.
+- Provider contract 0.4.0: Chorus validates call arguments against the tool's input schema
+  (`type`, `required`, `properties`, `additionalProperties`, `items`, `enum`, string length,
+  number range and item count) before the provider runs, and returns the first violation as a
+  tool error, such as `text must be a string`. A `null` required argument no longer passes when
+  the schema gives a type. A tool whose schema gives one of these keywords the wrong shape is
+  dropped with a warning.
+
+## 0.1.0 - 2026-11-29
+
 ### Added
 
 - MCP endpoint at `/index.php/apps/chorus/mcp` (Streamable HTTP, JSON responses):
@@ -18,12 +43,6 @@ and versions follow [semantic versioning](https://semver.org).
 - Provider guide in `docs/writing-a-provider.md`.
 - Provider contract 0.2.0: `ToolResult::list()` always gives `{"items": [...]}`, also for an
   empty list, where `data([])` gives `{}`.
-- Grants: an admin sets `none`, `read`, `write` or `delete` per app for a user, a group or as the
-  app's default, with `occ chorus:grant:set`, `chorus:grant:remove` and `chorus:grant:list`.
-  Grants of a deleted user or group are removed. New table `chorus_grants`.
-- Grants settings page under Settings → Administration → Chorus, and the admin-only OCS API
-  behind it at `/ocs/v2.php/apps/chorus/api/v1/grants` (list, set, remove). It refuses the same
-  input as `occ`, with the same messages.
 
 ### Changed
 
@@ -34,15 +53,6 @@ and versions follow [semantic versioning](https://semver.org).
 - Files provider: `files_write` and `files_create_folder` refuse a path whose parent folder does
   not exist with `Parent folder not found: /<parent>`, and a parent that is a file with
   `Not a folder: /<parent>`. `files_create_folder` no longer creates missing parent folders.
-- Provider contract 0.4.0: Chorus validates call arguments against the tool's input schema
-  (`type`, `required`, `properties`, `additionalProperties`, `items`, `enum`, string length,
-  number range and item count) before the provider runs, and returns the first violation as a
-  tool error, such as `text must be a string`. A `null` required argument no longer passes when
-  the schema gives a type. A tool whose schema gives one of these keywords the wrong shape is
-  dropped with a warning.
-- Provider contract 0.3.0: a tool's hints now decide who may use it. `readOnly` tools need the
-  grant `read`, `destructive` tools `delete`, others `write`. With no grant a user has `read`, so
-  write and delete tools are hidden, and refused as unknown, until an admin grants more.
 - Changes to the provider contract, the MCP endpoint, a provider's tools or the security model
   now go through an OpenSpec change instead of an RFC. The review rules are the same. Outside
   contributors do not need to write specs.
