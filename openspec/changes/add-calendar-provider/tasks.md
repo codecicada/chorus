@@ -42,7 +42,7 @@
 - [x] 3.1 Install the Calendar app in `docker/hooks/post-installation/` (`occ app:install calendar`) and in the package smoke setup (`docker-compose.package.yml` or `scripts/smoke-package.sh`); verify with `docker compose up -d --wait` and `occ app:list | grep calendar`
   - tdd: no — environment setup
   - Acceptance: Calendar is enabled on Nextcloud 34 and 35 in both setups. The dev compose file hands `custom_apps` to `www-data` before the entrypoint, because Docker creates it as root for the Chorus mounts and the app store install failed with `Cannot write into "apps" directory`
-- [ ] 3.2 In `scripts/smoke.sh`, grant `delete` on `calendar` to the user (removed by the cleanup trap); list calendars; create a timed event in `personal`, find it with `list_events`, update its summary, delete it, and check it is gone; create a task, complete it, check `list_tasks` hides it, delete it; check a bad `from` gives the ISO 8601 error; verify with `./scripts/smoke.sh` and `./scripts/smoke-package.sh` on 34
+- [x] 3.2 In `scripts/smoke.sh`, grant `delete` on `calendar` to the user (removed by the cleanup trap); list calendars; create a timed event in `personal`, find it with `list_events`, update its summary, delete it, and check it is gone; create a task, complete it, check `list_tasks` hides it, delete it; check a bad `from` gives the ISO 8601 error; verify with `./scripts/smoke.sh` and `./scripts/smoke-package.sh` on 34
   - tdd: no — integration through the real CalDAV server
   - Acceptance: every new smoke check passes on Nextcloud 34 and 35
 - [x] 3.3 Docs: a Calendar row in the README provider table, MAINTAINERS.md and `.github/CODEOWNERS` entries for `lib/Providers/Calendar/`, a CHANGELOG `Unreleased` entry; verify by reading the rendered tables
