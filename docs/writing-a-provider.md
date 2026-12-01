@@ -11,7 +11,7 @@ differ.
 ## The contract
 
 All contract types live in the `OCA\Chorus\Provider` namespace (`lib/Provider/`), at contract
-version `0.3.0`:
+version `0.4.0`:
 
 | Type | Role |
 |---|---|
@@ -103,9 +103,17 @@ In short (the spec has the details and the exact messages):
   check grants yourself, and `ToolContext` does not carry them. Since contract `0.3.0`.
 - **Identity.** `callTool` runs as the signed-in user, so your services apply that user's
   permissions.
-- **Required arguments.** Chorus checks that every key in the schema's `required` list is
-  present. You check types and values, and throw `InvalidToolArgumentException` with a message
-  written for the model.
+- **Argument validation.** Before your provider runs, Chorus validates the arguments against
+  your input schema, using these JSON Schema keywords: `type` (one name or a list), `required`,
+  `properties`, `additionalProperties`, `items`, `enum`, `minLength`, `maxLength`, `minimum`,
+  `maximum`, `minItems` and `maxItems`. The first violation goes to the client as a tool error,
+  for example `path must be a string`, `items[1].name must be a string` or
+  `Missing required argument: text`. Other keywords (`pattern`, `format`, `oneOf`, ...) are not
+  enforced: check those yourself and throw `InvalidToolArgumentException` with a message written
+  for the model. A schema that gives a supported keyword the wrong shape (`"type": 5`) drops the
+  tool, with a warning in the log. Arguments your schema does not list pass, unless it sets
+  `additionalProperties`. Since contract `0.4.0`; keep your own checks if you support an older
+  Chorus.
 - **Isolation.** If your provider throws, the other providers keep working. The client gets a
   generic tool error and the details go to the Nextcloud log.
 - **Annotations.** Your hints become MCP tool annotations. Set them honestly: clients use them

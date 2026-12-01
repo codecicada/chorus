@@ -285,10 +285,61 @@ class ToolRegistryTest extends TestCase {
 	}
 
 	public function testInvalidArgumentMessageReachesTheClient(): void {
+		// No type in the schema, so the value reaches the provider, which refuses it itself.
+		$this->provider->tools = [new ToolDefinition('echo', 'Echo', 'Echo.', ['type' => 'object', 'properties' => ['text' => []]], readOnly: true)];
+
 		$result = $this->registry()->callTool('demo_echo', ['text' => 42], $this->user);
 
 		$this->assertTrue($result->isError());
 		$this->assertSame('text must be a string', $result->toArray()['content'][0]['text']);
+		$this->assertCount(1, $this->provider->calls);
+	}
+
+	public function testArgumentsAreValidatedAgainstTheSchemaBeforeTheProvider(): void {
+		$result = $this->registry()->callTool('demo_echo', ['text' => null], $this->user);
+
+		$this->assertTrue($result->isError());
+		$this->assertSame('text must be a string', $result->toArray()['content'][0]['text']);
+		$this->assertSame([], $this->provider->calls);
+	}
+
+	public function testUnsupportedKeywordsDoNotBlockACall(): void {
+		$this->provider->tools = [new ToolDefinition('echo', 'Echo', 'Echo.', [
+			'type' => 'object',
+			'properties' => ['text' => ['type' => 'string', 'pattern' => '^a']],
+		], readOnly: true)];
+
+		$result = $this->registry()->callTool('demo_echo', ['text' => 'b'], $this->user);
+
+		$this->assertFalse($result->isError());
+		$this->assertCount(1, $this->provider->calls);
+	}
+
+	public function testDropsAToolWithAMalformedInputSchema(): void {
+		$this->provider->tools = [
+			FakeProvider::echoTool(),
+			new ToolDefinition('broken', 'Broken', 'Broken.', ['type' => 'object', 'properties' => ['text' => ['type' => 5]]], readOnly: true),
+		];
+		// Once per catalog build; listing and calling each build it.
+		$this->logger->expects($this->exactly(2))->method('warning')
+			->with('Ignoring tool {tool} of app {app}: invalid input schema: {reason}', [
+				'tool' => 'demo_broken',
+				'app' => 'demo',
+				'reason' => 'text: type must be a type name or a list of them',
+			]);
+		$registry = $this->registry();
+
+		$this->assertSame(['demo_echo'], array_column($registry->listTools($this->user), 'name'));
+		$this->expectException(UnknownToolException::class);
+		$registry->callTool('demo_broken', ['text' => 'a'], $this->user);
+	}
+
+	public function testTheRootIsValidatedAsAnObjectWhateverTheSchemaSays(): void {
+		$this->provider->tools = [new ToolDefinition('echo', 'Echo', 'Echo.', ['type' => 'string'], readOnly: true)];
+
+		$result = $this->registry()->callTool('demo_echo', ['text' => 'a'], $this->user);
+
+		$this->assertFalse($result->isError());
 	}
 
 	public function testUnexpectedFailureIsLoggedAndHiddenFromTheClient(): void {

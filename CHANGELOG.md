@@ -34,6 +34,12 @@ and versions follow [semantic versioning](https://semver.org).
 - Files provider: `files_write` and `files_create_folder` refuse a path whose parent folder does
   not exist with `Parent folder not found: /<parent>`, and a parent that is a file with
   `Not a folder: /<parent>`. `files_create_folder` no longer creates missing parent folders.
+- Provider contract 0.4.0: Chorus validates call arguments against the tool's input schema
+  (`type`, `required`, `properties`, `additionalProperties`, `items`, `enum`, string length,
+  number range and item count) before the provider runs, and returns the first violation as a
+  tool error, such as `text must be a string`. A `null` required argument no longer passes when
+  the schema gives a type. A tool whose schema gives one of these keywords the wrong shape is
+  dropped with a warning.
 - Provider contract 0.3.0: a tool's hints now decide who may use it. `readOnly` tools need the
   grant `read`, `destructive` tools `delete`, others `write`. With no grant a user has `read`, so
   write and delete tools are hidden, and refused as unknown, until an admin grants more.
