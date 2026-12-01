@@ -17,7 +17,7 @@ classes is safe (scenario "Tool list and hints"). Grants are set on `deck`.
 
 **Context.** Deck has no `OCP` API. `OCA\Deck\Service\BoardService::findAll()`,
 `StackService::findAll()`, `CardService::find()`, `create()`, `update()`, `reorder()` and
-`delete()` (Deck 1.18.7 on VM 100) check Deck's own board permissions for the signed-in user and
+`delete()` (Deck 1.18.7) check Deck's own board permissions for the signed-in user and
 throw `NoPermissionException`, `StatusException` or `DoesNotExistException`.
 
 **Decision.** The provider calls these, with a comment naming the internal classes, and maps
@@ -25,7 +25,7 @@ their exceptions to tool errors. Unit tests use stubs in `tests/stubs/OCA/Deck/`
 runs the real app on 34 and 35 (scenarios "Create a card", "Update a card", "Move a card").
 
 **Consequences.** A Deck release that changes these signatures breaks the provider; CI on 35 runs
-a newer Deck than VM 100, so it shows such breaks early. Deck's `delete()` is a soft delete that
+a newer Deck than Nextcloud 34, so it shows such breaks early. Deck's `delete()` is a soft delete that
 Deck can undo.
 
 **Alternatives.** Reading Deck's tables directly: skips its permission checks.

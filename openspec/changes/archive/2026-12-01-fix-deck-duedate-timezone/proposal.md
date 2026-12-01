@@ -2,7 +2,7 @@
 
 - A Deck `duedate` without an offset is read in the calling user's time zone, not UTC.
 - Due dates come back with the user's offset, as Calendar's times do.
-- Found in the 0.6.0 production check: `2030-01-10` showed on 9 January in Toronto.
+- Seen in use: `2030-01-10` showed on 9 January for a user at UTC−05:00.
 
 ## Why
 

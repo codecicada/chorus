@@ -9,7 +9,7 @@ Calendar do. Contacts live in the `dav` app; the `contacts` app is their web int
 are published as `contacts_<name>`.
 
 **Consequences.** Only users with the Contacts app enabled see the tools, and grants are set on
-`contacts` (scenario "Tool list and hints"). VM 100 must install the Contacts app.
+`contacts` (scenario "Tool list and hints"). An instance needs the Contacts app installed for the tools to appear.
 
 **Alternatives.** App id `dav`: every user would get the tools, and the name says little.
 

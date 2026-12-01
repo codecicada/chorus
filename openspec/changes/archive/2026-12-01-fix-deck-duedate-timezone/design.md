@@ -3,7 +3,7 @@
 ## ADR 1: The user's time zone for Deck due dates
 
 **Context.** `DeckToolProvider` parsed `duedate` with `date_create_immutable($value)`, which uses
-the server's PHP time zone (UTC on VM 100), and returned Deck's value as is. The Calendar provider
+the server's PHP time zone (often UTC), and returned Deck's value as is. The Calendar provider
 already reads times without an offset in the user's zone through `OCP\IDateTimeZone`.
 
 **Decision.** Inject `OCP\IDateTimeZone`. Parse a `duedate` without an offset (a date, or a
