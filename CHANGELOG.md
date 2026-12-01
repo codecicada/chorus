@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-01
+
 ### Added
 
 - Deck provider: card comments with `deck_list_comments`, `deck_add_comment` (with an optional
