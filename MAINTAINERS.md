@@ -18,6 +18,7 @@ change to GOVERNANCE.md alone.
 |---|---|
 | Files (`lib/Providers/Files`) | core maintainers |
 | Calendar (`lib/Providers/Calendar`) | core maintainers |
+| Contacts (`lib/Providers/Contacts`) | core maintainers |
 
 ## Emeritus
 

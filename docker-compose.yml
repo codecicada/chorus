@@ -28,9 +28,9 @@ services:
       - ./img:/var/www/html/custom_apps/chorus/img:ro
       - ./docker/hooks/post-installation:/docker-entrypoint-hooks.d/post-installation:ro
     healthcheck:
-      # occ refuses to run as root, so the check runs as the web server user. Healthy means Chorus
-      # and Calendar are both enabled.
-      test: ["CMD-SHELL", "runuser -u www-data -- php /var/www/html/occ app:list --enabled --output=json | grep -q '\"chorus\"' && runuser -u www-data -- php /var/www/html/occ app:list --enabled --output=json | grep -q '\"calendar\"'"]
+      # occ refuses to run as root, so the check runs as the web server user. Healthy means Chorus,
+      # Calendar and Contacts are all enabled.
+      test: ["CMD-SHELL", "runuser -u www-data -- php /var/www/html/occ app:list --enabled --output=json | grep -q '\"chorus\"' && runuser -u www-data -- php /var/www/html/occ app:list --enabled --output=json | grep -q '\"calendar\"' && runuser -u www-data -- php /var/www/html/occ app:list --enabled --output=json | grep -q '\"contacts\"'"]
       interval: 5s
       timeout: 10s
       retries: 60

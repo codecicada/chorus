@@ -21,13 +21,14 @@ and `IAddressBook` searches (`search`), creates and updates (`createOrUpdate`) a
 the address book's ACL.
 
 **Decision.** Use the public API. Before a write, check `IAddressBook::getPermissions()`:
-`PERMISSION_CREATE` to create, `PERMISSION_UPDATE` to update, `PERMISSION_DELETE` to delete.
+`PERMISSION_CREATE` to create, `PERMISSION_UPDATE` to update or delete.
 Skip the system address book (`isSystemAddressBook()`) everywhere (scenarios "List address
 books", "Write to a read-only address book").
 
-**Consequences.** A shared read-write address book allows create and update but not delete,
-because Nextcloud maps `{DAV:}write` to create and update only. Deletes are permanent: Nextcloud
-has no trash bin for contacts.
+**Consequences.** Nextcloud maps CardDAV's `{DAV:}write`, which includes removing a card, to
+create and update only, and reports no delete permission even to the owner; so delete needs
+update, as a CardDAV client would see it. Deletes are permanent: Nextcloud has no trash bin for
+contacts.
 
 **Alternatives.** A CardDAV server, as Calendar uses: Nextcloud has no embedded CardDAV server
 to reuse.

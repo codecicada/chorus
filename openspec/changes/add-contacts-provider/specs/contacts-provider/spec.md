@@ -97,7 +97,7 @@ A contact SHALL be returned as `{addressBook, id, name, emails, phones, organiza
 
 ### Requirement: Delete a contact
 
-`contacts_delete_contact` SHALL require `addressBook` and `id`, delete the card permanently, and return `{"deleted": "<id>"}`. An unknown `id` SHALL give `Not found: contact <id>`. An address book the user may not delete from SHALL give `Not permitted to delete in address book: <addressBook>`.
+`contacts_delete_contact` SHALL require `addressBook` and `id`, delete the card permanently, and return `{"deleted": "<id>"}`. An unknown `id` SHALL give `Not found: contact <id>`. An address book the user may not update SHALL give `Address book is read-only: <addressBook>`.
 
 #### Scenario: Delete a contact
 

@@ -5,6 +5,16 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Contacts provider, bundled under the app id `contacts` (listed for users with the Contacts app
+  enabled): `contacts_list_address_books`, `contacts_search`, `contacts_create_contact`,
+  `contacts_update_contact`, `contacts_delete_contact`. Plain fields (name, emails, phones,
+  organization, title, note, birthday); other vCard properties are kept on update. Chorus checks
+  the address book's permissions before each write. Deletes are permanent: contacts have no trash
+  bin. The system address book (every user of the instance) is not listed.
+- The dev stack and the package smoke test install the Contacts app.
+
 ## 0.3.0 - 2026-12-01
 
 ### Added

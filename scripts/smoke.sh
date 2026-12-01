@@ -130,6 +130,7 @@ cleanup() {
 	occ chorus:grant:remove files --group=admin >/dev/null 2>&1 || true
 	occ chorus:grant:remove files --default >/dev/null 2>&1 || true
 	occ chorus:grant:remove calendar --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove contacts --user="$NC_USER" >/dev/null 2>&1 || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE "$TASKS_URL" 2>/dev/null || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
 		"$NC_URL/ocs/v2.php/cloud/users/$SMOKE_USER" 2>/dev/null || true
@@ -338,5 +339,40 @@ tool 43 calendar_delete_event "{\"calendar\":\"$TASKS\",\"id\":\"$TASK_ID\"}" \
 tool 44 calendar_delete_task "{\"calendar\":\"$TASKS\",\"id\":\"$TASK_ID\"}" \
 	| jq -e --arg id "$TASK_ID" '.structuredContent.deleted == $id' >/dev/null || fail "calendar_delete_task"
 echo "ok   tasks: create, complete, hidden when completed, delete"
+
+# --- Contacts provider (spec: contacts-provider) ----------------------------------------------
+occ chorus:grant:set contacts delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set contacts"
+
+tool 50 contacts_list_address_books '{}' | jq -e '.structuredContent.items | map(.id) | index("contacts") != null' >/dev/null \
+	|| fail "contacts_list_address_books must list the address book contacts"
+echo "ok   contacts_list_address_books"
+
+PERSON="Chorus Smoke $$"
+CONTACT=$(tool 51 contacts_create_contact "{\"addressBook\":\"contacts\",\"name\":\"$PERSON\",\"emails\":[\"smoke-$$@example.com\"],\"organization\":\"Chorus\"}")
+CONTACT_ID=$(printf '%s' "$CONTACT" | jq -r '.structuredContent.id // empty')
+[ -n "$CONTACT_ID" ] || fail "contacts_create_contact: $CONTACT"
+echo "ok   contacts_create_contact"
+
+tool 52 contacts_search "{\"query\":\"smoke-$$@\"}" \
+	| jq -e --arg id "$CONTACT_ID" '.structuredContent.items | map(.id) == [$id]' >/dev/null \
+	|| fail "contacts_search must find the new contact by email"
+echo "ok   contacts_search finds it by email"
+
+tool 53 contacts_update_contact "{\"addressBook\":\"contacts\",\"id\":\"$CONTACT_ID\",\"phones\":[\"+1 555 0100\"]}" \
+	| jq -e --arg e "smoke-$$@example.com" '.structuredContent.phones == ["+1 555 0100"] and .structuredContent.emails == [$e] and .structuredContent.organization == "Chorus"' >/dev/null \
+	|| fail "contacts_update_contact must set the phones and keep the other fields"
+echo "ok   contacts_update_contact changes only the given field"
+
+tool 54 contacts_create_contact '{"addressBook":"contacts","name":"x","birthday":"next May"}' \
+	| jq -e '.isError == true and .content[0].text == "birthday must be an ISO 8601 date"' >/dev/null \
+	|| fail "a bad birthday must be refused"
+echo "ok   a birthday that is not an ISO 8601 date is refused"
+
+tool 55 contacts_delete_contact "{\"addressBook\":\"contacts\",\"id\":\"$CONTACT_ID\"}" \
+	| jq -e --arg id "$CONTACT_ID" '.structuredContent.deleted == $id' >/dev/null || fail "contacts_delete_contact"
+tool 56 contacts_delete_contact "{\"addressBook\":\"contacts\",\"id\":\"$CONTACT_ID\"}" \
+	| jq -e --arg t "Not found: contact $CONTACT_ID" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "a deleted contact must be gone"
+echo "ok   contacts_delete_contact, and the contact is gone"
 
 echo "All smoke checks passed."

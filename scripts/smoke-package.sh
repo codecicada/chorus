@@ -39,8 +39,9 @@ compose exec -T -u www-data nextcloud sh -c '
 ' sh "$APPS"
 
 occ app:enable chorus
-# The bundled Calendar provider needs the Calendar app (from the app store).
+# The bundled Calendar and Contacts providers need those apps (from the app store).
 occ app:install calendar
+occ app:install contacts
 
 NC_URL="http://localhost:${NC_PORT:-8080}" \
 	SMOKE_OCC="docker compose -f docker-compose.package.yml exec -T -u www-data nextcloud php /var/www/html/occ" \

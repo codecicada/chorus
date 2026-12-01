@@ -12,6 +12,7 @@ namespace OCA\Chorus\Tests\Unit\Listener;
 use OCA\Chorus\Listener\RegisterBundledProviders;
 use OCA\Chorus\Provider\RegisterToolProvidersEvent;
 use OCA\Chorus\Providers\Calendar\CalendarToolProvider;
+use OCA\Chorus\Providers\Contacts\ContactsToolProvider;
 use OCA\Chorus\Providers\Files\FilesToolProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -22,6 +23,7 @@ class RegisterBundledProvidersTest extends TestCase {
 		$this->assertSame([
 			'files' => ['class' => FilesToolProvider::class, 'bundled' => true],
 			'calendar' => ['class' => CalendarToolProvider::class, 'bundled' => true],
+			'contacts' => ['class' => ContactsToolProvider::class, 'bundled' => true],
 		], $event->getProviders());
 	}
 }
