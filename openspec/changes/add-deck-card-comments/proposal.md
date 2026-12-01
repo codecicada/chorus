@@ -2,7 +2,7 @@
 
 - Four Deck tools for card comments: list, add, update and delete.
 - Through Deck's own `CommentService`: its permission checks, author-only edits and length limit.
-- Requested from another session: a comment on card 82 had to go into the description.
+- Without them, a note meant as a comment ends up in the card description.
 
 ## Why
 
