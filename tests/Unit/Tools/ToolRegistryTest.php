@@ -87,6 +87,14 @@ class ToolRegistryTest extends TestCase {
 		], $tools[0]['annotations']);
 	}
 
+	public function testAppIdsListsAppsWithAProviderSortedAndValidOnly(): void {
+		$this->registered = ['zeta' => FakeProvider::class, 'demo' => FakeProvider::class, 'Bad-App' => FakeProvider::class];
+		$registry = $this->registry();
+
+		$this->assertSame(['demo', 'zeta'], $registry->appIds());
+		$this->assertSame(['demo', 'zeta'], $registry->appIds());
+	}
+
 	public function testHidesToolsOfAppsTheUserHasNotEnabled(): void {
 		$this->enabledApps = ['demo' => false];
 

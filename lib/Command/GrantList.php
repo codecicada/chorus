@@ -47,7 +47,7 @@ class GrantList extends Command {
 
 		$rows = [];
 		foreach ($this->store->list($appId) as $grant) {
-			$rows[] = ['app' => $grant->appId, 'target' => $grant->targetType, 'id' => $grant->targetId, 'level' => $grant->level->value];
+			$rows[] = $grant->toArray();
 		}
 
 		if ($input->getOption('output') === 'json') {

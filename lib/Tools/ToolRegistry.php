@@ -178,6 +178,21 @@ class ToolRegistry {
 	}
 
 	/**
+	 * The ids of the apps that registered a tool provider, sorted. Ids that break the app id rule
+	 * are left out, as the catalog ignores them. The admin settings page offers these apps.
+	 *
+	 * @return list<string>
+	 */
+	public function appIds(): array {
+		$appIds = array_values(array_filter(
+			array_map('strval', array_keys($this->registrations())),
+			static fn (string $appId): bool => preg_match(self::APP_ID_PATTERN, $appId) === 1,
+		));
+		sort($appIds);
+		return $appIds;
+	}
+
+	/**
 	 * @return array<string, array{class: class-string<IToolProvider>, bundled: bool}>
 	 */
 	private function registrations(): array {

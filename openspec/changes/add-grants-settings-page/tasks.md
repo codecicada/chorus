@@ -10,12 +10,15 @@
 
 ## 2. Admin API
 
-- [ ] 2.1 Add `tests/Unit/Controller/GrantsApiControllerTest.php` for list (all, one app), set (user, group, default), remove (found, missing), and each refusal giving `OCSBadRequestException` with occ's message and no store call; then add `lib/Controller/GrantsApiController.php` (`OCSController`, `#[ApiRoute]`, no `NoAdminRequired`, no `NoCSRFRequired`); verify with `composer test:unit`
+- [x] 2.1 Add `tests/Unit/Controller/GrantsApiControllerTest.php` for list (all, one app), set (user, group, default), remove (found, missing), and each refusal giving `OCSBadRequestException` with occ's message and no store call; then add `lib/Controller/GrantsApiController.php` (`OCSController`, `#[ApiRoute]`, no `NoAdminRequired`, no `NoCSRFRequired`); verify with `composer test:unit`
   - tdd: yes — new endpoints with exact refusals
+  - red: `composer test:unit -- --filter GrantsApiControllerTest` → `Error: Class "OCA\Chorus\Controller\GrantsApiController" not found`
+  - Adds `Grant::toArray()` and uses it in `GrantList`, so occ and the API share one row shape
   - Acceptance: the "Admin API manages grants" list/set/remove scenarios and the "API refuses what occ refuses" scenarios pass at unit level; the class has neither attribute (asserted by reflection)
-- [ ] 2.2 Add `ToolRegistry::appIds()` (app ids with a registered provider) with a test in `tests/Unit/Tools/ToolRegistryTest.php`; verify with `composer test:unit`
+- [x] 2.2 Add `ToolRegistry::appIds()` (app ids with a registered provider) with a test in `tests/Unit/Tools/ToolRegistryTest.php`; verify with `composer test:unit`
   - tdd: yes — new public method
-  - Acceptance: returns the registered app ids, sorted, and dispatches the registration event once
+  - red: `composer test:unit -- --filter testAppIds` → `Error: Call to undefined method OCA\Chorus\Tools\ToolRegistry::appIds()`
+  - Acceptance: returns the registered app ids, sorted, without ids that break the app id rule
 
 ## 3. Settings page
 

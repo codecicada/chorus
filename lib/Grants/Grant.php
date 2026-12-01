@@ -28,4 +28,13 @@ final class Grant {
 		public readonly Level $level,
 	) {
 	}
+
+	/**
+	 * The row shape of `occ chorus:grant:list --output=json` and of the admin API.
+	 *
+	 * @return array{app: string, target: string, id: ?string, level: string}
+	 */
+	public function toArray(): array {
+		return ['app' => $this->appId, 'target' => $this->targetType, 'id' => $this->targetId, 'level' => $this->level->value];
+	}
 }
