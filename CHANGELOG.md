@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.6.1 - 2026-12-01
+
 ### Fixed
 
 - Deck provider: a `duedate` without an offset (such as `2030-01-10`) is read in the user's time
