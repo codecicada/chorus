@@ -9,8 +9,10 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Command;
 
+use OCA\Chorus\Grants\GrantInput;
 use OCA\Chorus\Grants\GrantResolver;
 use OCA\Chorus\Grants\GrantStore;
+use OCA\Chorus\Grants\InvalidGrantInputException;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Helper\Table;
 use Symfony\Component\Console\Input\InputArgument;
@@ -21,6 +23,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 class GrantList extends Command {
 	public function __construct(
 		private GrantStore $store,
+		private GrantInput $grantInput,
 	) {
 		parent::__construct();
 	}
@@ -36,8 +39,8 @@ class GrantList extends Command {
 	protected function execute(InputInterface $input, OutputInterface $output): int {
 		$appId = $input->getArgument('app');
 		try {
-			$appId = $appId === null ? null : TargetedGrantCommand::validApp((string)$appId);
-		} catch (GrantCommandException $e) {
+			$appId = $appId === null ? null : $this->grantInput->app((string)$appId);
+		} catch (InvalidGrantInputException $e) {
 			$output->writeln('<error>' . $e->getMessage() . '</error>');
 			return 1;
 		}

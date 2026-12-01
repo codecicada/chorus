@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Command;
 
+use OCA\Chorus\Grants\InvalidGrantInputException;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
@@ -24,7 +25,7 @@ class GrantRemove extends TargetedGrantCommand {
 		try {
 			$appId = $this->app($input);
 			$target = $this->target($input);
-		} catch (GrantCommandException $e) {
+		} catch (InvalidGrantInputException $e) {
 			$output->writeln('<error>' . $e->getMessage() . '</error>');
 			return 1;
 		}

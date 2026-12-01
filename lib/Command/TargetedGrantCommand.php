@@ -10,10 +10,9 @@ declare(strict_types=1);
 namespace OCA\Chorus\Command;
 
 use OCA\Chorus\Grants\Grant;
+use OCA\Chorus\Grants\GrantInput;
 use OCA\Chorus\Grants\GrantStore;
-use OCA\Chorus\Tools\ToolRegistry;
-use OCP\IGroupManager;
-use OCP\IUserManager;
+use OCA\Chorus\Grants\InvalidGrantInputException;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
@@ -21,12 +20,12 @@ use Symfony\Component\Console\Input\InputOption;
 
 /**
  * Shared parts of the commands that act on one grant: the app argument and exactly one target.
+ * The checks themselves live in GrantInput, which the admin API uses too.
  */
 abstract class TargetedGrantCommand extends Command {
 	public function __construct(
 		protected GrantStore $store,
-		private IUserManager $userManager,
-		private IGroupManager $groupManager,
+		protected GrantInput $grantInput,
 	) {
 		parent::__construct();
 	}
@@ -40,48 +39,24 @@ abstract class TargetedGrantCommand extends Command {
 	}
 
 	/**
-	 * @throws GrantCommandException
+	 * @throws InvalidGrantInputException
 	 */
 	protected function app(InputInterface $input): string {
-		return self::validApp((string)$input->getArgument('app'));
-	}
-
-	/**
-	 * @throws GrantCommandException
-	 */
-	public static function validApp(string $appId): string {
-		if (!preg_match(ToolRegistry::APP_ID_PATTERN, $appId)) {
-			throw new GrantCommandException('Invalid app id: ' . $appId);
-		}
-		return $appId;
+		return $this->grantInput->app((string)$input->getArgument('app'));
 	}
 
 	/**
 	 * @return array{Grant::TARGET_*, ?string} target type and id
-	 * @throws GrantCommandException
+	 * @throws InvalidGrantInputException
 	 */
 	protected function target(InputInterface $input): array {
 		$user = $input->getOption('user');
 		$group = $input->getOption('group');
-		$default = (bool)$input->getOption('default');
-		if (count(array_filter([$user !== null, $group !== null, $default])) !== 1) {
-			throw new GrantCommandException('Give exactly one of --user, --group or --default');
-		}
-		if ($user !== null) {
-			$user = (string)$user;
-			if (!$this->userManager->userExists($user)) {
-				throw new GrantCommandException('Unknown user: ' . $user);
-			}
-			return [Grant::TARGET_USER, $user];
-		}
-		if ($group !== null) {
-			$group = (string)$group;
-			if (!$this->groupManager->groupExists($group)) {
-				throw new GrantCommandException('Unknown group: ' . $group);
-			}
-			return [Grant::TARGET_GROUP, $group];
-		}
-		return [Grant::TARGET_DEFAULT, null];
+		return $this->grantInput->target(
+			$user === null ? null : (string)$user,
+			$group === null ? null : (string)$group,
+			(bool)$input->getOption('default'),
+		);
 	}
 
 	/**

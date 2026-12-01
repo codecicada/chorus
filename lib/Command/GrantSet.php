@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Command;
 
-use OCA\Chorus\Grants\Level;
+use OCA\Chorus\Grants\InvalidGrantInputException;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -26,10 +26,9 @@ class GrantSet extends TargetedGrantCommand {
 	protected function execute(InputInterface $input, OutputInterface $output): int {
 		try {
 			$appId = $this->app($input);
-			$name = (string)$input->getArgument('level');
-			$level = Level::tryFrom($name) ?? throw new GrantCommandException('Unknown level: ' . $name);
+			$level = $this->grantInput->level((string)$input->getArgument('level'));
 			$target = $this->target($input);
-		} catch (GrantCommandException $e) {
+		} catch (InvalidGrantInputException $e) {
 			$output->writeln('<error>' . $e->getMessage() . '</error>');
 			return 1;
 		}

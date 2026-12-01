@@ -2,10 +2,11 @@
 
 ## 1. Shared validation
 
-- [ ] 1.1 Add `tests/Unit/Grants/GrantInputTest.php` for each refusal (app id, level, user, group, target count) with its exact message and each accepted target; then move `validApp`, the level check and `target()` from `lib/Command/TargetedGrantCommand.php` and `GrantSet.php` into `lib/Grants/GrantInput.php` throwing `lib/Grants/InvalidGrantInputException`; make `GrantSet`, `GrantRemove` and `GrantList` call it and delete `lib/Command/GrantCommandException.php`; verify with `composer test:unit`
+- [x] 1.1 Add `tests/Unit/Grants/GrantInputTest.php` for each refusal (app id, level, user, group, target count) with its exact message and each accepted target; then move `validApp`, the level check and `target()` from `lib/Command/TargetedGrantCommand.php` and `GrantSet.php` into `lib/Grants/GrantInput.php` throwing `lib/Grants/InvalidGrantInputException`; make `GrantSet`, `GrantRemove` and `GrantList` call it and delete `lib/Command/GrantCommandException.php`; verify with `composer test:unit`
   - tdd: yes — new class carrying the shared rule
+  - red: `composer test:unit -- --filter GrantInputTest` → `Error: Class "OCA\Chorus\Grants\GrantInput" not found`
   - Refactors the owner (`TargetedGrantCommand`) instead of duplicating its checks
-  - Acceptance: `GrantInputTest` and the unchanged `GrantCommandsTest` pass; no input check is left in `lib/Command/`
+  - Acceptance: `GrantInputTest` and `GrantCommandsTest` (only its constructor calls changed) pass; no input check is left in `lib/Command/`
 
 ## 2. Admin API
 
