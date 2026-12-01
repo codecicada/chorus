@@ -22,6 +22,7 @@ use OCA\Deck\Service\CardService;
 use OCA\Deck\Service\StackService;
 use OCA\Deck\StatusException;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\IDateTimeZone;
 use OCP\IUser;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -32,6 +33,7 @@ class DeckToolProviderTest extends TestCase {
 	private CardService&MockObject $cards;
 	private DeckToolProvider $provider;
 	private ToolContext $context;
+	private string $userZone = 'UTC';
 
 	protected function setUp(): void {
 		$this->boards = $this->createMock(BoardService::class);
@@ -40,7 +42,9 @@ class DeckToolProviderTest extends TestCase {
 		$user = $this->createMock(IUser::class);
 		$user->method('getUID')->willReturn('alice');
 		$this->context = new ToolContext($user);
-		$this->provider = new DeckToolProvider($this->boards, $this->stacks, $this->cards);
+		$zone = $this->createMock(IDateTimeZone::class);
+		$zone->method('getTimeZone')->willReturnCallback(fn ($timestamp, ?string $userId): \DateTimeZone => new \DateTimeZone($userId === 'alice' ? $this->userZone : 'UTC'));
+		$this->provider = new DeckToolProvider($this->boards, $this->stacks, $this->cards, $zone);
 	}
 
 	/**
@@ -168,6 +172,33 @@ class DeckToolProviderTest extends TestCase {
 		$this->cards->method('find')->with(5)->willReturn($card);
 		$result = $this->call('create_card', ['stackId' => 10, 'title' => 'Write spec', 'description' => 'draft', 'duedate' => '2026-12-10'])['structuredContent'];
 		$this->assertSame([5, 'Write spec'], [$result['id'], $result['title']]);
+	}
+
+	public function testADateOnlyDuedateIsMidnightInTheUserZone(): void {
+		$this->userZone = 'America/Toronto';
+		$card = $this->card(5, 'x', duedate: '2030-01-10T05:00:00+00:00');
+		$this->cards->expects($this->once())->method('create')
+			->with('x', 10, 'plain', 0, 'alice', '', '2030-01-10T05:00:00+00:00')->willReturn($card);
+		$this->cards->method('find')->willReturn($card);
+		$this->assertSame('2030-01-10T00:00:00-05:00', $this->call('create_card', ['stackId' => 10, 'title' => 'x', 'duedate' => '2030-01-10'])['structuredContent']['duedate']);
+	}
+
+	public function testADuedateWithoutAnOffsetIsReadInTheUserZone(): void {
+		$this->userZone = 'America/Toronto';
+		$card = $this->card(5, 'x');
+		$this->cards->expects($this->exactly(2))->method('create')
+			->with('x', 10, 'plain', 0, 'alice', '', $this->logicalOr('2030-01-10T22:00:00+00:00', '2030-01-10T16:00:00+00:00'))->willReturn($card);
+		$this->cards->method('find')->willReturn($card);
+		$this->call('create_card', ['stackId' => 10, 'title' => 'x', 'duedate' => '2030-01-10T17:00']);
+		$this->call('create_card', ['stackId' => 10, 'title' => 'x', 'duedate' => '2030-01-10T17:00:00+01:00']);
+	}
+
+	public function testDuedatesComeBackInTheUserZone(): void {
+		$this->userZone = 'America/Toronto';
+		$this->stacks->method('findAll')->willReturn([
+			$this->json(['id' => 10, 'title' => 'To do', 'order' => 0, 'cards' => [$this->card(5, 'x', duedate: '2030-01-10T17:00:00+00:00')]]),
+		]);
+		$this->assertSame('2030-01-10T12:00:00-05:00', $this->call('list_cards', ['boardId' => 1])['structuredContent']['items'][0]['cards'][0]['duedate']);
 	}
 
 	public function testCreateRefusesABadDuedate(): void {
