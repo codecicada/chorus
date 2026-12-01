@@ -15,3 +15,7 @@ require_once __DIR__ . '/stubs/OC/Hooks/Emitter.php';
 foreach (glob(__DIR__ . '/stubs/OCA/Notes/Service/*.php') ?: [] as $stub) {
 	require_once $stub;
 }
+// Stubs of the Deck app; the Deck provider mocks them. Exceptions first: later stubs extend them.
+foreach (['StatusException', 'NoPermissionException', 'BadRequestException', 'Model/OptionalNullableValue', 'Db/Card', 'Service/BoardService', 'Service/StackService', 'Service/CardService'] as $stub) {
+	require_once __DIR__ . '/stubs/OCA/Deck/' . $stub . '.php';
+}

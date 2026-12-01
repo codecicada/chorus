@@ -5,6 +5,15 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Deck provider, bundled under the app id `deck` (listed for users with the Deck app enabled):
+  `deck_list_boards`, `deck_list_cards`, `deck_create_card`, `deck_update_card`,
+  `deck_move_card`, `deck_delete_card`. Boards and stacks are read-only; cards have a title,
+  description, due date, done and archived. Deck has no public API, so the provider calls Deck's
+  services (written against Deck 1.18.7, checked on 1.19.3) with Deck's own permissions.
+- The dev stack and the package smoke test install the Deck app.
+
 ## 0.5.0 - 2026-12-01
 
 ### Added

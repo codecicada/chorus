@@ -132,6 +132,9 @@ cleanup() {
 	occ chorus:grant:remove calendar --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove contacts --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove notes --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove deck --user="$NC_USER" >/dev/null 2>&1 || true
+	[ -z "${BOARD_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
+		"$NC_URL/index.php/apps/deck/api/v1.0/boards/$BOARD_ID" 2>/dev/null || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE "$TASKS_URL" 2>/dev/null || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
 		"$NC_URL/ocs/v2.php/cloud/users/$SMOKE_USER" 2>/dev/null || true
@@ -410,5 +413,48 @@ for id in "$NOTE_ID" "$FROM_ID"; do
 		|| fail "a deleted note must be gone"
 done
 echo "ok   notes_delete, and the notes are gone"
+
+# --- Deck provider (spec: deck-provider) ------------------------------------------------------
+occ chorus:grant:set deck delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set deck"
+# deck_api <method> <path> [json]: Deck's REST API, to set up the board the tools do not create.
+deck_api() {
+	curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -H 'Content-Type: application/json' \
+		-X "$1" ${3:+--data "$3"} "$NC_URL/index.php/apps/deck/api/v1.0$2"
+}
+BOARD_ID=$(deck_api POST /boards "{\"title\":\"Chorus smoke $$\",\"color\":\"0082c9\"}" | jq -r '.id // empty')
+[ -n "$BOARD_ID" ] || fail "could not create a Deck board over Deck's API"
+TODO_ID=$(deck_api POST "/boards/$BOARD_ID/stacks" '{"title":"To do","order":0}' | jq -r '.id // empty')
+DONE_ID=$(deck_api POST "/boards/$BOARD_ID/stacks" '{"title":"Done","order":1}' | jq -r '.id // empty')
+[ -n "$TODO_ID" ] && [ -n "$DONE_ID" ] || fail "could not create Deck stacks over Deck's API"
+
+tool 70 deck_list_boards '{}' | jq -e --argjson id "$BOARD_ID" '.structuredContent.items | map(.id) | index($id) != null' >/dev/null \
+	|| fail "deck_list_boards must list the board"
+echo "ok   deck_list_boards"
+
+CARD=$(tool 71 deck_create_card "{\"stackId\":$TODO_ID,\"title\":\"Write spec\",\"description\":\"draft\",\"duedate\":\"2030-01-10\"}")
+CARD_ID=$(printf '%s' "$CARD" | jq -r '.structuredContent.id // empty')
+[ -n "$CARD_ID" ] || fail "deck_create_card: $CARD"
+tool 72 deck_list_cards "{\"boardId\":$BOARD_ID}" \
+	| jq -e --argjson c "$CARD_ID" '.structuredContent.items | (map(.title) == ["To do", "Done"]) and (.[0].cards | map(.id) == [$c])' >/dev/null \
+	|| fail "deck_list_cards must list the card in To do"
+echo "ok   deck_create_card, and deck_list_cards lists it"
+
+tool 73 deck_update_card "{\"id\":$CARD_ID,\"title\":\"Write the spec\"}" \
+	| jq -e '.structuredContent.title == "Write the spec" and .structuredContent.description == "draft" and (.structuredContent.duedate | startswith("2030-01-10"))' >/dev/null \
+	|| fail "deck_update_card must change the title and keep the description and due date"
+tool 74 deck_update_card "{\"id\":$CARD_ID,\"done\":true}" | jq -e '.structuredContent.done == true and .structuredContent.title == "Write the spec"' >/dev/null \
+	|| fail "deck_update_card must mark the card done"
+echo "ok   deck_update_card changes only the given fields"
+
+tool 75 deck_move_card "{\"id\":$CARD_ID,\"stackId\":$DONE_ID}" | jq -e --argjson s "$DONE_ID" '.structuredContent.stackId == $s' >/dev/null \
+	|| fail "deck_move_card must move the card"
+tool 76 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -e --argjson c "$CARD_ID" '.structuredContent.items[1].cards | map(.id) == [$c]' >/dev/null \
+	|| fail "the moved card must be listed under Done"
+echo "ok   deck_move_card"
+
+tool 77 deck_delete_card "{\"id\":$CARD_ID}" | jq -e --argjson c "$CARD_ID" '.structuredContent.deleted == $c' >/dev/null || fail "deck_delete_card"
+tool 78 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -e '[.structuredContent.items[].cards[]] == []' >/dev/null \
+	|| fail "a deleted card must not be listed"
+echo "ok   deck_delete_card, and the card is gone"
 
 echo "All smoke checks passed."

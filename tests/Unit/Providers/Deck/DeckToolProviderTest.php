@@ -1,0 +1,251 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 Chorus contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\Chorus\Tests\Unit\Providers\Deck;
+
+use DateTimeImmutable;
+use OCA\Chorus\Grants\Level;
+use OCA\Chorus\Provider\InvalidToolArgumentException;
+use OCA\Chorus\Provider\ToolContext;
+use OCA\Chorus\Providers\Deck\DeckToolProvider;
+use OCA\Chorus\Tools\SchemaValidator;
+use OCA\Deck\Db\Card;
+use OCA\Deck\NoPermissionException;
+use OCA\Deck\Service\BoardService;
+use OCA\Deck\Service\CardService;
+use OCA\Deck\Service\StackService;
+use OCA\Deck\StatusException;
+use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\IUser;
+use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\TestCase;
+
+class DeckToolProviderTest extends TestCase {
+	private BoardService&MockObject $boards;
+	private StackService&MockObject $stacks;
+	private CardService&MockObject $cards;
+	private DeckToolProvider $provider;
+	private ToolContext $context;
+
+	protected function setUp(): void {
+		$this->boards = $this->createMock(BoardService::class);
+		$this->stacks = $this->createMock(StackService::class);
+		$this->cards = $this->createMock(CardService::class);
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn('alice');
+		$this->context = new ToolContext($user);
+		$this->provider = new DeckToolProvider($this->boards, $this->stacks, $this->cards);
+	}
+
+	/**
+	 * @param array<string, mixed> $json
+	 */
+	private function json(array $json): \JsonSerializable {
+		return new class($json) implements \JsonSerializable {
+			/** @param array<string, mixed> $json */
+			public function __construct(private array $json) {
+			}
+
+			public function jsonSerialize(): array {
+				return $this->json;
+			}
+		};
+	}
+
+	private function card(int $id, string $title, int $stackId = 10, ?string $description = null, ?string $duedate = null, ?string $done = null, bool $archived = false, array $labels = [], ?string $startdate = null, ?string $color = null): Card&MockObject {
+		$card = $this->createMock(Card::class);
+		$card->method('getId')->willReturn($id);
+		$card->method('getTitle')->willReturn($title);
+		$card->method('getStackId')->willReturn($stackId);
+		$card->method('getType')->willReturn('plain');
+		$card->method('getOwner')->willReturn('alice');
+		$card->method('getDescription')->willReturn($description);
+		$card->method('getOrder')->willReturn(3);
+		$card->method('getDuedate')->willReturn($duedate === null ? null : new DateTimeImmutable($duedate));
+		$card->method('getStartdate')->willReturn($startdate === null ? null : new DateTimeImmutable($startdate));
+		$card->method('getColor')->willReturn($color);
+		$card->method('getDone')->willReturn($done === null ? null : new DateTimeImmutable($done));
+		$card->method('getArchived')->willReturn($archived);
+		$card->method('jsonSerialize')->willReturn(['id' => $id, 'labels' => array_map(fn (string $t): \JsonSerializable => $this->json(['title' => $t]), $labels)]);
+		return $card;
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 * @return array<string, mixed>
+	 */
+	private function call(string $tool, array $arguments = []): array {
+		return $this->provider->callTool($tool, $arguments, $this->context)->toArray();
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private function assertRefused(string $message, string $tool, array $arguments): void {
+		try {
+			$result = $this->call($tool, $arguments);
+			$this->assertTrue($result['isError'] ?? false, 'expected a refusal');
+			$this->assertSame($message, $result['content'][0]['text']);
+		} catch (InvalidToolArgumentException $e) {
+			$this->assertSame($message, $e->getMessage());
+		}
+	}
+
+	public function testEverySchemaIsOneChorusCanEnforce(): void {
+		$validator = new SchemaValidator();
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			$this->assertNull($validator->check($tool->inputSchema), $tool->name);
+		}
+	}
+
+	public function testPublishesSixToolsWithHonestHints(): void {
+		$hints = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			$hints[$tool->name] = [$tool->readOnly, $tool->destructive];
+		}
+		$this->assertSame([
+			'list_boards' => [true, false],
+			'list_cards' => [true, false],
+			'create_card' => [false, false],
+			'update_card' => [false, true],
+			'move_card' => [false, false],
+			'delete_card' => [false, true],
+		], $hints);
+	}
+
+	public function testAWriteGrantAllowsListingCreatingAndMoving(): void {
+		$allowed = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if (Level::Write->allows(Level::forTool($tool))) {
+				$allowed[] = $tool->name;
+			}
+		}
+		$this->assertSame(['list_boards', 'list_cards', 'create_card', 'move_card'], $allowed);
+	}
+
+	public function testListBoardsSkipsDeletedBoards(): void {
+		$this->boards->method('findAll')->willReturn([
+			$this->json(['id' => 1, 'title' => 'Plans', 'color' => '0082c9', 'archived' => false, 'deletedAt' => 0]),
+			$this->json(['id' => 2, 'title' => 'Gone', 'color' => 'ff0000', 'archived' => false, 'deletedAt' => 1764600000]),
+		]);
+		$this->assertSame(['items' => [['id' => 1, 'title' => 'Plans', 'color' => '0082c9', 'archived' => false]]], $this->call('list_boards')['structuredContent']);
+	}
+
+	public function testListCardsByStack(): void {
+		$this->stacks->method('findAll')->with(1)->willReturn([
+			$this->json(['id' => 11, 'title' => 'Done', 'order' => 1, 'cards' => []]),
+			$this->json(['id' => 10, 'title' => 'To do', 'order' => 0, 'cards' => [
+				$this->card(5, 'Write spec', description: 'draft', duedate: '2026-12-10T00:00:00+00:00', labels: ['Work']),
+				$this->card(6, 'Old', archived: true),
+			]]),
+		]);
+		$items = $this->call('list_cards', ['boardId' => 1])['structuredContent']['items'];
+		$this->assertSame(['To do', 'Done'], array_column($items, 'title'));
+		$this->assertSame([[
+			'id' => 5, 'stackId' => 10, 'title' => 'Write spec', 'description' => 'draft',
+			'duedate' => '2026-12-10T00:00:00+00:00', 'done' => false, 'archived' => false, 'labels' => ['Work'],
+		]], $items[0]['cards']);
+		$this->assertSame([], $items[1]['cards']);
+	}
+
+	public function testListCardsMapsDeckRefusals(): void {
+		$this->stacks->method('findAll')->willReturnCallback(fn (int $id): array => throw ($id === 404 ? new DoesNotExistException('x') : new NoPermissionException('x')));
+		$this->assertRefused('Not found: board 404', 'list_cards', ['boardId' => 404]);
+		$this->assertRefused('Not permitted: board 7', 'list_cards', ['boardId' => 7]);
+	}
+
+	public function testCreateCard(): void {
+		$card = $this->card(5, 'Write spec', duedate: '2026-12-10T00:00:00+00:00');
+		$this->cards->expects($this->once())->method('create')
+			->with('Write spec', 10, 'plain', 0, 'alice', 'draft', $this->callback(static fn (string $d): bool => str_starts_with($d, '2026-12-10')))
+			->willReturn($card);
+		$this->cards->method('find')->with(5)->willReturn($card);
+		$result = $this->call('create_card', ['stackId' => 10, 'title' => 'Write spec', 'description' => 'draft', 'duedate' => '2026-12-10'])['structuredContent'];
+		$this->assertSame([5, 'Write spec'], [$result['id'], $result['title']]);
+	}
+
+	public function testCreateRefusesABadDuedate(): void {
+		$this->cards->expects($this->never())->method('create');
+		$this->assertRefused('duedate must be an ISO 8601 date or date-time', 'create_card', ['stackId' => 10, 'title' => 'x', 'duedate' => 'next week']);
+	}
+
+	public function testUpdateResendsTheCurrentValues(): void {
+		$card = $this->card(5, 'Write spec', description: 'draft', duedate: '2026-12-10T00:00:00+00:00', done: null, startdate: '2026-12-01T00:00:00+00:00', color: 'ff0000');
+		$this->cards->method('find')->with(5)->willReturn($card);
+		$this->cards->expects($this->once())->method('update')
+			->with(5, 'Write the spec', 10, 'plain', 'alice', 'draft', 3, '2026-12-10T00:00:00+00:00', null, null, null,
+				'2026-12-01T00:00:00+00:00', 'ff0000')
+			->willReturn($card);
+		$this->cards->expects($this->never())->method('done');
+		$this->call('update_card', ['id' => 5, 'title' => 'Write the spec']);
+	}
+
+	public function testUpdateDoneArchivedAndClearedDuedate(): void {
+		$card = $this->card(5, 'Write spec', duedate: '2026-12-10T00:00:00+00:00');
+		$this->cards->method('find')->willReturn($card);
+		$this->cards->expects($this->once())->method('update')
+			->with(5, 'Write spec', 10, 'plain', 'alice', '', 3, null, null, true, null, null, null)
+			->willReturn($card);
+		$this->cards->expects($this->once())->method('done')->with(5);
+		$this->call('update_card', ['id' => 5, 'duedate' => '', 'done' => true, 'archived' => true]);
+	}
+
+	public function testADoneCardStaysDoneAfterAnUpdate(): void {
+		$card = $this->card(5, 'Write spec', done: '2026-12-01T00:00:00+00:00');
+		$this->cards->method('find')->willReturn($card);
+		$this->cards->method('update')->willReturn($card);
+		$this->cards->expects($this->once())->method('done')->with(5);
+		$this->call('update_card', ['id' => 5, 'title' => 'x']);
+	}
+
+	public function testReopeningADoneCard(): void {
+		$card = $this->card(5, 'Write spec', done: '2026-12-01T00:00:00+00:00');
+		$this->cards->method('find')->willReturn($card);
+		$this->cards->method('update')->willReturn($card);
+		$this->cards->expects($this->never())->method('done');
+		$this->call('update_card', ['id' => 5, 'done' => false]);
+	}
+
+	public function testUpdateKeepsArchivedWhenUnchanged(): void {
+		$card = $this->card(5, 'Write spec', archived: true);
+		$this->cards->method('find')->willReturn($card);
+		$this->cards->expects($this->once())->method('update')
+			->with($this->anything(), $this->anything(), $this->anything(), $this->anything(), $this->anything(), $this->anything(), $this->anything(), $this->anything(), null, null)
+			->willReturn($card);
+		$this->call('update_card', ['id' => 5, 'archived' => true]);
+	}
+
+	public function testUpdateRefusals(): void {
+		$this->cards->method('find')->willReturnCallback(fn (int $id): Card => match ($id) {
+			5 => $this->card(5, 'Write spec'),
+			default => throw new DoesNotExistException('x'),
+		});
+		$this->cards->method('update')->willThrowException(new StatusException('Operation not allowed. This board is archived.'));
+		$this->assertRefused('Give at least one field to change', 'update_card', ['id' => 5]);
+		$this->assertRefused('Not found: card 999999', 'update_card', ['id' => 999999, 'title' => 'x']);
+		$this->assertRefused('Operation not allowed. This board is archived.', 'update_card', ['id' => 5, 'title' => 'x']);
+	}
+
+	public function testMoveCard(): void {
+		$card = $this->card(5, 'Write spec', stackId: 11);
+		$this->cards->expects($this->once())->method('reorder')->with(5, 11, 0)->willReturn([$card]);
+		$this->cards->method('find')->with(5)->willReturn($card);
+		$this->assertSame(11, $this->call('move_card', ['id' => 5, 'stackId' => 11])['structuredContent']['stackId']);
+	}
+
+	public function testDeleteCard(): void {
+		$this->cards->expects($this->once())->method('delete')->with(5)->willReturn($this->card(5, 'Write spec'));
+		$this->assertSame(['deleted' => 5], $this->call('delete_card', ['id' => 5])['structuredContent']);
+	}
+
+	public function testDeleteMapsNoPermission(): void {
+		$this->cards->method('delete')->willThrowException(new NoPermissionException('Permission denied'));
+		$this->assertRefused('Not permitted: card 5', 'delete_card', ['id' => 5]);
+	}
+}

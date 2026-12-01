@@ -20,6 +20,7 @@ change to GOVERNANCE.md alone.
 | Calendar (`lib/Providers/Calendar`) | core maintainers |
 | Contacts (`lib/Providers/Contacts`) | core maintainers |
 | Notes (`lib/Providers/Notes`) | core maintainers |
+| Deck (`lib/Providers/Deck`) | core maintainers |
 
 ## Emeritus
 
