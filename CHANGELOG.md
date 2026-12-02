@@ -14,6 +14,12 @@ and versions follow [semantic versioning](https://semver.org).
   apply. Only a share's owner or maker may change or remove it. Public links are listed with
   their address but not created.
 
+### Changed
+
+- The grants page lists every grant in one compact table, grouped by app, instead of one
+  full-width table per app. The form picks the app from a list, starts on Group, and its fields
+  line up.
+
 ## 0.11.0 - 2026-12-02
 
 ### Added
