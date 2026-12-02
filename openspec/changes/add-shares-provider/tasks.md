@@ -2,11 +2,13 @@
 
 ## 1. Provider
 
-- [ ] 1.1 Add `tests/Unit/Providers/Shares/SharesToolProviderTest.php` for: the four tool names, hints and schemas (`shareType` enum `user`, `group`); share fields (full id, type names, permission words, date, link url, no password, paths relative to the user's folder); list shares (`by_me` over every type, `with_me` over user and group, `path` filter, unknown path); share (node from the user's folder, `sharedBy`, default permissions from config with read, file drops create and delete, expiration and note, shared lock taken and released, Nextcloud's exceptions passed through); update share (only given fields, empty expiration clears, ownership); unshare (ownership, unknown id). Then add `lib/Providers/Shares/SharesToolProvider.php`; verify with `composer test:unit -- --filter SharesToolProviderTest`
+- [x] 1.1 Add `tests/Unit/Providers/Shares/SharesToolProviderTest.php` for: the four tool names, hints and schemas (`shareType` enum `user`, `group`); share fields (full id, type names, permission words, date, link url, no password, paths relative to the user's folder); list shares (`by_me` over every type, `with_me` over user and group, `path` filter, unknown path); share (node from the user's folder, `sharedBy`, default permissions from config with read, file drops create and delete, expiration and note, shared lock taken and released, Nextcloud's exceptions passed through); update share (only given fields, empty expiration clears, ownership); unshare (ownership, unknown id). Then add `lib/Providers/Shares/SharesToolProvider.php`; verify with `composer test:unit -- --filter SharesToolProviderTest`
   - tdd: yes — new tools and messages
+  - red: `composer test:unit -- --filter SharesToolProviderTest` → `Error: Class "OCA\Chorus\Providers\Shares\SharesToolProvider" not found`. Removing the ownership check, the file rule or the read-always rule each failed a test
   - Acceptance: every scenario of the delta passes at unit level
-- [ ] 1.2 Add `'files_sharing' => SharesToolProvider::class` to `lib/Tools/BundledProviders.php` and its test; verify with `composer test:unit`
+- [x] 1.2 Add `'files_sharing' => SharesToolProvider::class` to `lib/Tools/BundledProviders.php` and its test; verify with `composer test:unit`
   - tdd: yes — registration is observable behaviour
+  - red: `composer test:unit -- --filter BundledProvidersTest` → `Failed asserting that two arrays are identical.`
   - Acceptance: the only line outside `lib/Providers/Shares/` that the provider adds
 
 ## 2. Integration

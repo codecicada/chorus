@@ -16,6 +16,7 @@ use OCA\Chorus\Providers\Deck\DeckToolProvider;
 use OCA\Chorus\Providers\Files\FilesToolProvider;
 use OCA\Chorus\Providers\News\NewsToolProvider;
 use OCA\Chorus\Providers\Notes\NotesToolProvider;
+use OCA\Chorus\Providers\Shares\SharesToolProvider;
 use OCA\Chorus\Providers\Talk\TalkToolProvider;
 use OCA\Chorus\Providers\Whiteboard\WhiteboardToolProvider;
 use OCA\Chorus\Tools\BundledProviders;
@@ -33,6 +34,7 @@ class BundledProvidersTest extends TestCase {
 			'news' => NewsToolProvider::class,
 			'whiteboard' => WhiteboardToolProvider::class,
 			'collectives' => CollectivesToolProvider::class,
+			'files_sharing' => SharesToolProvider::class,
 		], (new BundledProviders())->all());
 	}
 
