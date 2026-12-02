@@ -1,0 +1,436 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 Chorus contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\Chorus\Providers\Talk;
+
+use DateTimeImmutable;
+use DateTimeInterface;
+use OCA\Chorus\Provider\InvalidToolArgumentException;
+use OCA\Chorus\Provider\IToolProvider;
+use OCA\Chorus\Provider\ToolContext;
+use OCA\Chorus\Provider\ToolDefinition;
+use OCA\Chorus\Provider\ToolResult;
+use OCA\Talk\Chat\ChatManager;
+use OCA\Talk\Chat\MessageParser;
+use OCA\Talk\Chat\Notifier;
+use OCA\Talk\Exceptions\ParticipantNotFoundException;
+use OCA\Talk\Exceptions\RoomNotFoundException;
+use OCA\Talk\Manager;
+use OCA\Talk\Model\Attendee;
+use OCA\Talk\Model\Message;
+use OCA\Talk\Participant;
+use OCA\Talk\Room;
+use OCA\Talk\Service\ParticipantService;
+use OCA\Talk\Service\RoomService;
+use OCA\Talk\Webinary;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Comments\IComment;
+use OCP\Comments\MessageTooLongException;
+use OCP\Comments\NotFoundException;
+use OCP\IDateTimeZone;
+use OCP\IL10N;
+use OCP\L10N\IFactory;
+use OCP\Share\Exceptions\ShareNotFound;
+
+/**
+ * Conversations and chat messages from the Talk app (app id spreed).
+ *
+ * OCP\Talk only creates and deletes conversations, so this calls Talk's internal
+ * OCA\Talk\Manager, Service\ParticipantService, Service\RoomService, Chat\ChatManager,
+ * Chat\MessageParser and Chat\Notifier (written against Talk 24.0.8, checked on 25.0.8).
+ * ChatManager checks nothing itself: Talk's InjectionMiddleware and ChatController check
+ * participation, read-only rooms, the chat permission, the lobby and who may change a message, so
+ * this provider makes the same checks. Chorus builds it only for users with Talk enabled, so these
+ * classes are always there when it runs.
+ */
+class TalkToolProvider implements IToolProvider {
+	private const MAX_LENGTH = 32000;
+
+	private const TYPES = [
+		Room::TYPE_ONE_TO_ONE => 'one-to-one',
+		Room::TYPE_ONE_TO_ONE_FORMER => 'one-to-one',
+		Room::TYPE_GROUP => 'group',
+		Room::TYPE_PUBLIC => 'public',
+		Room::TYPE_CHANGELOG => 'changelog',
+		Room::TYPE_NOTE_TO_SELF => 'note-to-self',
+	];
+
+	public function __construct(
+		private Manager $manager,
+		private ParticipantService $participants,
+		private RoomService $rooms,
+		private ChatManager $chat,
+		private MessageParser $parser,
+		private Notifier $notifier,
+		private ITimeFactory $time,
+		private IDateTimeZone $dateTimeZone,
+		private IFactory $l10n,
+	) {
+	}
+
+	public function getTools(ToolContext $context): array {
+		$token = ['type' => 'string', 'minLength' => 1, 'description' => 'Conversation token from spreed_list_conversations.'];
+		$messageId = ['type' => 'integer', 'minimum' => 1, 'description' => 'Message id from spreed_list_messages.'];
+		$message = ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MAX_LENGTH, 'description' => 'The message, in plain text or Markdown. Mention someone with @ and their user id.'];
+		$object = static fn (array $properties, array $required): array => ['type' => 'object', 'properties' => $properties, 'required' => $required];
+
+		return [
+			new ToolDefinition(
+				'list_conversations', 'List conversations',
+				'List the user\'s Talk conversations, most recent activity first, with their unread counts.',
+				$object([], []),
+				readOnly: true,
+			),
+			new ToolDefinition(
+				'list_messages', 'List messages',
+				'List the latest chat messages of a conversation, oldest first. Pass before to page back. Does not mark them read.',
+				$object([
+					'token' => $token,
+					'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200, 'description' => 'At most this many messages. Default 50.'],
+					'before' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Only messages older than this message id, for example the first id of the previous page.'],
+				], ['token']),
+				readOnly: true,
+			),
+			new ToolDefinition(
+				'send_message', 'Send a message', 'Post a message to a conversation as the user.',
+				$object(['token' => $token, 'message' => $message, 'replyTo' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Id of the message this one answers.']], ['token', 'message']),
+			),
+			new ToolDefinition(
+				'mark_as_read', 'Mark a conversation read', 'Mark every message of a conversation read and clear its mention notifications.',
+				$object(['token' => $token], ['token']),
+				idempotent: true,
+			),
+			new ToolDefinition(
+				'edit_message', 'Edit a message',
+				'Replace the text of a message. Only its author can, or a moderator outside one-to-one conversations, and only for 24 hours.',
+				$object(['token' => $token, 'messageId' => $messageId, 'message' => $message], ['token', 'messageId', 'message']),
+				destructive: true, idempotent: true,
+			),
+			new ToolDefinition(
+				'delete_message', 'Delete a message',
+				'Delete a message. Only its author can, or a moderator outside one-to-one conversations. Talk keeps a note that it was deleted.',
+				$object(['token' => $token, 'messageId' => $messageId], ['token', 'messageId']),
+				destructive: true,
+			),
+		];
+	}
+
+	public function callTool(string $name, array $arguments, ToolContext $context): ToolResult {
+		$userId = $context->getUserId();
+		// Message times are shown in the user's time zone.
+		$zone = $this->dateTimeZone->getTimeZone(false, $userId);
+		if ($name === 'list_conversations') {
+			return $this->listConversations($userId, $zone);
+		}
+		if (!in_array($name, ['list_messages', 'send_message', 'mark_as_read', 'edit_message', 'delete_message'], true)) {
+			throw new InvalidToolArgumentException('Unknown tool: ' . $name);
+		}
+
+		$token = self::string($arguments, 'token');
+		if ($token === null || $token === '') {
+			throw new InvalidToolArgumentException('Missing required argument: token');
+		}
+		try {
+			$room = $this->manager->getRoomForUserByToken($token, $userId);
+			$participant = $this->participants->getParticipant($room, $userId);
+		} catch (RoomNotFoundException|ParticipantNotFoundException) {
+			throw new InvalidToolArgumentException('Not found: conversation ' . $token);
+		}
+		if ($room->isFederatedConversation()) {
+			// Talk sends calls in a federated conversation through its federation proxy.
+			throw new InvalidToolArgumentException('Not supported: federated conversation ' . $token);
+		}
+
+		return match ($name) {
+			'list_messages' => $this->listMessages($room, $participant, $arguments, $zone),
+			'send_message' => $this->sendMessage($room, $participant, $arguments, $zone),
+			'mark_as_read' => $this->markAsRead($room, $participant, $userId, $zone),
+			'edit_message' => $this->editMessage($room, $participant, $arguments, $zone),
+			'delete_message' => $this->deleteMessage($room, $participant, $arguments),
+		};
+	}
+
+	private function listConversations(string $userId, \DateTimeZone $zone): ToolResult {
+		$conversations = [];
+		foreach ($this->manager->getRoomsForUser($userId) as $room) {
+			if ($room->isFederatedConversation() || !isset(self::TYPES[$room->getType()])) {
+				continue;
+			}
+			try {
+				$participant = $this->participants->getParticipant($room, $userId);
+			} catch (ParticipantNotFoundException) {
+				continue;
+			}
+			$conversations[] = [$room->getLastActivity()?->getTimestamp() ?? 0, $this->conversation($room, $participant, $userId, $zone)];
+		}
+		usort($conversations, static fn (array $a, array $b): int => [$b[0], $a[1]['token']] <=> [$a[0], $b[1]['token']]);
+		return ToolResult::list(array_column($conversations, 1));
+	}
+
+	/**
+	 * @return array{token: string, name: string, type: string, unread: int, unreadMention: bool, lastActivity: ?string, readOnly: bool}
+	 */
+	private function conversation(Room $room, Participant $participant, string $userId, \DateTimeZone $zone): array {
+		$attendee = $participant->getAttendee();
+		$lastRead = $attendee->getLastReadMessage();
+		// As Talk's RoomFormatter: no query when the last message is the last one read.
+		$unread = $lastRead === $room->getLastMessageId() ? 0 : $this->chat->getUnreadCount($room, $lastRead);
+		$lastMention = $attendee->getLastMentionMessage();
+		return [
+			'token' => $room->getToken(),
+			'name' => $room->getDisplayName($userId),
+			'type' => self::TYPES[$room->getType()] ?? 'group',
+			'unread' => $unread,
+			'unreadMention' => $unread !== 0 && $lastMention !== 0 && $lastRead < $lastMention,
+			'lastActivity' => self::format($room->getLastActivity(), $zone),
+			'readOnly' => self::isReadOnly($room),
+		];
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private function listMessages(Room $room, Participant $participant, array $arguments, \DateTimeZone $zone): ToolResult {
+		$limit = $arguments['limit'] ?? 50;
+		if (!is_int($limit) || $limit < 1 || $limit > 200) {
+			throw new InvalidToolArgumentException('limit must be an integer from 1 to 200');
+		}
+		$before = isset($arguments['before']) ? self::int($arguments, 'before') : 0;
+		$this->checkLobby($room, $participant);
+
+		$l = $this->l10n->get('spreed');
+		$now = $this->time->getDateTime();
+		$messages = [];
+		// getHistory() returns the newest first, from before $before, or the latest when it is 0.
+		foreach ($this->chat->getHistory($room, $before, $limit, false) as $comment) {
+			$message = $this->parse($room, $participant, $comment, $l);
+			$expires = $message->getExpirationDateTime();
+			if (($expires !== null && $expires < $now) || !$message->getVisibility() || $message->getMessageType() !== 'comment') {
+				continue;
+			}
+			$messages[] = self::fields($message, $comment, $zone);
+		}
+		return ToolResult::list(array_reverse($messages));
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private function sendMessage(Room $room, Participant $participant, array $arguments, \DateTimeZone $zone): ToolResult {
+		$text = self::message($arguments);
+		$this->checkWrite($room, $participant);
+		$parent = null;
+		if (isset($arguments['replyTo'])) {
+			$replyTo = self::int($arguments, 'replyTo');
+			try {
+				$parent = $this->chat->getComment($room, (string)$replyTo);
+			} catch (NotFoundException) {
+			}
+			if ($parent === null || !self::isChatMessage($parent)) {
+				throw new InvalidToolArgumentException('Not found: message ' . $replyTo);
+			}
+		}
+
+		// As Talk's ChatController: a one-to-one conversation the other user left gets them back.
+		$this->participants->ensureOneToOneRoomIsFilled($room);
+		$attendee = $participant->getAttendee();
+		try {
+			$comment = $this->chat->sendMessage(
+				$room,
+				$participant,
+				$attendee->getActorType(),
+				$attendee->getActorId(),
+				$text,
+				$this->time->getDateTime('now', new \DateTimeZone('UTC')),
+				$parent,
+			);
+		} catch (MessageTooLongException) {
+			throw self::tooLong();
+		}
+		return ToolResult::data(self::fields($this->parse($room, $participant, $comment), $comment, $zone));
+	}
+
+	private function markAsRead(Room $room, Participant $participant, string $userId, \DateTimeZone $zone): ToolResult {
+		$this->notifier->markMentionNotificationsRead($room, $userId);
+		$last = $room->getLastMessageId();
+		$this->participants->updateLastReadMessage($participant, $last === 0 ? ChatManager::UNREAD_FIRST_MESSAGE : $last);
+		return ToolResult::data($this->conversation($room, $participant, $userId, $zone));
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private function editMessage(Room $room, Participant $participant, array $arguments, \DateTimeZone $zone): ToolResult {
+		$text = self::message($arguments);
+		$this->checkWrite($room, $participant);
+		$id = self::int($arguments, 'messageId');
+		$comment = $this->changeable($room, $participant, $id);
+		if ($room->getType() !== Room::TYPE_NOTE_TO_SELF) {
+			$maxAge = $this->time->getDateTime();
+			$maxAge->sub(new \DateInterval('P1D'));
+			if ($comment->getCreationDateTime() < $maxAge) {
+				throw new InvalidToolArgumentException('Too old to edit: message ' . $id);
+			}
+		}
+		try {
+			$this->chat->editMessage($room, $comment, $participant, $this->time->getDateTime(), $text);
+		} catch (MessageTooLongException) {
+			throw self::tooLong();
+		} catch (\InvalidArgumentException $e) {
+			// Talk edits the caption of a shared file, and refuses any other shared object.
+			if ($e->getMessage() === 'object_share') {
+				throw new InvalidToolArgumentException('Not a chat message: ' . $id);
+			}
+			throw $e;
+		}
+		$comment = $this->chat->getComment($room, (string)$id);
+		return ToolResult::data(self::fields($this->parse($room, $participant, $comment), $comment, $zone));
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private function deleteMessage(Room $room, Participant $participant, array $arguments): ToolResult {
+		$this->checkWrite($room, $participant);
+		$id = self::int($arguments, 'messageId');
+		$comment = $this->changeable($room, $participant, $id);
+		try {
+			$this->chat->deleteMessage($room, $comment, $participant, $this->time->getDateTime());
+		} catch (ShareNotFound) {
+			throw new InvalidToolArgumentException('Not found: message ' . $id);
+		}
+		return ToolResult::data(['deleted' => $id]);
+	}
+
+	/**
+	 * The message, if the user may edit or delete it. As Talk's ChatController: the author can,
+	 * and a moderator outside one-to-one conversations; only chat messages and shared objects.
+	 */
+	private function changeable(Room $room, Participant $participant, int $id): IComment {
+		try {
+			$comment = $this->chat->getComment($room, (string)$id);
+		} catch (NotFoundException) {
+			throw new InvalidToolArgumentException('Not found: message ' . $id);
+		}
+		$attendee = $participant->getAttendee();
+		$own = $comment->getActorType() === $attendee->getActorType() && $comment->getActorId() === $attendee->getActorId();
+		$oneToOne = in_array($room->getType(), [Room::TYPE_ONE_TO_ONE, Room::TYPE_ONE_TO_ONE_FORMER], true);
+		if (!$own && (!$participant->hasModeratorPermissions(false) || $oneToOne)) {
+			throw new InvalidToolArgumentException('Not permitted: message ' . $id);
+		}
+		if (!self::isChatMessage($comment)) {
+			throw new InvalidToolArgumentException('Not a chat message: ' . $id);
+		}
+		return $comment;
+	}
+
+	/**
+	 * As Talk's RequireReadWriteConversation, RequireModeratorOrNoLobby and
+	 * RequirePermission(chat), in that order.
+	 */
+	private function checkWrite(Room $room, Participant $participant): void {
+		if (self::isReadOnly($room)) {
+			throw new InvalidToolArgumentException('Read-only: conversation ' . $room->getToken());
+		}
+		$this->checkLobby($room, $participant);
+		if (!($participant->getPermissions() & Attendee::PERMISSIONS_CHAT)) {
+			throw new InvalidToolArgumentException('Not permitted: conversation ' . $room->getToken());
+		}
+	}
+
+	/**
+	 * As Talk's RequireModeratorOrNoLobby: moderators and users allowed to ignore the lobby pass.
+	 */
+	private function checkLobby(Room $room, Participant $participant): void {
+		if ($participant->hasModeratorPermissions(false) || ($participant->getPermissions() & Attendee::PERMISSIONS_LOBBY_IGNORE)) {
+			return;
+		}
+		$this->rooms->validateLobbyTimer($room);
+		if ($room->getLobbyState() !== Webinary::LOBBY_NONE) {
+			throw new InvalidToolArgumentException('Not permitted: conversation ' . $room->getToken());
+		}
+	}
+
+	private function parse(Room $room, Participant $participant, IComment $comment, ?IL10N $l = null): Message {
+		$message = $this->parser->createMessage($room, $participant, $comment, $l ?? $this->l10n->get('spreed'));
+		$this->parser->parseMessage($message);
+		return $message;
+	}
+
+	/**
+	 * @return array{id: int, author: string, authorName: string, message: string, created: ?string, replyTo: ?int}
+	 */
+	private static function fields(Message $message, IComment $comment, \DateTimeZone $zone): array {
+		// MessageParser leaves placeholders such as {mention-user1} or {file} in the text.
+		$replace = [];
+		foreach ($message->getMessageParameters() as $key => $parameter) {
+			if (is_array($parameter) && is_string($parameter['name'] ?? null)) {
+				$replace['{' . $key . '}'] = (str_starts_with((string)$key, 'mention-') ? '@' : '') . $parameter['name'];
+			}
+		}
+		$parent = (int)$comment->getParentId();
+		return [
+			'id' => (int)$comment->getId(),
+			'author' => $message->getActorId(),
+			'authorName' => $message->getActorDisplayName(),
+			'message' => strtr($message->getMessage(), $replace),
+			'created' => self::format($comment->getCreationDateTime(), $zone),
+			'replyTo' => $parent > 0 ? $parent : null,
+		];
+	}
+
+	private static function isChatMessage(IComment $comment): bool {
+		return in_array($comment->getVerb(), [ChatManager::VERB_MESSAGE, ChatManager::VERB_OBJECT_SHARED], true);
+	}
+
+	private static function isReadOnly(Room $room): bool {
+		return $room->getReadOnly() === Room::READ_ONLY || $room->getType() === Room::TYPE_CHANGELOG;
+	}
+
+	private static function tooLong(): InvalidToolArgumentException {
+		return new InvalidToolArgumentException('message must be at most ' . self::MAX_LENGTH . ' characters');
+	}
+
+	private static function format(?DateTimeInterface $time, \DateTimeZone $zone): ?string {
+		return $time === null ? null : DateTimeImmutable::createFromInterface($time)->setTimezone($zone)->format('c');
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private static function message(array $arguments): string {
+		$message = self::string($arguments, 'message');
+		if ($message === null || trim($message) === '') {
+			throw new InvalidToolArgumentException($message === null ? 'Missing required argument: message' : 'message must not be empty');
+		}
+		return $message;
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private static function int(array $arguments, string $key): int {
+		$value = $arguments[$key] ?? null;
+		if (!is_int($value) || $value < 1) {
+			throw new InvalidToolArgumentException($value === null ? 'Missing required argument: ' . $key : $key . ' must be a positive integer');
+		}
+		return $value;
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private static function string(array $arguments, string $key): ?string {
+		$value = $arguments[$key] ?? null;
+		if ($value !== null && !is_string($value)) {
+			throw new InvalidToolArgumentException($key . ' must be a string');
+		}
+		return $value;
+	}
+}

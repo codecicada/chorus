@@ -36,9 +36,9 @@ Every tool except `spreed_list_conversations` SHALL require `token` and act as t
 - **WHEN** a user calls `spreed_list_messages` with token `nosuchroom`
 - **THEN** the client gets the tool error `Not found: conversation nosuchroom`
 
-### Requirement: Talk's chat rules apply to writes
+### Requirement: Talk's chat rules apply
 
-Sending, editing and deleting SHALL give `Read-only: conversation <token>` in a read-only or changelog conversation, and `Not permitted: conversation <token>` when the user lacks Talk's chat permission or waits in the lobby.
+Sending, editing and deleting SHALL give `Read-only: conversation <token>` in a read-only or changelog conversation, and `Not permitted: conversation <token>` when the user lacks Talk's chat permission. Listing messages, sending, editing and deleting SHALL give `Not permitted: conversation <token>` while the user waits in the lobby.
 
 #### Scenario: Read-only conversation
 

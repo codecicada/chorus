@@ -15,6 +15,7 @@ use OCA\Chorus\Providers\Contacts\ContactsToolProvider;
 use OCA\Chorus\Providers\Deck\DeckToolProvider;
 use OCA\Chorus\Providers\Files\FilesToolProvider;
 use OCA\Chorus\Providers\Notes\NotesToolProvider;
+use OCA\Chorus\Providers\Talk\TalkToolProvider;
 
 /**
  * The providers that Chorus incubates in lib/Providers/, by app id.
@@ -31,6 +32,7 @@ final class BundledProviders {
 		'contacts' => ContactsToolProvider::class,
 		'notes' => NotesToolProvider::class,
 		'deck' => DeckToolProvider::class,
+		'spreed' => TalkToolProvider::class,
 	];
 
 	/**
