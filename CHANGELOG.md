@@ -5,6 +5,14 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- `files_search` in the Files provider: find the user's files by name, type, modification date
+  and tag, newest first, with a limit, in one database query as WebDAV SEARCH does.
+- Tags provider, under the app id `systemtags`: `systemtags_list_tags`, `systemtags_tag` (with
+  `create` for a missing tag, when Nextcloud allows it) and `systemtags_untag`, through the public
+  tag manager, with the checks of Nextcloud's own tag interface.
+
 ## 0.12.0 - 2026-12-02
 
 ### Added

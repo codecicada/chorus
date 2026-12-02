@@ -142,6 +142,11 @@ cleanup() {
 	occ chorus:grant:remove collectives --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove files_sharing --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove files_sharing --user="$SMOKE_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove systemtags --user="$NC_USER" >/dev/null 2>&1 || true
+	[ -z "${SEARCH_DIR:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+		"$NC_URL/remote.php/dav/files/$NC_USER/$SEARCH_DIR" 2>/dev/null || true
+	[ -z "${TAG_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+		"$NC_URL/remote.php/dav/systemtags/$TAG_ID" 2>/dev/null || true
 	# Deleting the folder removes its shares.
 	[ -z "${SHARE_DIR:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/remote.php/dav/files/$NC_USER/$SHARE_DIR" 2>/dev/null || true
@@ -790,5 +795,60 @@ done
 tool 160 files_sharing_list_shares "{\"path\":\"$SHARE_DIR\"}" | jq -e '.structuredContent.items == []' >/dev/null \
 	|| fail "unshared shares must no longer be listed"
 echo "ok   files_sharing_unshare, and the shares are gone"
+
+# --- File search and tags (specs: files-provider, systemtags-provider) --------------------------
+occ chorus:grant:set systemtags write --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set systemtags"
+SEARCH_DIR="chorus-smoke-search-$$"
+P="smoke$$"
+curl -sS -f -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X MKCOL "$NC_URL/remote.php/dav/files/$NC_USER/$SEARCH_DIR" || fail "could not create the search folder"
+# put <name> <mtime>: a small file with a fixed modification time.
+put() {
+	printf 'smoke\n' | curl -sS -f -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H "X-OC-MTime: $2" -T - \
+		"$NC_URL/remote.php/dav/files/$NC_USER/$SEARCH_DIR/$1" || fail "could not upload $1"
+}
+put "$P-report.pdf" 1700000000
+put "$P-report.odt" 1700001000
+put "$P-notes.md" 1700002000
+put "${P}_a.txt" 1699990000
+put "${P}xa.txt" 1699980000
+
+tool 170 files_search "{\"name\":\"$P-REPORT\"}" | jq -e '.structuredContent.items | length == 2' >/dev/null \
+	|| fail "files_search by name must find both reports, ignoring case"
+tool 171 files_search "{\"name\":\"$P-report\",\"mimetype\":\"application/pdf\"}" \
+	| jq -e --arg n "$P-report.pdf" --arg d "$SEARCH_DIR/$P-report.pdf" '.structuredContent.items | (map(.name) == [$n]) and (.[0].path == $d) and (.[0].type == "file")' >/dev/null \
+	|| fail "files_search by name and type must find only the PDF, with its path"
+tool 172 files_search "{\"name\":\"${P}_a\"}" | jq -e --arg n "${P}_a.txt" '.structuredContent.items | map(.name) == [$n]' >/dev/null \
+	|| fail "files_search must match _ in a name literally"
+echo "ok   files_search by name (any case), by name and type, _ taken literally"
+
+tool 173 files_search "{\"name\":\"$P\",\"limit\":2}" | jq -e --arg a "$P-notes.md" --arg b "$P-report.odt" '.structuredContent.items | map(.name) == [$a, $b]' >/dev/null \
+	|| fail "files_search must return the newest first, up to the limit"
+tool 174 files_search "{\"name\":\"$P\",\"modifiedAfter\":\"2023-11-14T22:30:00Z\"}" | jq -e '.structuredContent.items | length == 2' >/dev/null \
+	|| fail "files_search with modifiedAfter must keep the two newest"
+tool 175 files_search "{\"name\":\"$P\",\"modifiedBefore\":\"2023-11-14T22:13:20Z\",\"path\":\"$SEARCH_DIR\"}" | jq -e '.structuredContent.items | length == 2' >/dev/null \
+	|| fail "files_search with modifiedBefore and a path must keep the two oldest"
+tool 176 files_search "{\"path\":\"$SEARCH_DIR\"}" \
+	| jq -e '.isError == true and .content[0].text == "Give at least one of name, mimetype, modifiedAfter, modifiedBefore or tag"' >/dev/null \
+	|| fail "files_search without a criterion must be refused"
+echo "ok   files_search newest first with a limit, by date, in a folder; refused without a criterion"
+
+TAG="ChorusSmoke$$"
+tool 177 systemtags_tag "{\"path\":\"$SEARCH_DIR/$P-report.pdf\",\"tag\":\"$TAG\",\"create\":true}" | jq -e --arg t "$TAG" '.structuredContent.tags == [$t]' >/dev/null \
+	|| fail "systemtags_tag with create must create the tag and tag the file"
+TAG_ID=$(tool 178 systemtags_list_tags '{}' | jq -r --arg t "$TAG" '.structuredContent.items[] | select(.name == $t and .assignable == true) | .id')
+[ -n "$TAG_ID" ] || fail "systemtags_list_tags must list the new tag as assignable"
+tool 179 systemtags_list_tags "{\"path\":\"$SEARCH_DIR/$P-report.pdf\"}" | jq -e --arg t "$TAG" '.structuredContent.items | map(.name) == [$t]' >/dev/null \
+	|| fail "systemtags_list_tags with a path must list the file's tag"
+tool 180 files_search "{\"tag\":\"$TAG\"}" | jq -e --arg n "$P-report.pdf" '.structuredContent.items | map(.name) == [$n]' >/dev/null \
+	|| fail "files_search by tag must find the tagged file"
+echo "ok   systemtags_tag creates and assigns a tag; listed; files_search finds the file by tag"
+
+tool 181 systemtags_untag "{\"path\":\"$SEARCH_DIR/$P-report.pdf\",\"tag\":\"$TAG\"}" | jq -e '.structuredContent.tags == []' >/dev/null \
+	|| fail "systemtags_untag must remove the tag"
+tool 182 files_search "{\"tag\":\"$TAG\"}" | jq -e '.structuredContent.items == []' >/dev/null || fail "an untagged file must not be found by the tag"
+tool 183 systemtags_tag "{\"path\":\"$SEARCH_DIR/$P-report.pdf\",\"tag\":\"NoSuchTag$$\"}" \
+	| jq -e --arg t "Not found: tag NoSuchTag$$" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "systemtags_tag without create must refuse a missing tag"
+echo "ok   systemtags_untag; a missing tag is refused"
 
 echo "All smoke checks passed."

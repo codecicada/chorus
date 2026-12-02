@@ -20,10 +20,10 @@
 
 ## 3. Integration
 
-- [ ] 3.1 In `scripts/smoke.sh`, grant `write` on `systemtags`; create a folder with three files over WebDAV; search by name, by name and type, by date and with a limit; create a tag with `systemtags_tag` and `create`, list it, search by it, untag and search again; refuse a missing tag and an empty search; delete the folder and the tag (admin API) in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
+- [x] 3.1 In `scripts/smoke.sh`, grant `write` on `systemtags`; create a folder with three files over WebDAV; search by name, by name and type, by date and with a limit; create a tag with `systemtags_tag` and `create`, list it, search by it, untag and search again; refuse a missing tag and an empty search; delete the folder and the tag (admin API) in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
   - tdd: no — integration through the real file cache and tag manager
   - Acceptance: every new smoke check passes on Nextcloud 34 and 35
-- [ ] 3.2 Docs: README provider table (search under Files, the tags provider), MAINTAINERS.md, `.github/CODEOWNERS`, CHANGELOG `Unreleased`
+- [x] 3.2 Docs: README provider table (search under Files, the tags provider), MAINTAINERS.md, `.github/CODEOWNERS`, CHANGELOG `Unreleased`
   - tdd: no — docs
   - Acceptance: the ownership files name `lib/Providers/SystemTags`
 

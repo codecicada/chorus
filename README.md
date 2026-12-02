@@ -78,7 +78,7 @@ grants -X DELETE "$API?app=files&user=alice"                         # remove
 
 | App | Tools | Where the code lives |
 |---|---|---|
-| Files | `files_list`, `files_read`, `files_write`, `files_create_folder`, `files_delete` | [lib/Providers/Files](lib/Providers/Files) |
+| Files | `files_list`, `files_read`, `files_write`, `files_create_folder`, `files_delete`, `files_search` | [lib/Providers/Files](lib/Providers/Files) |
 | Calendar (events and tasks; needs the Calendar app) | `calendar_list_calendars`, `calendar_list_events`, `calendar_create_event`, `calendar_update_event`, `calendar_delete_event`, `calendar_list_tasks`, `calendar_create_task`, `calendar_update_task`, `calendar_delete_task` | [lib/Providers/Calendar](lib/Providers/Calendar) |
 | Contacts (needs the Contacts app) | `contacts_list_address_books`, `contacts_search`, `contacts_create_contact`, `contacts_update_contact`, `contacts_delete_contact` | [lib/Providers/Contacts](lib/Providers/Contacts) |
 | Notes (needs the Notes app) | `notes_list`, `notes_read`, `notes_create`, `notes_update`, `notes_delete` | [lib/Providers/Notes](lib/Providers/Notes) |
@@ -88,6 +88,7 @@ grants -X DELETE "$API?app=files&user=alice"                         # remove
 | Whiteboard (needs the Whiteboard app) | `whiteboard_list`, `whiteboard_read`, `whiteboard_create`, `whiteboard_add_elements` | [lib/Providers/Whiteboard](lib/Providers/Whiteboard) |
 | Collectives (needs the Collectives app) | `collectives_list_collectives`, `collectives_list_pages`, `collectives_read_page`, `collectives_create_page`, `collectives_update_page` | [lib/Providers/Collectives](lib/Providers/Collectives) |
 | Shares (app id `files_sharing`) | `files_sharing_list_shares`, `files_sharing_share`, `files_sharing_update_share`, `files_sharing_unshare` | [lib/Providers/Shares](lib/Providers/Shares) |
+| Tags (app id `systemtags`) | `systemtags_list_tags`, `systemtags_tag`, `systemtags_untag` | [lib/Providers/SystemTags](lib/Providers/SystemTags) |
 
 ## Add tools for your app
 

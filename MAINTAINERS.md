@@ -26,6 +26,7 @@ change to GOVERNANCE.md alone.
 | Whiteboard (`lib/Providers/Whiteboard`) | core maintainers |
 | Collectives (`lib/Providers/Collectives`) | core maintainers |
 | Shares (`lib/Providers/Shares`) | core maintainers |
+| Tags (`lib/Providers/SystemTags`) | core maintainers |
 
 ## Emeritus
 
