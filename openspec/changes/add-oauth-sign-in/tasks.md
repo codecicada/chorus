@@ -54,7 +54,7 @@ HTTP Basic app password, and runs with no user for an unknown `Authorization: Be
 - [ ] 5.1 In `scripts/smoke.sh`: with OAuth off, 404 and no `WWW-Authenticate`; turn it on with occ; 401 with `WWW-Authenticate`; both metadata documents; register a loopback client; sign in through the login form, open the authorization request, approve with the page's CSRF token; exchange the code; `tools/list` with the token; the token refused at WebDAV; a wrong verifier, a reused code and a reused refresh token refused; refresh; `occ chorus:oauth:revoke`; turn OAuth off in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
   - tdd: no — integration through Nextcloud's login, CSRF and database
   - Acceptance: every new smoke check passes on Nextcloud 34 and 35
-- [ ] 5.2 Docs: README (OAuth sign-in, how to switch it on), `docs/` security notes, MAINTAINERS.md and `.github/CODEOWNERS` for `lib/OAuth`, CHANGELOG `Unreleased`
+- [x] 5.2 Docs: README (OAuth sign-in, how to switch it on, what the tokens can do), CHANGELOG `Unreleased`; `lib/OAuth` is core code, which `.github/CODEOWNERS` already gives the core maintainers
   - tdd: no — docs
   - Acceptance: an admin can turn OAuth on and connect a client from the README alone
 

@@ -79,6 +79,12 @@ New pieces, each with the scenario that needs it:
 ## Consequences
 
 - No new dependency. Chorus keeps its own handler, as decided in `decide-mcp-sdk-adoption`.
+- The URLs Chorus hands out follow the form the client used. With pretty URLs on, Nextcloud
+  generates `/apps/chorus/...`, but MCP clients compare the metadata's `resource` with the URL
+  they connected to, so a client that came through `/index.php/` gets `/index.php/` URLs. A
+  `resource` parameter in either form names the endpoint.
+- Nextcloud caches app config for three seconds per web server, so `occ` switches OAuth within
+  seconds; the admin page switches it at once.
 - The endpoint's 401 now comes from Chorus. The body (`{"message": ...}`) and the login
   redirect for HTML clients stay as they were.
 - Each OAuth client sees the user's tools with the user's grants. A token adds no permission of

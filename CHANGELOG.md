@@ -5,8 +5,19 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- OAuth 2.1 sign-in for MCP clients, off until an admin turns it on (admin page, or
+  `occ config:app:set chorus oauth_enabled --value=true --type=boolean`). Chorus is its own
+  authorization server: dynamic client registration, PKCE (S256), a consent page after the
+  Nextcloud login, and tokens that work only at the MCP endpoint. `occ chorus:oauth:revoke <user>`
+  ends a user's tokens. App passwords keep working.
+
 ### Changed
 
+- The MCP endpoint signs the user in itself, so that a Chorus OAuth token reaches it. Requests
+  without credentials get the same 401 body and login redirect as before, plus an OAuth challenge
+  while OAuth is on.
 - Decided: Chorus keeps its own MCP handler and does not move to the official PHP SDK
   (`mcp/sdk`) while that SDK is experimental. Providers publish tools only, and the specs and
   the provider guide now say so. No behaviour changes.
