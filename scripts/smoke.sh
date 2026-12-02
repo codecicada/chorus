@@ -139,6 +139,14 @@ cleanup() {
 	occ chorus:grant:remove spreed --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove news --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove whiteboard --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove collectives --user="$NC_USER" >/dev/null 2>&1 || true
+	# Trash the smoke collective, then delete it with its team.
+	if [ -n "${COLL_ID:-}" ]; then
+		curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
+			"$NC_URL/ocs/v2.php/apps/collectives/api/v1.0/collectives/$COLL_ID" 2>/dev/null || true
+		curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
+			"$NC_URL/ocs/v2.php/apps/collectives/api/v1.0/collectives/trash/$COLL_ID?circle=true" 2>/dev/null || true
+	fi
 	[ -z "${BOARD:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/remote.php/dav/files/$NC_USER/$BOARD" 2>/dev/null || true
 	[ -z "${NEWS_FEED_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
@@ -673,5 +681,49 @@ curl -sS -f -u "$NC_USER:$NC_PASSWORD" "$NC_URL/remote.php/dav/files/$NC_USER/$B
 		and ([.elements[] | select(.id == "idea")][0] | .version == 2 and (.boundElements | length == 3))' >/dev/null \
 	|| fail "the board file must hold six elements, and the shape the new arrow binds must have a higher version"
 echo "ok   the board file holds every element, and a newly bound shape has a higher version"
+
+# --- Collectives provider (spec: collectives-provider) ----------------------------------------
+occ chorus:grant:set collectives delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set collectives"
+# The tools do not create collectives, so the check creates one over Collectives' OCS API.
+COLL_ID=$(curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json' \
+	--data-urlencode "name=Chorus smoke $$" "$NC_URL/ocs/v2.php/apps/collectives/api/v1.0/collectives" | jq -r '.ocs.data.collective.id // empty')
+[ -n "$COLL_ID" ] || fail "could not create a collective over Collectives' API"
+
+tool 140 collectives_list_collectives '{}' \
+	| jq -e --argjson c "$COLL_ID" --arg n "Chorus smoke $$" '.structuredContent.items | map(select(.id == $c and .name == $n and .canEdit == true)) | length == 1' >/dev/null \
+	|| fail "collectives_list_collectives must list the collective"
+LANDING=$(tool 141 collectives_list_pages "{\"collectiveId\":$COLL_ID}" | jq -r '.structuredContent.items | map(select(.parentId == 0)) | if length == 1 then .[0].id else empty end')
+[ -n "$LANDING" ] || fail "collectives_list_pages must list one landing page with parentId 0"
+echo "ok   collectives_list_collectives, collectives_list_pages"
+
+PAGE=$(tool 142 collectives_create_page "{\"collectiveId\":$COLL_ID,\"title\":\"Runbook $$\",\"content\":\"# Runbook\\n\\nStep one\"}")
+PAGE_ID=$(printf '%s' "$PAGE" | jq -r '.structuredContent.id // empty')
+[ -n "$PAGE_ID" ] || fail "collectives_create_page: $PAGE"
+READ=$(tool 143 collectives_read_page "{\"collectiveId\":$COLL_ID,\"pageId\":$PAGE_ID}")
+printf '%s' "$READ" | jq -e '.structuredContent.content == "# Runbook\n\nStep one"' >/dev/null \
+	|| fail "collectives_read_page must return the content written at creation: $READ"
+ETAG=$(printf '%s' "$READ" | jq -r '.structuredContent.etag')
+tool 144 collectives_list_pages "{\"collectiveId\":$COLL_ID}" \
+	| jq -e --argjson p "$PAGE_ID" --argjson l "$LANDING" '.structuredContent.items | map(select(.id == $p and .parentId == $l)) | length == 1' >/dev/null \
+	|| fail "the new page must be listed under the landing page"
+echo "ok   collectives_create_page with content, collectives_read_page"
+
+UPDATED=$(tool 145 collectives_update_page "{\"collectiveId\":$COLL_ID,\"pageId\":$PAGE_ID,\"etag\":\"$ETAG\",\"content\":\"# Runbook\\n\\nStep two\"}")
+printf '%s' "$UPDATED" | jq -e --arg e "$ETAG" '.structuredContent.etag != $e and .structuredContent.lastUser != null' >/dev/null \
+	|| fail "collectives_update_page must return a new etag and a last editor: $UPDATED"
+tool 146 collectives_read_page "{\"collectiveId\":$COLL_ID,\"pageId\":$PAGE_ID}" | jq -e '.structuredContent.content == "# Runbook\n\nStep two"' >/dev/null \
+	|| fail "collectives_read_page must return the updated content"
+tool 147 collectives_update_page "{\"collectiveId\":$COLL_ID,\"pageId\":$PAGE_ID,\"etag\":\"$ETAG\",\"content\":\"lost\"}" \
+	| jq -e --arg t "Page changed since it was read: $PAGE_ID" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "collectives_update_page must refuse a stale etag"
+echo "ok   collectives_update_page, and not with a stale etag"
+
+tool 148 collectives_list_pages "{\"collectiveId\":$COLL_ID,\"query\":\"runbook\"}" \
+	| jq -e --argjson p "$PAGE_ID" '.structuredContent.items | map(.id) == [$p]' >/dev/null \
+	|| fail "collectives_list_pages with query must keep only matching titles"
+tool 149 collectives_list_pages '{"collectiveId":999999}' \
+	| jq -e '.isError == true and .content[0].text == "Not found: collective 999999"' >/dev/null \
+	|| fail "an unknown collective must give Not found"
+echo "ok   collectives_list_pages by title; an unknown collective is refused"
 
 echo "All smoke checks passed."
