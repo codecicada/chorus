@@ -720,10 +720,12 @@ tool 144 collectives_list_pages "{\"collectiveId\":$COLL_ID}" \
 	|| fail "the new page must be listed under the landing page"
 echo "ok   collectives_create_page with content, collectives_read_page"
 
-UPDATED=$(tool 145 collectives_update_page "{\"collectiveId\":$COLL_ID,\"pageId\":$PAGE_ID,\"etag\":\"$ETAG\",\"content\":\"# Runbook\\n\\nStep two\"}")
+# The new content has another length: Nextcloud's local ETag comes from the size and the
+# modification second, so a same-length write in the same second as the create keeps the ETag.
+UPDATED=$(tool 145 collectives_update_page "{\"collectiveId\":$COLL_ID,\"pageId\":$PAGE_ID,\"etag\":\"$ETAG\",\"content\":\"# Runbook\\n\\nStep two, then three\"}")
 printf '%s' "$UPDATED" | jq -e --arg e "$ETAG" '.structuredContent.etag != $e and .structuredContent.lastUser != null' >/dev/null \
 	|| fail "collectives_update_page must return a new etag and a last editor: $UPDATED"
-tool 146 collectives_read_page "{\"collectiveId\":$COLL_ID,\"pageId\":$PAGE_ID}" | jq -e '.structuredContent.content == "# Runbook\n\nStep two"' >/dev/null \
+tool 146 collectives_read_page "{\"collectiveId\":$COLL_ID,\"pageId\":$PAGE_ID}" | jq -e '.structuredContent.content == "# Runbook\n\nStep two, then three"' >/dev/null \
 	|| fail "collectives_read_page must return the updated content"
 tool 147 collectives_update_page "{\"collectiveId\":$COLL_ID,\"pageId\":$PAGE_ID,\"etag\":\"$ETAG\",\"content\":\"lost\"}" \
 	| jq -e --arg t "Page changed since it was read: $PAGE_ID" '.isError == true and .content[0].text == $t' >/dev/null \
