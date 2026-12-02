@@ -17,6 +17,7 @@ use OCA\Chorus\Providers\Files\FilesToolProvider;
 use OCA\Chorus\Providers\News\NewsToolProvider;
 use OCA\Chorus\Providers\Notes\NotesToolProvider;
 use OCA\Chorus\Providers\Talk\TalkToolProvider;
+use OCA\Chorus\Providers\Whiteboard\WhiteboardToolProvider;
 
 /**
  * The providers that Chorus incubates in lib/Providers/, by app id.
@@ -35,6 +36,7 @@ final class BundledProviders {
 		'deck' => DeckToolProvider::class,
 		'spreed' => TalkToolProvider::class,
 		'news' => NewsToolProvider::class,
+		'whiteboard' => WhiteboardToolProvider::class,
 	];
 
 	/**

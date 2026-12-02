@@ -2,11 +2,13 @@
 
 ## 1. Provider
 
-- [ ] 1.1 Add `tests/Unit/Providers/Whiteboard/WhiteboardToolProviderTest.php` for: the four tool names, hints and schemas; list (search by MIME type, newest first, fields); read (compact elements, labels folded, arrow ends, deleted and image elements left out, `data` wrapper, empty file, not a whiteboard, not found, not readable); element input (each type, label, text size, arrow binding both sides, unknown `from`/`to`, id clash, missing text); create (refuses an existing path and a wrong extension, writes a board with `elements`, `files` and `scrollToContent`); add elements (stale ETag, recently saved without and with `force`, unknown keys and `{}` survive, bound shape gets a higher `version`). Then add `lib/Providers/Whiteboard/WhiteboardToolProvider.php` (and helpers in that folder); verify with `composer test:unit -- --filter WhiteboardToolProviderTest`
+- [x] 1.1 Add `tests/Unit/Providers/Whiteboard/WhiteboardToolProviderTest.php` for: the four tool names, hints and schemas; list (search by MIME type, newest first, fields); read (compact elements, labels folded, arrow ends, deleted and image elements left out, `data` wrapper, empty file, not a whiteboard, not found, not readable); element input (each type, label, text size, arrow binding both sides, unknown `from`/`to`, id clash, missing text); create (refuses an existing path and a wrong extension, writes a board with `elements`, `files` and `scrollToContent`); add elements (stale ETag, recently saved without and with `force`, unknown keys and `{}` survive, bound shape gets a higher `version`). Then add `lib/Providers/Whiteboard/WhiteboardToolProvider.php` (and helpers in that folder); verify with `composer test:unit -- --filter WhiteboardToolProviderTest`
   - tdd: yes — new tools and messages
+  - red: `composer test:unit -- --filter WhiteboardToolProviderTest` → `Error: Class "OCA\Chorus\Providers\Whiteboard\WhiteboardToolProvider" not found`. Removing the version bump of a bound shape, the ETag check or the recently-saved check, or decoding the JSON as arrays, each failed a test
   - Acceptance: every scenario of the delta passes at unit level
-- [ ] 1.2 Add `'whiteboard' => WhiteboardToolProvider::class` to `lib/Tools/BundledProviders.php` and its test; verify with `composer test:unit`
+- [x] 1.2 Add `'whiteboard' => WhiteboardToolProvider::class` to `lib/Tools/BundledProviders.php` and its test; verify with `composer test:unit`
   - tdd: yes — registration is observable behaviour
+  - red: `composer test:unit -- --filter BundledProvidersTest` → `Failed asserting that two arrays are identical.`
   - Acceptance: the only line outside `lib/Providers/Whiteboard/` that the provider adds
 
 ## 2. Integration
