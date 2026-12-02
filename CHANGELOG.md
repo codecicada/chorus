@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-01
+
 ### Added
 
 - Talk provider, under Talk's app id `spreed`: `spreed_list_conversations`,
