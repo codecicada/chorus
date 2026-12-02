@@ -28,7 +28,8 @@ default permissions, the file rule, and a shared lock on the node while it creat
 **Decision.** The provider builds the share with `newShare()`, sets the node from the user's
 folder, `sharedBy` the user, the default permissions as the controller does
 (`core/shareapi_default_permissions`, always with read; on a file without create and delete),
-locks the node shared during `createShare()`, and passes Nextcloud's
+reads and writes an expiration as a day in the user's time zone (midnight there, as the
+controller's `parseDate()`), locks the node shared during `createShare()`, and passes Nextcloud's
 `GenericShareException`, `AlreadySharedException` and `\InvalidArgumentException` messages to
 the client (scenarios "Share with a user", "Unknown recipient").
 

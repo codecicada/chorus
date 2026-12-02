@@ -15,6 +15,7 @@
 
 - [x] 2.1 In `scripts/smoke.sh`, grant `delete` on `files_sharing`; create a second user and a group over the provisioning API, and a folder with a file; share the folder with the user, list it by me and (as the second user) with me, narrow it, set and clear an expiration, share the file with the group (create and delete dropped), refuse an unknown recipient and a link, refuse the second user's unshare of the first user's share, unshare both; remove the user, group and folder in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
   - tdd: no — integration through the real share manager
+  - Found by the first smoke run: an expiration came back a day early for a user in `America/New_York` (set by the Deck checks), because the provider parsed and printed dates in the server's UTC. Fixed in `fix(shares)`: as `ShareAPIController`, a day in the user's time zone both ways; red: `composer test:unit -- --filter testExpirationIsADayInTheUsersZone` → `Failed asserting that two strings are identical.`
   - Acceptance: every new smoke check passes on Nextcloud 34 and 35
 - [x] 2.2 Docs: README provider table, MAINTAINERS.md, `.github/CODEOWNERS`, CHANGELOG `Unreleased`
   - tdd: no — docs

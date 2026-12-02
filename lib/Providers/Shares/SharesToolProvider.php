@@ -21,6 +21,7 @@ use OCP\Files\IRootFolder;
 use OCP\Files\Node;
 use OCP\Files\NotFoundException;
 use OCP\IConfig;
+use OCP\IDateTimeZone;
 use OCP\IURLGenerator;
 use OCP\Lock\ILockingProvider;
 use OCP\Lock\LockedException;
@@ -63,11 +64,14 @@ class SharesToolProvider implements IToolProvider {
 
 	private const CREATABLE = ['user' => IShare::TYPE_USER, 'group' => IShare::TYPE_GROUP];
 
+	private \DateTimeZone $zone;
+
 	public function __construct(
 		private IManager $shares,
 		private IRootFolder $rootFolder,
 		private IConfig $config,
 		private IURLGenerator $urlGenerator,
+		private IDateTimeZone $dateTimeZone,
 	) {
 	}
 
@@ -114,6 +118,8 @@ class SharesToolProvider implements IToolProvider {
 	public function callTool(string $name, array $arguments, ToolContext $context): ToolResult {
 		$userId = $context->getUserId();
 		$home = $this->rootFolder->getUserFolder($userId);
+		// As ShareAPIController: an expiration is a day in the user's time zone, both ways.
+		$this->zone = $this->dateTimeZone->getTimeZone(false, $userId);
 		return match ($name) {
 			'list_shares' => $this->listShares($userId, $home, $arguments),
 			'share' => $this->share($userId, $home, $arguments),
@@ -183,7 +189,7 @@ class SharesToolProvider implements IToolProvider {
 		$share->setSharedBy($userId);
 		$share->setPermissions(self::forNode($permissions, $node));
 		if (isset($arguments['expiration'])) {
-			$share->setExpirationDate(self::date($arguments['expiration']));
+			$share->setExpirationDate($this->date($arguments['expiration']));
 		}
 		if (isset($arguments['note'])) {
 			$share->setNote(self::string($arguments, 'note'));
@@ -215,7 +221,7 @@ class SharesToolProvider implements IToolProvider {
 			$share->setPermissions(self::forNode(self::permissions($arguments['permissions']), $share->getNode()));
 		}
 		if (array_key_exists('expiration', $arguments)) {
-			$share->setExpirationDate($arguments['expiration'] === '' || $arguments['expiration'] === null ? null : self::date($arguments['expiration']));
+			$share->setExpirationDate($arguments['expiration'] === '' || $arguments['expiration'] === null ? null : $this->date($arguments['expiration']));
 		}
 		if (isset($arguments['note'])) {
 			$share->setNote(self::string($arguments, 'note'));
@@ -307,7 +313,7 @@ class SharesToolProvider implements IToolProvider {
 			'sharedWith' => $share->getSharedWith(),
 			'sharedWithName' => $share->getSharedWithDisplayName() ?? $share->getSharedWith(),
 			'permissions' => self::words($share->getPermissions()),
-			'expiration' => $expiration?->format('Y-m-d'),
+			'expiration' => $expiration === null ? null : \DateTimeImmutable::createFromInterface($expiration)->setTimezone($this->zone)->format('Y-m-d'),
 			'note' => (string)$share->getNote(),
 			'owner' => $share->getShareOwner(),
 			'sharedBy' => $share->getSharedBy(),
@@ -350,11 +356,14 @@ class SharesToolProvider implements IToolProvider {
 		return $permissions;
 	}
 
-	private static function date(mixed $value): \DateTime {
+	/**
+	 * Midnight of the given day in the user's time zone, as ShareAPIController::parseDate().
+	 */
+	private function date(mixed $value): \DateTime {
 		if (!is_string($value) || preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $m) !== 1 || !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
 			throw new InvalidToolArgumentException('expiration must be a date, YYYY-MM-DD');
 		}
-		return new \DateTime($value . 'T00:00:00');
+		return new \DateTime($value . ' 00:00:00', $this->zone);
 	}
 
 	/**

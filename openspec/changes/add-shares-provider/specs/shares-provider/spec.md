@@ -30,13 +30,19 @@ A share SHALL be returned as `{id, type, path, itemType, sharedWith, sharedWithN
 
 ### Requirement: Permissions, dates and links
 
-`permissions` SHALL be a list of `read`, `update`, `create`, `delete` and `share`, and `expiration` a date (`YYYY-MM-DD`) or `null`. `url` SHALL be the public address of a link share and `null` otherwise. Passwords SHALL NOT be returned.
+`permissions` SHALL be a list of `read`, `update`, `create`, `delete` and `share`, and `expiration` a date (`YYYY-MM-DD`) in the user's time zone, or `null`; a given expiration SHALL mean midnight of that day in the user's time zone. `url` SHALL be the public address of a link share and `null` otherwise. Passwords SHALL NOT be returned.
 
 #### Scenario: A link share
 
 - **GIVEN** a public link on `Report.pdf` made in the web interface
 - **WHEN** its owner lists shares
 - **THEN** the share has `type` `link`, a `url`, and no password
+
+#### Scenario: Expiration in the user's time zone
+
+- **GIVEN** a user whose time zone is `America/New_York`
+- **WHEN** the user calls `files_sharing_update_share` with expiration `2030-01-10`
+- **THEN** the result has `expiration` `2030-01-10`
 
 ### Requirement: List shares
 

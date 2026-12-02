@@ -21,6 +21,7 @@ use OCP\Files\IRootFolder;
 use OCP\Files\Node;
 use OCP\Files\NotFoundException;
 use OCP\IConfig;
+use OCP\IDateTimeZone;
 use OCP\IURLGenerator;
 use OCP\IUser;
 use OCP\Lock\ILockingProvider;
@@ -38,6 +39,7 @@ class SharesToolProviderTest extends TestCase {
 	private IConfig&MockObject $config;
 	private SharesToolProvider $provider;
 	private ToolContext $context;
+	private string $userZone = 'UTC';
 	/** @var array<string, Node&MockObject> nodes by path relative to alice's folder */
 	private array $nodes = [];
 	/** @var list<string> */
@@ -58,7 +60,9 @@ class SharesToolProviderTest extends TestCase {
 		$user = $this->createMock(IUser::class);
 		$user->method('getUID')->willReturn('alice');
 		$this->context = new ToolContext($user);
-		$this->provider = new SharesToolProvider($this->manager, $root, $this->config, $urls);
+		$zone = $this->createMock(IDateTimeZone::class);
+		$zone->method('getTimeZone')->willReturnCallback(fn ($timestamp, ?string $userId): \DateTimeZone => new \DateTimeZone($userId === 'alice' ? $this->userZone : 'UTC'));
+		$this->provider = new SharesToolProvider($this->manager, $root, $this->config, $urls, $zone);
 	}
 
 	private function node(string $path, bool $folder = true): Node&MockObject {
@@ -277,5 +281,21 @@ class SharesToolProviderTest extends TestCase {
 		$this->assertRefused('Not found: share 42', 'unshare', ['id' => '42']);
 		$this->assertSame(['unshared' => 'ocinternal:42'], $this->call('unshare', ['id' => 'ocinternal:42'])['structuredContent']);
 	}
-}
 
+	public function testExpirationIsADayInTheUsersZone(): void {
+		$this->userZone = 'America/New_York';
+		// Stored as midnight in New York, which is 05:00 UTC.
+		$share = $this->share(42, IShare::TYPE_USER, 'Plans', 'bob', 3, expiration: '2030-01-10T05:00:00+00:00');
+		$this->manager->method('getShareById')->willReturn($share);
+		$this->manager->method('getSharesBy')->willReturnCallback(static fn (string $user, int $type): array => $type === IShare::TYPE_USER ? [$share] : []);
+		$set = null;
+		$share->method('setExpirationDate')->willReturnCallback(function (?\DateTime $date) use (&$set, $share): IShare {
+			$set = $date;
+			return $share;
+		});
+		$this->manager->method('updateShare')->willReturn($share);
+		$this->assertSame('2030-01-10', $this->call('list_shares')['structuredContent']['items'][0]['expiration']);
+		$this->call('update_share', ['id' => 'ocinternal:42', 'expiration' => '2030-01-10']);
+		$this->assertSame('2030-01-10T00:00:00-05:00', $set?->format('c'));
+	}
+}
