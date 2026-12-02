@@ -68,8 +68,8 @@ open the whole account.
 
 ## Grants
 
-Every user starts with `read` on every app: only read-only tools are listed. An admin grants
-more, per app, under **Settings → Administration → Chorus**, or with `occ`:
+Every user starts with the fallback grant, `read`, on every app: only read-only tools are listed.
+An admin grants more, per app, under **Settings → Administration → Chorus**, or with `occ`:
 
 ```bash
 occ chorus:grant:set files write --group=staff   # a group: the highest of a user's groups counts
@@ -77,6 +77,7 @@ occ chorus:grant:set files delete --user=alice   # a user: overrides the user's 
 occ chorus:grant:set files read --default        # the app's default for everyone else
 occ chorus:grant:remove files --user=alice
 occ chorus:grant:list [files] [--output=json]
+occ chorus:grant:fallback [none|read]            # apps without any grant: print or set
 ```
 
 Levels are `none`, `read`, `write` and `delete`, and each includes the ones below it. A tool needs
@@ -94,6 +95,26 @@ grants "$API?app=files"                                              # list
 grants --data app=files --data level=write --data group=staff "$API"  # set
 grants -X DELETE "$API?app=files&user=alice"                         # remove
 ```
+
+The fallback grant has its own route, `/api/v1/fallback`: `GET` returns `{"level": ...}`, and
+`POST` with `level=none` or `level=read` sets it.
+
+## Open Chorus to more users
+
+Nextcloud's app enablement decides who reaches Chorus. Users outside it get HTTP 412 at the
+endpoint, whatever their credential. To open Chorus to everyone without opening every app to
+them:
+
+1. Set the fallback grant to `none`: `occ chorus:grant:fallback none`, or the select on the
+   settings page. Apps without a grant then show no tools, including apps a later Chorus release
+   adds.
+2. Grant what each group needs, for example `occ chorus:grant:set notes write --group=staff`.
+3. Enable Chorus for everyone (`occ app:enable chorus`) or for more groups
+   (`occ app:enable chorus --groups staff --groups ops`).
+
+Every tool acts as the signed-in user, with Nextcloud's own permission checks, so a grant never
+reaches beyond what the user can do in Nextcloud. The security model is written down in
+[openspec/specs/security-model](openspec/specs/security-model/spec.md).
 
 ## Tools today
 
