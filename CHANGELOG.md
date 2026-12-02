@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.14.0 - 2026-12-02
+
 ### Added
 
 - OAuth 2.1 sign-in for MCP clients, off until an admin turns it on (admin page, or
