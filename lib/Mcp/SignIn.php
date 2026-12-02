@@ -30,10 +30,12 @@ use OCP\IUserSession;
  * password or browser session) passes; with OAuth on, a Chorus access token signs its user in for
  * this request only. Every other request gets the 401 or login redirect Nextcloud's own sign-in
  * gives, plus an OAuth challenge while OAuth is on.
+ *
+ * A refused token is not throttled: tokens have about 285 bits, so guessing is hopeless, and
+ * Nextcloud's brute-force delay would slow every request from the address, including clients that
+ * merely hold an expired token and the app-password clients behind the same address.
  */
 class SignIn {
-	public const BRUTE_FORCE_ACTION = 'chorus_bearer';
-
 	public function __construct(
 		private IUserSession $userSession,
 		private IUserManager $userManager,
@@ -86,9 +88,6 @@ class SignIn {
 		if ($this->config->isEnabled()) {
 			$challenge = 'Bearer resource_metadata="' . $this->urls->resourceMetadata() . '"';
 			$response->addHeader('WWW-Authenticate', $badToken ? $challenge . ', error="invalid_token"' : $challenge);
-		}
-		if ($badToken) {
-			$response->throttle(['action' => self::BRUTE_FORCE_ACTION]);
 		}
 		return $response;
 	}

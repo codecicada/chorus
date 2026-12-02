@@ -13,6 +13,7 @@ use OCA\Chorus\OAuth\AuthorizationPageError;
 use OCA\Chorus\OAuth\AuthorizationRedirectError;
 use OCA\Chorus\OAuth\AuthorizationRequest;
 use OCA\Chorus\OAuth\Client;
+use OCA\Chorus\OAuth\OAuthUrls;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -49,7 +50,10 @@ class AuthorizationRequestTest extends TestCase {
 	}
 
 	private function check(array $params, bool $hasChorus = true): AuthorizationRequest {
-		return AuthorizationRequest::from($params, $this->store, self::RESOURCE, $hasChorus);
+		$urls = $this->createMock(OAuthUrls::class);
+		$urls->method('resource')->willReturn(self::RESOURCE);
+		$urls->method('isResource')->willReturnCallback(static fn (string $url): bool => $url === self::RESOURCE);
+		return AuthorizationRequest::from($params, $this->store, $urls, $hasChorus);
 	}
 
 	public function testAValidRequest(): void {

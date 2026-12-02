@@ -69,6 +69,7 @@ class AuthorizationServerControllerTest extends TestCase {
 		$urls = $this->createMock(OAuthUrls::class);
 		$urls->method('issuer')->willReturn(self::ISSUER);
 		$urls->method('resource')->willReturn(self::RESOURCE);
+		$urls->method('isResource')->willReturnCallback(static fn (string $url): bool => $url === self::RESOURCE);
 		$urls->method('resourceMetadata')->willReturn(self::ISSUER . '/.well-known/oauth-protected-resource');
 		$urls->method('authorization')->willReturn(self::ISSUER . '/oauth/authorize');
 		$urls->method('token')->willReturn(self::ISSUER . '/oauth/token');
@@ -279,7 +280,7 @@ class AuthorizationServerControllerTest extends TestCase {
 		$this->params = ['grant_type' => 'authorization_code', 'code' => 'nope', 'client_id' => 'desk', 'redirect_uri' => self::CALLBACK, 'code_verifier' => self::VERIFIER];
 		$response = $this->controller()->token();
 		$this->assertSame('invalid_grant', $this->json($response, Http::STATUS_BAD_REQUEST)['error']);
-		$this->assertTrue($response->isThrottled());
+		$this->assertFalse($response->isThrottled());
 
 		$this->params = ['grant_type' => 'password'];
 		$this->assertSame('unsupported_grant_type', $this->json($this->controller()->token(), Http::STATUS_BAD_REQUEST)['error']);

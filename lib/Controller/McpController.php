@@ -15,7 +15,6 @@ use OCA\Chorus\Mcp\McpServer;
 use OCA\Chorus\Mcp\SignIn;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
-use OCP\AppFramework\Http\Attribute\BruteForceProtection;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
@@ -44,7 +43,6 @@ class McpController extends Controller {
 
 	#[PublicPage]
 	#[NoCSRFRequired]
-	#[BruteForceProtection(action: SignIn::BRUTE_FORCE_ACTION)]
 	#[FrontpageRoute(verb: 'POST', url: '/mcp')]
 	public function handle(): Response {
 		$user = $this->signIn->signIn($this->request);

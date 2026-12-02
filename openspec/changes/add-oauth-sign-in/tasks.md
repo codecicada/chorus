@@ -33,7 +33,7 @@ HTTP Basic app password, and runs with no user for an unknown `Authorization: Be
   - tdd: yes — new routes
   - red: `composer test:unit -- --filter AuthorizationServerControllerTest` → `Error: Class "OCA\Chorus\Controller\AuthorizationServerController" not found`
   - Acceptance: the metadata, registration, authorization and switch scenarios pass at unit level
-- [x] 3.2 In `tests/Unit/Mcp/SignInTest.php` and `tests/Unit/Controller/McpControllerTest.php`, cover: Basic user passes; Bearer token signs in; unknown Bearer gets 401 and is throttled; 401 carries `WWW-Authenticate` only with OAuth on; HTML gets 303; Origin after sign-in. Then add `lib/Mcp/SignIn.php` and make `McpController::handle()` `#[PublicPage]`, signing in through it; verify with `composer test:unit -- --filter 'McpController|SignIn'`
+- [x] 3.2 In `tests/Unit/Mcp/SignInTest.php` and `tests/Unit/Controller/McpControllerTest.php`, cover: Basic user passes; Bearer token signs in; unknown Bearer gets 401, not throttled; 401 carries `WWW-Authenticate` only with OAuth on; HTML gets 303; Origin after sign-in. Then add `lib/Mcp/SignIn.php` and make `McpController::handle()` `#[PublicPage]`, signing in through it; verify with `composer test:unit -- --filter 'McpController|SignIn'`
   - tdd: yes — the 401 now comes from Chorus
   - red: `composer test:unit -- --filter SignInTest` → `Error: Class "OCA\Chorus\Mcp\SignIn" not found`
   - Acceptance: the modified `mcp-endpoint` scenarios pass at unit level

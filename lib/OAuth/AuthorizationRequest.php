@@ -26,10 +26,10 @@ final class AuthorizationRequest {
 
 	/**
 	 * @param array<string, mixed> $params the request's query or form parameters
-	 * @param string $resource the MCP endpoint's absolute URL
+	 * @param OAuthUrls $urls knows the MCP endpoint's URL, in either form
 	 * @throws AuthorizationPageError|AuthorizationRedirectError
 	 */
-	public static function from(array $params, IOAuthStore $store, string $resource, bool $userHasChorus): self {
+	public static function from(array $params, IOAuthStore $store, OAuthUrls $urls, bool $userHasChorus): self {
 		$clientId = $params['client_id'] ?? null;
 		$client = is_string($clientId) && $clientId !== '' ? $store->findClient($clientId) : null;
 		if ($client === null) {
@@ -63,8 +63,8 @@ final class AuthorizationRequest {
 			throw $fail('invalid_request', 'code_challenge_method must be S256');
 		}
 		$requested = $params['resource'] ?? null;
-		if ($requested !== null && $requested !== '' && $requested !== $resource) {
-			throw $fail('invalid_target', 'resource must be ' . $resource);
+		if ($requested !== null && $requested !== '' && (!is_string($requested) || !$urls->isResource($requested))) {
+			throw $fail('invalid_target', 'resource must be ' . $urls->resource());
 		}
 		if (!$userHasChorus) {
 			throw $fail('access_denied', 'Chorus is not enabled for this user');

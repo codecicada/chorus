@@ -100,7 +100,6 @@ class SignInTest extends TestCase {
 		$this->assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());
 		$this->assertSame(['message' => 'Current user is not logged in'], $response->getData());
 		$this->assertSame('Bearer resource_metadata="' . self::METADATA . '"', self::headersOf($response)['WWW-Authenticate']);
-		$this->assertFalse($response->isThrottled());
 	}
 
 	public function testNoChallengeWhileOAuthIsOff(): void {
@@ -126,11 +125,11 @@ class SignInTest extends TestCase {
 	}
 
 	#[\PHPUnit\Framework\Attributes\DataProvider('badTokens')]
-	public function testBadBearerTokenIsRefusedAndThrottled(string $header): void {
+	public function testBadBearerTokenIsRefusedWithoutThrottling(string $header): void {
 		$this->headers['Authorization'] = $header;
 		$response = $this->signIn();
 		$this->assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());
-		$this->assertTrue($response->isThrottled());
+		$this->assertFalse($response->isThrottled());
 		$this->assertSame('Bearer resource_metadata="' . self::METADATA . '", error="invalid_token"', self::headersOf($response)['WWW-Authenticate']);
 		$this->assertNull($this->volatile);
 	}

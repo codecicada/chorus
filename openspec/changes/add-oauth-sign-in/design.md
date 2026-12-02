@@ -57,8 +57,10 @@ What Nextcloud offers, read from its source on 34 and 35:
    already signed in (app password or browser session) goes through as before. Otherwise, with
    OAuth on, a valid Bearer access token signs in its user with `setVolatileActiveUser()`.
    Anything else gets 401 with `WWW-Authenticate: Bearer resource_metadata="..."` when OAuth is
-   on, and the same body and login redirect Nextcloud gave before. A failed Bearer token is
-   throttled by Nextcloud's brute-force protection.
+   on, and the same body and login redirect Nextcloud gave before. Refused tokens are not
+   throttled: codes and tokens have about 285 bits, and Nextcloud's brute-force delay would slow
+   every request from the address, including clients with an expired token and app-password
+   clients behind the same address.
 6. **Off by default** (`oauth_enabled`, a boolean app config key), switched on the admin page or
    with `occ config:app:set chorus oauth_enabled --value=true --type=boolean`. When off, the
    OAuth routes answer 404 and Bearer tokens are refused, so an upgrade changes nothing

@@ -24,7 +24,6 @@ use OCP\App\IAppManager;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\AnonRateLimit;
-use OCP\AppFramework\Http\Attribute\BruteForceProtection;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\PublicPage;
@@ -205,7 +204,6 @@ class AuthorizationServerController extends Controller {
 
 	#[PublicPage]
 	#[NoCSRFRequired]
-	#[BruteForceProtection(action: 'chorus_oauth_token')]
 	#[FrontpageRoute(verb: 'POST', url: '/oauth/token')]
 	public function token(): Response {
 		if (!$this->config->isEnabled()) {
@@ -220,11 +218,8 @@ class AuthorizationServerController extends Controller {
 				default => throw new OAuthError('unsupported_grant_type', 'grant_type must be authorization_code or refresh_token'),
 			};
 		} catch (OAuthError $e) {
-			$response = $this->oauthError($e);
-			if ($e->error === 'invalid_grant') {
-				$response->throttle(['action' => 'chorus_oauth_token']);
-			}
-			return $response;
+			// Not throttled: codes and tokens are too long to guess (see SignIn).
+			return $this->oauthError($e);
 		}
 		return $this->noStore(new JSONResponse($pair->toArray()));
 	}
@@ -247,7 +242,7 @@ class AuthorizationServerController extends Controller {
 	 * @param array<string, mixed> $params
 	 */
 	private function check(array $params, IUser $user): AuthorizationRequest {
-		return AuthorizationRequest::from($params, $this->store, $this->urls->resource(), $this->appManager->isEnabledForUser(Application::APP_ID, $user));
+		return AuthorizationRequest::from($params, $this->store, $this->urls, $this->appManager->isEnabledForUser(Application::APP_ID, $user));
 	}
 
 	private function errorPage(string $message): TemplateResponse {
