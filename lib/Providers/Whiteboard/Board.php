@@ -27,6 +27,7 @@ final class Board {
 	private const LINE_HEIGHT = 1.25;
 	private const SHAPE_WIDTH = 160;
 	private const SHAPE_HEIGHT = 80;
+	private const ARROW_GAP = 4;
 
 	/**
 	 * @param \stdClass $file the whole decoded file
@@ -342,23 +343,47 @@ final class Board {
 	}
 
 	/**
-	 * An arrow from the centre of one element to the centre of another, bound at both ends.
+	 * An arrow along the line between two elements' centres, from the edge of one to the edge of
+	 * the other, bound at both ends. Excalidraw does not re-route a bound arrow until an end
+	 * moves, so an arrow drawn centre to centre would cross the labels.
 	 */
 	private function arrow(string $id, \stdClass $from, \stdClass $to, int $now): \stdClass {
-		[$x1, $y1] = self::centre($from);
-		[$x2, $y2] = self::centre($to);
+		[$cx1, $cy1] = self::centre($from);
+		[$cx2, $cy2] = self::centre($to);
+		$length = sqrt(($cx2 - $cx1) ** 2 + ($cy2 - $cy1) ** 2);
+		[$dx, $dy] = $length > 0 ? [($cx2 - $cx1) / $length, ($cy2 - $cy1) / $length] : [1.0, 0.0];
+		$start = self::edgeDistance($from, $dx, $dy) + self::ARROW_GAP;
+		$end = self::edgeDistance($to, $dx, $dy) + self::ARROW_GAP;
+		$x1 = round($cx1 + $dx * $start, 2);
+		$y1 = round($cy1 + $dy * $start, 2);
+		$x2 = round($cx2 - $dx * $end, 2);
+		$y2 = round($cy2 - $dy * $end, 2);
 		$arrow = $this->element($id, 'arrow', $x1, $y1, $now);
 		$arrow->width = abs($x2 - $x1);
 		$arrow->height = abs($y2 - $y1);
 		$arrow->roundness = (object)['type' => 2];
-		$arrow->points = [[0, 0], [$x2 - $x1, $y2 - $y1]];
+		$arrow->points = [[0, 0], [round($x2 - $x1, 2), round($y2 - $y1, 2)]];
 		$arrow->lastCommittedPoint = null;
-		$arrow->startBinding = (object)['elementId' => $from->id, 'focus' => 0, 'gap' => 1];
-		$arrow->endBinding = (object)['elementId' => $to->id, 'focus' => 0, 'gap' => 1];
+		$arrow->startBinding = (object)['elementId' => $from->id, 'focus' => 0, 'gap' => self::ARROW_GAP];
+		$arrow->endBinding = (object)['elementId' => $to->id, 'focus' => 0, 'gap' => self::ARROW_GAP];
 		$arrow->startArrowhead = null;
 		$arrow->endArrowhead = 'arrow';
 		$arrow->boundElements = null;
 		return $arrow;
+	}
+
+	/**
+	 * The distance from an element's centre to its outline along the unit direction (dx, dy):
+	 * an ellipse, a diamond, or else the bounding box.
+	 */
+	private static function edgeDistance(\stdClass $element, float $dx, float $dy): float {
+		$hw = max(($element->width ?? 0) / 2, 0.001);
+		$hh = max(($element->height ?? 0) / 2, 0.001);
+		return match ($element->type) {
+			'ellipse' => 1 / sqrt(($dx / $hw) ** 2 + ($dy / $hh) ** 2),
+			'diamond' => 1 / (abs($dx) / $hw + abs($dy) / $hh),
+			default => min(abs($dx) > 0 ? $hw / abs($dx) : INF, abs($dy) > 0 ? $hh / abs($dy) : INF),
+		};
 	}
 
 	/**

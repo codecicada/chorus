@@ -228,8 +228,14 @@ class WhiteboardToolProviderTest extends TestCase {
 		$this->assertSame([50.0, 27.5], [$label['x'], $label['y']]);
 
 		$arrow = $elements[$arrowId];
-		$this->assertSame([80, 40], [$arrow['x'], $arrow['y']]);
-		$this->assertSame([[0, 0], [370, 10]], $arrow['points']);
+		// From the rectangle's right edge (x 160) to the ellipse's left edge (x 400), 4 px out,
+		// along the line between their centres (80, 40) and (450, 50).
+		$this->assertEqualsWithDelta(164.0, $arrow['x'], 0.1);
+		$this->assertEqualsWithDelta(42.27, $arrow['y'], 0.1);
+		$this->assertSame([0, 0], $arrow['points'][0]);
+		$this->assertEqualsWithDelta(396.0, $arrow['x'] + $arrow['points'][1][0], 0.1);
+		$this->assertEqualsWithDelta(48.54, $arrow['y'] + $arrow['points'][1][1], 0.1);
+		$this->assertSame([4, 4], [$arrow['startBinding']['gap'], $arrow['endBinding']['gap']]);
 		$this->assertSame(['start', 'end'], [$arrow['startBinding']['elementId'], $arrow['endBinding']['elementId']]);
 		$this->assertSame([['type' => 'arrow', 'id' => $arrowId]], $elements['end']['boundElements']);
 

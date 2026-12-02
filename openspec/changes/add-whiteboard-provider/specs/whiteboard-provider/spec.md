@@ -50,7 +50,7 @@ Every tool that takes `path` SHALL give `Not a whiteboard: /<path>` for a path t
 
 ### Requirement: Element input
 
-`whiteboard_create` and `whiteboard_add_elements` SHALL take `elements`, each `{type, id, x, y, width, height, text, from, to}`, with `type` one of `rectangle`, `ellipse`, `diamond`, `text` and `arrow`. A shape's `text` SHALL become its label, and a `text` element SHALL require `text`. An arrow SHALL require `from` and `to`, ids of shapes or texts on the board or in the same call, and be drawn between their centres, bound at both ends.
+`whiteboard_create` and `whiteboard_add_elements` SHALL take `elements`, each `{type, id, x, y, width, height, text, from, to}`, with `type` one of `rectangle`, `ellipse`, `diamond`, `text` and `arrow`. A shape's `text` SHALL become its label, and a `text` element SHALL require `text`. An arrow SHALL require `from` and `to`, ids of shapes or texts on the board or in the same call, and be drawn from edge to edge along the line between their centres, bound at both ends.
 
 #### Scenario: Arrow to an unknown element
 

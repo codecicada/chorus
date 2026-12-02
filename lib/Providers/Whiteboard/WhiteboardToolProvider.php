@@ -51,7 +51,7 @@ class WhiteboardToolProvider implements IToolProvider {
 			'type' => 'array',
 			'minItems' => 1,
 			'maxItems' => 200,
-			'description' => 'Elements to draw. Shapes: rectangle, ellipse, diamond, with x and y (top left), optional width and height (default 160 by 80) and text, shown as a label. text: x, y and text. arrow: from and to, ids of shapes or texts on the board or in this call; it is drawn between their centres. Give an id to point arrows at an element of the same call.',
+			'description' => 'Elements to draw. Shapes: rectangle, ellipse, diamond, with x and y (top left), optional width and height (default 160 by 80) and text, shown as a label. text: x, y and text. arrow: from and to, ids of shapes or texts on the board or in this call; it is drawn from edge to edge. Give an id to point arrows at an element of the same call.',
 			'items' => [
 				'type' => 'object',
 				'required' => ['type'],

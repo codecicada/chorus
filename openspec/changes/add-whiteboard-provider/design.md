@@ -53,12 +53,13 @@ for one provider.
 `containerId` named in its shape's `boundElements`; a bound arrow names both shapes, and both
 shapes name it.
 
-**Decision.** `read` returns shapes, texts and arrows with labels folded into their shape and
-arrow ends as element ids. `create` and `add_elements` take `{type, id, x, y, width, height,
-text, from, to}` and write complete Excalidraw elements: default styling, `seed`, `version` 1,
-random `versionNonce`, `updated`, text size estimated from its lines (20 px font, 0.6 em per
-character, 1.25 line height), arrows from centre to centre with bindings on both sides; a shape
-an arrow binds to gets a higher `version` (scenarios "Labelled shapes and an arrow", "Create a
+**Decision.** `read` returns shapes, texts and arrows with labels folded into their shape and arrow
+ends as element ids. `create` and `add_elements` take `{type, id, x, y, width, height, text, from,
+to}` and write complete Excalidraw elements: default styling, `seed`, `version` 1, random
+`versionNonce`, `updated`, text size estimated from its lines (20 px font, 0.6 em per character,
+1.25 line height), arrows from edge to edge along the line between the centres, 4 px out, with
+bindings on both sides, since the browser does not re-route them until an end moves; a shape an
+arrow binds to gets a higher `version` (scenarios "Labelled shapes and an arrow", "Create a
 board").
 
 **Consequences.** Text widths are estimates. Frames, images and styling are not exposed.
