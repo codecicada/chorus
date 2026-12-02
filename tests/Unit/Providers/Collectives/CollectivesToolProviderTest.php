@@ -183,7 +183,9 @@ class CollectivesToolProviderTest extends TestCase {
 		$this->pages->expects($this->once())->method('verifyEditPermissions')->with(3, 'alice')->willReturnCallback(function (): void {
 			$this->writes[] = 'verify';
 		});
-		$this->pages->expects($this->once())->method('create')->with(3, 0, 'Runbook', null, 'alice')->willReturnCallback(function () use ($created): PageInfo {
+		// Without parentId the page goes under the landing page, the one page with parentId 0.
+		$this->pages->method('findAll')->with(3, 'alice')->willReturn([$this->page(90, 'Onboarding', 81), $this->page(81, 'Landing page', 0)]);
+		$this->pages->expects($this->once())->method('create')->with(3, 81, 'Runbook', null, 'alice')->willReturnCallback(function () use ($created): PageInfo {
 			$this->writes[] = 'create';
 			return $created;
 		});
@@ -207,6 +209,8 @@ class CollectivesToolProviderTest extends TestCase {
 
 	public function testCreateRefusesAnEmptyTitleAndAnUnknownParent(): void {
 		$this->assertRefused('title must not be empty', 'create_page', ['collectiveId' => 3, 'title' => '  ']);
+		$this->pages->method('findAll')->willReturn([]);
+		$this->assertRefused('Not found: landing page of collective 3', 'create_page', ['collectiveId' => 3, 'title' => 'x']);
 		$this->pages->method('create')->willThrowException(new NotFoundException('File not found'));
 		$this->assertRefused('Not found: page 777', 'create_page', ['collectiveId' => 3, 'title' => 'x', 'parentId' => 777]);
 	}

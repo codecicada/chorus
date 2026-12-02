@@ -160,9 +160,11 @@ class CollectivesToolProvider implements IToolProvider {
 		if (!is_string($title) || trim($title) === '') {
 			throw new InvalidToolArgumentException($title === null ? 'Missing required argument: title' : 'title must not be empty');
 		}
-		$parentId = isset($arguments['parentId']) ? self::int($arguments, 'parentId') : 0;
 		$content = self::content($arguments, false);
 		$this->pages->verifyEditPermissions($collectiveId, $userId);
+		// create() needs a real parent page for the subpage order, as the web interface passes:
+		// by default the landing page, the one page with parentId 0.
+		$parentId = isset($arguments['parentId']) ? self::int($arguments, 'parentId') : $this->landingPageId($userId, $collectiveId);
 		// create() also places the page first in its parent's subpage order, as the web interface does.
 		$page = $this->page(fn () => $this->pages->create($collectiveId, $parentId, trim($title), null, $userId), $parentId);
 		if ($content !== null && $content !== '') {
@@ -191,6 +193,15 @@ class CollectivesToolProvider implements IToolProvider {
 		// As a save in the web editor: the user becomes the last editor, and members are notified.
 		$page = $this->pages->touch($collectiveId, $pageId, $userId);
 		return ToolResult::data(self::fields($page, $zone) + ['etag' => $this->file($userId, $collectiveId, $pageId)->getEtag()]);
+	}
+
+	private function landingPageId(string $userId, int $collectiveId): int {
+		foreach ($this->pages->findAll($collectiveId, $userId) as $page) {
+			if ($page->getParentId() === 0) {
+				return $page->getId();
+			}
+		}
+		throw new InvalidToolArgumentException('Not found: landing page of collective ' . $collectiveId);
 	}
 
 	private function file(string $userId, int $collectiveId, int $pageId): File {
