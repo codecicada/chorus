@@ -19,3 +19,7 @@ foreach (glob(__DIR__ . '/stubs/OCA/Notes/Service/*.php') ?: [] as $stub) {
 foreach (['StatusException', 'NoPermissionException', 'BadRequestException', 'NotFoundException', 'Model/OptionalNullableValue', 'Db/Card', 'Service/BoardService', 'Service/StackService', 'Service/CardService', 'Service/CommentService'] as $stub) {
 	require_once __DIR__ . '/stubs/OCA/Deck/' . $stub . '.php';
 }
+// Stubs of the Talk app; the Talk provider mocks them. Classes that others use come first.
+foreach (['Exceptions/RoomNotFoundException', 'Exceptions/ParticipantNotFoundException', 'Webinary', 'Model/Attendee', 'Room', 'Participant', 'Model/Message', 'Manager', 'Service/ParticipantService', 'Service/RoomService', 'Chat/ChatManager', 'Chat/MessageParser', 'Chat/Notifier'] as $stub) {
+	require_once __DIR__ . '/stubs/OCA/Talk/' . $stub . '.php';
+}

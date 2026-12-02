@@ -14,6 +14,7 @@ use OCA\Chorus\Providers\Contacts\ContactsToolProvider;
 use OCA\Chorus\Providers\Deck\DeckToolProvider;
 use OCA\Chorus\Providers\Files\FilesToolProvider;
 use OCA\Chorus\Providers\Notes\NotesToolProvider;
+use OCA\Chorus\Providers\Talk\TalkToolProvider;
 use OCA\Chorus\Tools\BundledProviders;
 use PHPUnit\Framework\TestCase;
 
@@ -25,6 +26,7 @@ class BundledProvidersTest extends TestCase {
 			'contacts' => ContactsToolProvider::class,
 			'notes' => NotesToolProvider::class,
 			'deck' => DeckToolProvider::class,
+			'spreed' => TalkToolProvider::class,
 		], (new BundledProviders())->all());
 	}
 

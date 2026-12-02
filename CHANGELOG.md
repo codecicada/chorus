@@ -5,6 +5,16 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Talk provider, under Talk's app id `spreed`: `spreed_list_conversations`,
+  `spreed_list_messages`, `spreed_send_message` (with an optional `replyTo`),
+  `spreed_mark_as_read`, `spreed_edit_message` and `spreed_delete_message`. It calls Talk's
+  internal services and makes the checks Talk's own API makes: participants only, no writes in
+  read-only conversations or without the chat permission, the lobby, and only the author or a
+  moderator may change a message. Grant it on `spreed`. Federated conversations are not
+  supported.
+
 ## 0.7.0 - 2026-12-01
 
 ### Added
