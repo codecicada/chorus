@@ -111,11 +111,10 @@
 			return select
 		}
 
-		const datalist = document.getElementById('chorus-grant-apps')
-		for (const app of apps) {
-			const option = document.createElement('option')
+		for (const app of [...apps].sort()) {
+			const option = element('option', app)
 			option.value = app
-			datalist.append(option)
+			form.elements.app.append(option)
 		}
 		form.elements.level.replaceWith(Object.assign(levelSelect('read'), { name: 'level' }))
 
@@ -153,24 +152,46 @@
 				}
 				byApp.get(grant.app).push(grant)
 			}
+			// One table for every app. Each app is a tbody whose first cell spans its rows, so the
+			// grants stay grouped by app without repeating a header per app.
+			const table = element('table', undefined, 'chorus-grant-table')
+			const head = element('tr')
+			for (const label of [text.app, text.target, text.level]) {
+				const th = element('th', label)
+				th.scope = 'col'
+				head.append(th)
+			}
+			const actionHead = element('th')
+			actionHead.scope = 'col'
+			head.append(actionHead)
+			const thead = element('thead')
+			thead.append(head)
+			table.append(thead)
+
 			const order = { default: 0, group: 1, user: 2 }
 			for (const app of [...byApp.keys()].sort()) {
-				const section = element('section', undefined, 'chorus-grant-app')
-				section.dataset.app = app
-				section.append(element('h3', app))
-				const table = element('table', undefined, 'grid')
-				const head = element('tr')
-				head.append(element('th', text.target), element('th', text.level), element('th'))
-				const thead = element('thead')
-				thead.append(head)
-				table.append(thead)
-				const body = table.appendChild(element('tbody'))
+				const body = element('tbody', undefined, 'chorus-grant-app')
+				body.dataset.app = app
 				const rows = byApp.get(app).sort((a, b) => order[a.target] - order[b.target] || String(a.id).localeCompare(String(b.id)))
-				for (const grant of rows) {
+				rows.forEach((grant, index) => {
 					const row = element('tr')
 					row.dataset.target = grant.target
 					row.dataset.id = grant.id === null ? '' : grant.id
+					if (index === 0) {
+						const appCell = element('th', app, 'chorus-grant-app-name')
+						appCell.scope = 'rowgroup'
+						appCell.rowSpan = rows.length
+						row.append(appCell)
+					}
+
 					const who = grant.target === 'default' ? text.default : text[grant.target] + ' ' + grant.id
+					const whoCell = element('td', undefined, 'chorus-grant-who')
+					if (grant.target === 'default') {
+						whoCell.append(element('span', text.default))
+					} else {
+						whoCell.append(element('span', text[grant.target], 'chorus-grant-kind'), element('span', grant.id, 'chorus-grant-id-value'))
+					}
+
 					const select = levelSelect(grant.level)
 					select.setAttribute('aria-label', text.level + ': ' + app + ', ' + who)
 					select.addEventListener('change', async () => {
@@ -178,20 +199,20 @@
 							select.value = grant.level
 						}
 					})
-					const remove = element('button', text.remove)
+					const remove = element('button', text.remove, 'chorus-grant-remove')
 					remove.type = 'button'
 					remove.setAttribute('aria-label', text.remove + ': ' + app + ', ' + who)
 					remove.addEventListener('click', () => change('DELETE', { app, ...targetParams(grant.target, grant.id) }))
 					const levelCell = element('td')
 					levelCell.append(select)
-					const actionCell = element('td')
+					const actionCell = element('td', undefined, 'chorus-grant-action')
 					actionCell.append(remove)
-					row.append(element('td', who), levelCell, actionCell)
+					row.append(whoCell, levelCell, actionCell)
 					body.append(row)
-				}
-				section.append(table)
-				list.append(section)
+				})
+				table.append(body)
 			}
+			list.append(table)
 		}
 
 		async function refresh() {

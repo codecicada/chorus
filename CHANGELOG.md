@@ -5,6 +5,12 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Changed
+
+- The grants page lists every grant in one compact table, grouped by app, instead of one
+  full-width table per app. The form picks the app from a list, starts on Group, and its fields
+  line up.
+
 ## 0.11.0 - 2026-12-02
 
 ### Added

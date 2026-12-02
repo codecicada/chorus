@@ -16,14 +16,13 @@
 	<form id="chorus-grant-form" class="chorus-grant-form">
 		<label>
 			<span><?php p($l->t('App')); ?></span>
-			<input type="text" name="app" list="chorus-grant-apps" required autocomplete="off" spellcheck="false">
+			<select name="app" required></select>
 		</label>
-		<datalist id="chorus-grant-apps"></datalist>
 		<label>
 			<span><?php p($l->t('For')); ?></span>
 			<select name="target">
-				<option value="user"><?php p($l->t('User')); ?></option>
 				<option value="group"><?php p($l->t('Group')); ?></option>
+				<option value="user"><?php p($l->t('User')); ?></option>
 				<option value="default"><?php p($l->t('Everyone (app default)')); ?></option>
 			</select>
 		</label>
@@ -46,6 +45,7 @@
 		data-user="<?php p($l->t('User')); ?>"
 		data-group="<?php p($l->t('Group')); ?>"
 		data-default="<?php p($l->t('Everyone (app default)')); ?>"
+		data-app="<?php p($l->t('App')); ?>"
 		data-target="<?php p($l->t('For')); ?>"
 		data-level="<?php p($l->t('Level')); ?>"
 		data-saved="<?php p($l->t('Saved')); ?>"></div>
