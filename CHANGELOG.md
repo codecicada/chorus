@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.11.0 - 2026-12-02
+
 ### Added
 
 - Collectives provider: `collectives_list_collectives`, `collectives_list_pages` (with a title
