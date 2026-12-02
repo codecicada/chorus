@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Chorus\Tests\Unit\Controller;
 
 use OCA\Chorus\Controller\GrantsApiController;
+use OCA\Chorus\Grants\FallbackGrant;
 use OCA\Chorus\Grants\Grant;
 use OCA\Chorus\Grants\GrantInput;
 use OCA\Chorus\Grants\GrantStore;
@@ -24,6 +25,7 @@ use OCP\AppFramework\Http\Attribute\PublicPage;
 use OCP\AppFramework\Http\Attribute\SubAdminRequired;
 use OCP\AppFramework\OCS\OCSBadRequestException;
 use OCP\AppFramework\OCSController;
+use OCP\IAppConfig;
 use OCP\IGroupManager;
 use OCP\IRequest;
 use OCP\IUserManager;
@@ -34,6 +36,8 @@ use PHPUnit\Framework\TestCase;
 class GrantsApiControllerTest extends TestCase {
 	private GrantStore&MockObject $store;
 	private GrantsApiController $controller;
+	/** @var array<string, string> app config */
+	private array $config = [];
 
 	protected function setUp(): void {
 		$this->store = $this->createMock(GrantStore::class);
@@ -41,10 +45,17 @@ class GrantsApiControllerTest extends TestCase {
 		$userManager->method('userExists')->willReturnCallback(fn (string $uid): bool => $uid === 'alice');
 		$groupManager = $this->createMock(IGroupManager::class);
 		$groupManager->method('groupExists')->willReturnCallback(fn (string $gid): bool => $gid === 'ops');
+		$appConfig = $this->createMock(IAppConfig::class);
+		$appConfig->method('getValueString')->willReturnCallback(fn (string $app, string $key, string $default): string => $this->config[$key] ?? $default);
+		$appConfig->method('setValueString')->willReturnCallback(function (string $app, string $key, string $value): bool {
+			$this->config[$key] = $value;
+			return true;
+		});
 		$this->controller = new GrantsApiController(
 			$this->createMock(IRequest::class),
 			$this->store,
 			new GrantInput($userManager, $groupManager),
+			new FallbackGrant($appConfig),
 		);
 	}
 
@@ -60,6 +71,8 @@ class GrantsApiControllerTest extends TestCase {
 			'list' => ['index', 'GET', '/api/v1/grants'],
 			'set' => ['set', 'POST', '/api/v1/grants'],
 			'remove' => ['remove', 'DELETE', '/api/v1/grants'],
+			'fallback' => ['fallback', 'GET', '/api/v1/fallback'],
+			'set fallback' => ['setFallback', 'POST', '/api/v1/fallback'],
 		];
 	}
 
@@ -192,5 +205,24 @@ class GrantsApiControllerTest extends TestCase {
 		$this->expectException(OCSBadRequestException::class);
 		$this->expectExceptionMessage($message);
 		$this->controller->remove($app, $user, $group, $default);
+	}
+
+	// spec: grants, "Fallback grant"
+
+	public function testReadsAndSetsTheFallback(): void {
+		$this->assertSame(['level' => 'read'], $this->controller->fallback()->getData());
+		$this->assertSame(['level' => 'none'], $this->controller->setFallback('none')->getData());
+		$this->assertSame(['fallback_grant' => 'none'], $this->config);
+		$this->assertSame(['level' => 'none'], $this->controller->fallback()->getData());
+	}
+
+	public function testRefusesADestructiveFallback(): void {
+		try {
+			$this->controller->setFallback('delete');
+			$this->fail('expected a refusal');
+		} catch (OCSBadRequestException $e) {
+			$this->assertSame('The fallback must be none or read', $e->getMessage());
+		}
+		$this->assertSame([], $this->config);
 	}
 }

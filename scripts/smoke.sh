@@ -154,6 +154,9 @@ cleanup() {
 	occ chorus:grant:remove files_sharing --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove files_sharing --user="$SMOKE_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove systemtags --user="$NC_USER" >/dev/null 2>&1 || true
+	# Put the fallback grant and the app's enablement back as the fallback checks found them.
+	[ -z "${FALLBACK_WAS:-}" ] || occ chorus:grant:fallback "$FALLBACK_WAS" >/dev/null 2>&1 || true
+	[ -z "${ENABLED_WAS:-}" ] || occ app:enable chorus >/dev/null 2>&1 || true
 	if [ -n "${OAUTH_WAS:-}" ]; then
 		occ chorus:oauth:revoke "$NC_USER" >/dev/null 2>&1 || true
 		occ config:app:delete chorus oauth_enabled >/dev/null 2>&1 || true
@@ -266,6 +269,40 @@ status=$(curl -sS -o /dev/null -w '%{http_code}' -b "$JAR" -H 'Accept: applicati
 	-X DELETE "$API?app=files&default=true")
 [ "$status" = "200" ] || fail "browser-session API call with the requesttoken returned $status, expected 200"
 echo "ok   API refuses a browser-session call without CSRF token or OCS-APIRequest (412), accepts one with the token"
+# --- Fallback grant and opening Chorus (specs: grants, security-model) ---------------------------
+FALLBACK_API="$NC_URL/ocs/v2.php/apps/chorus/api/v1/fallback"
+FALLBACK_WAS=$(occ chorus:grant:fallback) || fail "occ chorus:grant:fallback"
+occ chorus:grant:fallback delete >/dev/null 2>&1 && fail "occ chorus:grant:fallback delete must fail"
+[ "$(occ chorus:grant:fallback)" = "$FALLBACK_WAS" ] || fail "a refused fallback must change nothing"
+status=$(curl -sS -o /dev/null -w '%{http_code}' -u "$SMOKE_USER:$SMOKE_USER_PASSWORD" -H 'OCS-APIRequest: true' --data level=none "$FALLBACK_API")
+[ "$status" = "403" ] || fail "a non-admin setting the fallback got $status, expected 403"
+curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json' --data level=none "$FALLBACK_API" \
+	| jq -e '.ocs.data == {"level": "none"}' >/dev/null || fail "admin API setting the fallback to none"
+[ "$(occ chorus:grant:fallback)" = "none" ] || fail "occ chorus:grant:fallback must print none after the API set it"
+echo "ok   fallback grant: occ and API; delete refused; a non-admin gets 403"
+# as_smoke_user <id> <method> <params>: a JSON-RPC request as the second user, who has no grant here.
+as_smoke_user() {
+	curl -sS -u "$SMOKE_USER:$SMOKE_USER_PASSWORD" -H 'Content-Type: application/json' -H 'Accept: application/json' \
+		-H 'MCP-Protocol-Version: 2025-11-25' --data "{\"jsonrpc\":\"2.0\",\"id\":$1,\"method\":\"$2\",\"params\":$3}" "$ENDPOINT"
+}
+as_smoke_user 60 tools/list '{}' | jq -e '.result.tools == []' >/dev/null || fail "with fallback none, a user without grants must list no tool"
+occ chorus:grant:set files read --group=admin >/dev/null || fail "grant read on files to admin"
+as_smoke_user 61 tools/list '{}' | jq -e '.result.tools == []' >/dev/null || fail "a grant for another group must not reach the second user"
+rpc 62 tools/list '{}' | jq -e '[.result.tools[].name] | index("files_read") != null' >/dev/null || fail "the granted group must list files_read"
+occ chorus:grant:remove files --group=admin >/dev/null
+echo "ok   fallback none: a user without a grant lists no tool; a group grant reaches only that group"
+ENABLED_WAS=$(occ config:app:get chorus enabled)
+[ "$ENABLED_WAS" = "yes" ] || fail "the smoke expects Chorus enabled for everyone, found $ENABLED_WAS"
+occ app:enable chorus --groups admin >/dev/null || fail "occ app:enable chorus --groups admin"
+sleep 4 # past the web server's 3 s app config cache
+status=$(curl -sS -o /dev/null -w '%{http_code}' -u "$SMOKE_USER:$SMOKE_USER_PASSWORD" -H 'Content-Type: application/json' -H 'Accept: application/json' \
+	--data '{"jsonrpc":"2.0","id":0,"method":"ping"}' "$ENDPOINT")
+[ "$status" = "412" ] || fail "a user outside the enabled groups got $status, expected 412"
+rpc 63 ping '{}' | jq -e '.result == {}' >/dev/null || fail "a user in the enabled group must still reach Chorus"
+occ app:enable chorus >/dev/null || fail "occ app:enable chorus"
+occ chorus:grant:fallback "$FALLBACK_WAS" >/dev/null
+sleep 4
+echo "ok   Nextcloud's app enablement decides who reaches Chorus: 412 outside the enabled groups"
 # --- end of grants admin API ---------------------------------------------------------------
 
 occ chorus:grant:set files delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set delete"

@@ -10,7 +10,7 @@ declare(strict_types=1);
 namespace OCA\Chorus\Settings;
 
 use OCA\Chorus\AppInfo\Application;
-use OCA\Chorus\Grants\GrantResolver;
+use OCA\Chorus\Grants\FallbackGrant;
 use OCA\Chorus\Grants\Level;
 use OCA\Chorus\OAuth\OAuthConfig;
 use OCA\Chorus\Tools\ToolRegistry;
@@ -30,6 +30,7 @@ class Admin implements ISettings {
 		private IURLGenerator $urlGenerator,
 		private ToolRegistry $registry,
 		private OAuthConfig $oauth,
+		private FallbackGrant $fallbackGrant,
 	) {
 	}
 
@@ -39,8 +40,9 @@ class Admin implements ISettings {
 		$this->initialState->provideInitialState('levels', array_map(static fn (Level $level): string => $level->value, Level::cases()));
 		$this->initialState->provideInitialState('oauthEndpoint', $this->urlGenerator->linkToOCSRouteAbsolute('chorus.oAuthSettingsApi.show'));
 		$this->initialState->provideInitialState('oauthEnabled', $this->oauth->isEnabled());
+		$this->initialState->provideInitialState('fallbackEndpoint', $this->urlGenerator->linkToOCSRouteAbsolute('chorus.grantsApi.fallback'));
 		$this->addAssets();
-		return new TemplateResponse(Application::APP_ID, 'settings/admin', ['fallback' => GrantResolver::FALLBACK->value], '');
+		return new TemplateResponse(Application::APP_ID, 'settings/admin', ['fallback' => $this->fallbackGrant->level()->value], '');
 	}
 
 	public function getSection(): string {

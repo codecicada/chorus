@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Chorus\Controller;
 
 use OCA\Chorus\AppInfo\Application;
+use OCA\Chorus\Grants\FallbackGrant;
 use OCA\Chorus\Grants\Grant;
 use OCA\Chorus\Grants\GrantInput;
 use OCA\Chorus\Grants\GrantStore;
@@ -21,7 +22,8 @@ use OCP\AppFramework\OCSController;
 use OCP\IRequest;
 
 /**
- * The admin API behind the settings page: /ocs/v2.php/apps/chorus/api/v1/grants.
+ * The admin API behind the settings page: /ocs/v2.php/apps/chorus/api/v1/grants and
+ * /ocs/v2.php/apps/chorus/api/v1/fallback.
  *
  * Every route is admin only and CSRF-protected because none opts out: Nextcloud's security
  * middleware refuses non-admins, and refuses a browser-session request that carries neither a
@@ -33,6 +35,7 @@ class GrantsApiController extends OCSController {
 		IRequest $request,
 		private GrantStore $store,
 		private GrantInput $grantInput,
+		private FallbackGrant $fallbackGrant,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -88,5 +91,30 @@ class GrantsApiController extends OCSController {
 			throw new OCSBadRequestException($e->getMessage());
 		}
 		return new DataResponse(['removed' => $this->store->remove($type, $id, $appId)]);
+	}
+
+	/**
+	 * The grant of apps without any grant, like `occ chorus:grant:fallback`.
+	 *
+	 * @return DataResponse<array{level: string}>
+	 */
+	#[ApiRoute(verb: 'GET', url: '/api/v1/fallback')]
+	public function fallback(): DataResponse {
+		return new DataResponse(['level' => $this->fallbackGrant->level()->value]);
+	}
+
+	/**
+	 * Set the grant of apps without any grant: none or read, like `occ chorus:grant:fallback <level>`.
+	 *
+	 * @return DataResponse<array{level: string}>
+	 * @throws OCSBadRequestException
+	 */
+	#[ApiRoute(verb: 'POST', url: '/api/v1/fallback')]
+	public function setFallback(string $level = ''): DataResponse {
+		try {
+			return new DataResponse(['level' => $this->fallbackGrant->set($level)->value]);
+		} catch (InvalidGrantInputException $e) {
+			throw new OCSBadRequestException($e->getMessage());
+		}
 	}
 }

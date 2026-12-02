@@ -39,6 +39,7 @@ sign-in and the permission checks.
         <command>OCA\Chorus\Command\GrantSet</command>
         <command>OCA\Chorus\Command\GrantRemove</command>
         <command>OCA\Chorus\Command\GrantList</command>
+        <command>OCA\Chorus\Command\GrantFallback</command>
         <command>OCA\Chorus\Command\OAuthRevoke</command>
     </commands>
 

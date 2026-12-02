@@ -9,8 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Command;
 
+use OCA\Chorus\Grants\FallbackGrant;
 use OCA\Chorus\Grants\GrantInput;
-use OCA\Chorus\Grants\GrantResolver;
 use OCA\Chorus\Grants\GrantStore;
 use OCA\Chorus\Grants\InvalidGrantInputException;
 use Symfony\Component\Console\Command\Command;
@@ -24,6 +24,7 @@ class GrantList extends Command {
 	public function __construct(
 		private GrantStore $store,
 		private GrantInput $grantInput,
+		private FallbackGrant $fallback,
 	) {
 		parent::__construct();
 	}
@@ -55,7 +56,7 @@ class GrantList extends Command {
 			return 0;
 		}
 		if ($rows === []) {
-			$output->writeln('No grants. Every user gets ' . GrantResolver::FALLBACK->value . ' on every app.');
+			$output->writeln('No grants. Every user gets ' . $this->fallback->level()->value . ' on every app.');
 			return 0;
 		}
 		$table = new Table($output);
@@ -64,6 +65,7 @@ class GrantList extends Command {
 			$table->addRow([$row['app'], $row['target'], $row['id'] ?? '-', $row['level']]);
 		}
 		$table->render();
+		$output->writeln('Apps without a grant: ' . $this->fallback->level()->value . ' (the fallback grant).');
 		return 0;
 	}
 }
