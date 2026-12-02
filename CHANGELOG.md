@@ -5,6 +5,13 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- News provider: `news_list_feeds`, `news_list_items` (by feed, folder, unread or starred, newest
+  first), `news_read_item` (the body as plain text), `news_mark_read` (by item, feed, folder or
+  all, up to a newest item id), `news_mark_unread` and `news_set_starred`, through News's own
+  services, which only reach the user's own feeds. No News tool needs `delete`.
+
 ## 0.8.0 - 2026-12-01
 
 ### Added

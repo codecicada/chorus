@@ -137,6 +137,17 @@ cleanup() {
 	[ -z "${BOARD_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
 		"$NC_URL/index.php/apps/deck/api/v1.0/boards/$BOARD_ID" 2>/dev/null || true
 	occ chorus:grant:remove spreed --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove news --user="$NC_USER" >/dev/null 2>&1 || true
+	[ -z "${NEWS_FEED_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+		"$NC_URL/index.php/apps/news/api/v1-3/feeds/$NEWS_FEED_ID" 2>/dev/null || true
+	[ -z "${NEWS_FILE:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+		"$NC_URL/remote.php/dav/files/$NC_USER/$NEWS_FILE" 2>/dev/null || true
+	# Put allow_local_remote_servers back as the News checks found it.
+	case "${NEWS_LOCAL:-}" in
+		'') ;;
+		unset) occ config:system:delete allow_local_remote_servers >/dev/null 2>&1 || true ;;
+		*) occ config:system:set allow_local_remote_servers --value "$NEWS_LOCAL" --type boolean >/dev/null 2>&1 || true ;;
+	esac
 	[ -z "${TALK_TOKEN:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
 		"$NC_URL/ocs/v2.php/apps/spreed/api/v4/room/$TALK_TOKEN" 2>/dev/null || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE "$TASKS_URL" 2>/dev/null || true
@@ -553,5 +564,71 @@ tool 101 spreed_send_message "{\"token\":\"$TALK_TOKEN\",\"message\":\"Hi\"}" \
 	| jq -e --arg t "Read-only: conversation $TALK_TOKEN" '.isError == true and .content[0].text == $t' >/dev/null \
 	|| fail "a read-only conversation must refuse spreed_send_message"
 echo "ok   spreed tools refuse an unknown token and a read-only conversation"
+
+# --- News provider (spec: news-provider) ------------------------------------------------------
+occ chorus:grant:set news write --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set news"
+# The tools do not subscribe, so the check subscribes over News's API to a two-item feed that this
+# Nextcloud serves itself, from a public share link. Nextcloud refuses to fetch local addresses
+# unless allow_local_remote_servers is set; the cleanup trap puts it back.
+NEWS_LOCAL=$(occ config:system:get allow_local_remote_servers 2>/dev/null) || NEWS_LOCAL=unset
+occ config:system:set allow_local_remote_servers --value true --type boolean >/dev/null \
+	|| fail "occ config:system:set allow_local_remote_servers"
+NEWS_FILE="chorus-smoke-$$.xml"
+printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
+	'<rss version="2.0"><channel><title>Chorus smoke feed</title><link>http://localhost/</link><description>smoke</description>' \
+	"<item><title>First item</title><link>http://localhost/1</link><guid>chorus-smoke-$$-1</guid><pubDate>Tue, 01 Dec 2026 10:00:00 +0000</pubDate><description>&lt;p&gt;Hello &lt;b&gt;world&lt;/b&gt;&lt;/p&gt;</description></item>" \
+	"<item><title>Second item</title><link>http://localhost/2</link><guid>chorus-smoke-$$-2</guid><pubDate>Tue, 01 Dec 2026 11:00:00 +0000</pubDate><description>Second body</description></item>" \
+	'</channel></rss>' \
+	| curl -sS -f -o /dev/null -u "$NC_USER:$NC_PASSWORD" -T - "$NC_URL/remote.php/dav/files/$NC_USER/$NEWS_FILE" \
+	|| fail "could not upload the smoke feed"
+NEWS_SHARE=$(curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json' \
+	--data "path=/$NEWS_FILE" --data shareType=3 "$NC_URL/ocs/v2.php/apps/files_sharing/api/v1/shares" | jq -r '.ocs.data.token // empty')
+[ -n "$NEWS_SHARE" ] || fail "could not share the smoke feed by link"
+NEWS_FEED_ID=$(curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'Content-Type: application/json' \
+	--data "{\"url\":\"http://localhost/s/$NEWS_SHARE/download\"}" "$NC_URL/index.php/apps/news/api/v1-3/feeds" \
+	| jq -r '.feeds[0].id // empty')
+[ -n "$NEWS_FEED_ID" ] || fail "could not subscribe to the smoke feed over News's API"
+
+tool 110 news_list_feeds '{}' \
+	| jq -e --argjson f "$NEWS_FEED_ID" '.structuredContent | (.feeds | map(select(.id == $f and .title == "Chorus smoke feed" and .unread == 2)) | length == 1) and (.newestItemId | type == "number")' >/dev/null \
+	|| fail "news_list_feeds must list the feed with two unread items"
+echo "ok   news_list_feeds"
+
+ITEMS=$(tool 111 news_list_items "{\"feedId\":$NEWS_FEED_ID}")
+NEWER=$(printf '%s' "$ITEMS" | jq -r '.structuredContent.items[0].id // empty')
+OLDER=$(printf '%s' "$ITEMS" | jq -r '.structuredContent.items[1].id // empty')
+[ -n "$NEWER" ] && [ -n "$OLDER" ] && [ "$NEWER" -gt "$OLDER" ] \
+	|| fail "news_list_items must list the two unread items, newest first: $ITEMS"
+FIRST=$(printf '%s' "$ITEMS" | jq -r '.structuredContent.items[] | select(.title == "First item") | .id')
+tool 112 news_read_item "{\"id\":$FIRST}" | jq -e '.structuredContent.body == "Hello world"' >/dev/null \
+	|| fail "news_read_item must return the body as plain text"
+echo "ok   news_list_items, newest first; news_read_item as plain text"
+
+tool 113 news_mark_read "{\"itemIds\":[$OLDER]}" | jq -e '.structuredContent.marked == 1' >/dev/null || fail "news_mark_read itemIds"
+tool 114 news_list_items "{\"feedId\":$NEWS_FEED_ID}" | jq -e --argjson n "$NEWER" '.structuredContent.items | map(.id) == [$n]' >/dev/null \
+	|| fail "a read item must leave the unread list"
+tool 115 news_list_items "{\"feedId\":$NEWS_FEED_ID,\"unreadOnly\":false,\"before\":$NEWER}" \
+	| jq -e --argjson o "$OLDER" '.structuredContent.items | map(.id) == [$o]' >/dev/null \
+	|| fail "news_list_items with before must page back"
+echo "ok   news_mark_read by item; news_list_items pages back"
+
+tool 116 news_set_starred "{\"itemIds\":[$NEWER],\"starred\":true}" | jq -e '.structuredContent.marked == 1' >/dev/null || fail "news_set_starred"
+tool 117 news_list_items '{"starred":true}' | jq -e --argjson n "$NEWER" '.structuredContent.items | map(.id) | index($n) != null' >/dev/null \
+	|| fail "news_list_items with starred must list the starred item"
+tool 118 news_set_starred "{\"itemIds\":[$NEWER],\"starred\":false}" >/dev/null
+tool 119 news_mark_unread "{\"itemIds\":[$OLDER]}" | jq -e '.structuredContent.marked == 1' >/dev/null || fail "news_mark_unread"
+echo "ok   news_set_starred, news_mark_unread"
+
+tool 120 news_mark_read "{\"feedId\":$NEWS_FEED_ID,\"newestItemId\":$OLDER}" >/dev/null || fail "news_mark_read feedId"
+tool 121 news_list_items "{\"feedId\":$NEWS_FEED_ID}" | jq -e --argjson n "$NEWER" '.structuredContent.items | map(.id) == [$n]' >/dev/null \
+	|| fail "news_mark_read with newestItemId must leave newer items unread"
+tool 122 news_mark_read '{"all":true}' >/dev/null || fail "news_mark_read all"
+tool 123 news_list_items '{}' | jq -e '.structuredContent.items == []' >/dev/null || fail "news_mark_read all must leave no unread item"
+echo "ok   news_mark_read by feed with a ceiling, and all"
+
+tool 124 news_mark_read "{\"itemIds\":[$NEWER,999999]}" \
+	| jq -e '.isError == true and .content[0].text == "Not found: item 999999"' >/dev/null \
+	|| fail "an unknown item must give Not found"
+echo "ok   news tools refuse an unknown item"
 
 echo "All smoke checks passed."

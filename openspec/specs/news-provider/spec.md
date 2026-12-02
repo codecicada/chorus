@@ -1,0 +1,95 @@
+# news-provider Specification
+
+## Purpose
+
+The News provider lets MCP clients read the signed-in user's feeds from the News app and mark
+items read or starred. Chorus bundles it under the app id `news`.
+
+## Requirements
+
+### Requirement: Six tools with honest hints
+
+The provider SHALL publish `list_feeds`, `list_items` and `read_item` readOnly, and `mark_read`, `mark_unread` and `set_starred` idempotent.
+
+#### Scenario: Tool list and hints
+
+- **WHEN** a user with the News app enabled lists tools
+- **THEN** the News tools are `news_list_feeds`, `news_list_items`, `news_read_item`, `news_mark_read`, `news_mark_unread` and `news_set_starred`
+- **AND** their `[readOnly, destructive]` hints are `list_feeds [true, false]`, `list_items [true, false]`, `read_item [true, false]`, `mark_read [false, false]`, `mark_unread [false, false]`, `set_starred [false, false]`
+
+### Requirement: Feeds and folders
+
+`news_list_feeds` SHALL return `{folders, feeds, newestItemId}`: folders as `{id, name}`, feeds as `{id, title, url, link, folderId, unread, lastUpdateError}`, where `folderId` is `null` outside a folder, and `newestItemId` the user's newest item id or `null`.
+
+#### Scenario: List feeds
+
+- **GIVEN** a feed `Chorus smoke feed` with two unread items
+- **WHEN** the user calls `news_list_feeds`
+- **THEN** `feeds` holds that feed with `unread` `2`
+
+### Requirement: Item fields
+
+An item SHALL be returned as `{id, feedId, title, url, author, published, unread, starred, excerpt}`, where `published` is ISO 8601 in the user's time zone or `null`, and `excerpt` the start of the body as plain text, at most 300 characters. `news_read_item` SHALL require `id` and add `body`, the whole body as plain text. An unknown id SHALL give the tool error `Not found: item <id>`.
+
+#### Scenario: Read an item
+
+- **GIVEN** an item whose body is `<p>Hello <b>world</b></p>`
+- **WHEN** the user calls `news_read_item` with its id
+- **THEN** the result has `body` `Hello world`
+
+#### Scenario: Unknown item
+
+- **WHEN** a user calls `news_read_item` with id `999999`
+- **THEN** the client gets the tool error `Not found: item 999999`
+
+### Requirement: List items
+
+`news_list_items` SHALL return items newest first. It SHALL take `feedId` or `folderId` to keep to one feed or folder, `unreadOnly` (default `true`), `starred` to list starred items from every feed, read or not, `limit` (1 to 200, default 50) and `before` (an item id) to page back. `starred` with `feedId` or `folderId` SHALL give `starred cannot be combined with feedId or folderId`, and both `feedId` and `folderId` `Give feedId or folderId, not both`.
+
+#### Scenario: Unread items of a feed
+
+- **GIVEN** a feed with an unread item `Second item` and a read item `First item`
+- **WHEN** the user calls `news_list_items` with that `feedId`
+- **THEN** `structuredContent.items` holds `Second item` only
+
+#### Scenario: Page back
+
+- **GIVEN** two items, the newer one with id `n`
+- **WHEN** the user calls `news_list_items` with `unreadOnly` `false` and `before` `n`
+- **THEN** `structuredContent.items` holds only the older item
+
+### Requirement: Mark items read
+
+`news_mark_read` SHALL take exactly one of `itemIds`, `feedId`, `folderId` and `all` (`true`), else give `Give exactly one of itemIds, feedId, folderId or all`. For a feed, a folder or all, it SHALL mark read only items up to `newestItemId`, by default the user's newest item at the time of the call. It SHALL return `{"marked": <count>}`. `news_mark_unread` SHALL require `itemIds` and return `{"marked": <count>}`.
+
+#### Scenario: Mark everything read
+
+- **GIVEN** a user with unread items
+- **WHEN** the user calls `news_mark_read` with `all` `true`
+- **THEN** `news_list_items` lists no item
+
+#### Scenario: Ceiling
+
+- **GIVEN** unread items with ids `1` and `2`
+- **WHEN** the user calls `news_mark_read` with `all` `true` and `newestItemId` `1`
+- **THEN** item `2` stays unread
+
+### Requirement: Star items
+
+`news_set_starred` SHALL require `itemIds` and `starred`, set each item's star, and return `{"marked": <count>}`.
+
+#### Scenario: Star an item
+
+- **WHEN** the user calls `news_set_starred` with an item's id and `starred` `true`
+- **THEN** `news_list_items` with `starred` `true` lists it
+
+### Requirement: Unknown ids change nothing
+
+Every tool SHALL act only on the user's own feeds, folders and items. An id that is not the user's SHALL give `Not found: <item|feed|folder> <id>`, and a call with such an id in `itemIds` SHALL change no item.
+
+#### Scenario: One unknown item among several
+
+- **GIVEN** an unread item with id `n`
+- **WHEN** the user calls `news_mark_read` with `itemIds` `[n, 999999]`
+- **THEN** the client gets the tool error `Not found: item 999999`
+- **AND** item `n` stays unread
