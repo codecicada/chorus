@@ -57,6 +57,12 @@ class McpServerTest extends TestCase {
 		$this->assertSame(McpServer::SUPPORTED_PROTOCOL_VERSIONS[0], $response['result']['protocolVersion']);
 	}
 
+	public function testInitializeAnswersTheStatelessRevisionWithTheNewestHandshakeVersion(): void {
+		$response = $this->request('initialize', ['protocolVersion' => '2026-07-28']);
+
+		$this->assertSame('2025-11-25', $response['result']['protocolVersion']);
+	}
+
 	public function testPingReturnsAnEmptyObject(): void {
 		$response = $this->request('ping', [], 'abc');
 
@@ -116,11 +122,21 @@ class McpServerTest extends TestCase {
 		$this->assertSame(-32602, $this->request('tools/call', $params)['error']['code']);
 	}
 
-	public function testUnknownMethod(): void {
-		$response = $this->request('resources/list');
+	/** Providers publish tools only: no resources and no prompts. */
+	#[DataProvider('methodsNotServed')]
+	public function testUnknownMethod(string $method): void {
+		$response = $this->request($method, [], 7);
 
 		$this->assertSame(-32601, $response['error']['code']);
-		$this->assertSame(1, $response['id']);
+		$this->assertSame('Method not found: ' . $method, $response['error']['message']);
+		$this->assertSame(7, $response['id']);
+	}
+
+	/** @return iterable<string, array{string}> */
+	public static function methodsNotServed(): iterable {
+		foreach (['resources/list', 'resources/read', 'prompts/list', 'prompts/get'] as $method) {
+			yield $method => [$method];
+		}
 	}
 
 	public function testNotificationGetsNoResponse(): void {

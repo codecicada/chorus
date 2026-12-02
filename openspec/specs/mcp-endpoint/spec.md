@@ -167,6 +167,11 @@ The supported versions SHALL be `2025-11-25`, `2025-06-18` and `2025-03-26`, new
 - **WHEN** a client sends `initialize` with `protocolVersion` `1999-01-01`
 - **THEN** the result's `protocolVersion` is `2025-11-25`
 
+#### Scenario: The stateless revision is not served
+
+- **WHEN** a client sends `initialize` with `protocolVersion` `2026-07-28`
+- **THEN** the result's `protocolVersion` is `2025-11-25`
+
 ### Requirement: tools/list
 
 `tools/list` SHALL return `{"tools": [...]}` with the signed-in user's tools, as the provider contract defines them.
