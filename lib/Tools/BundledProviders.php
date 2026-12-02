@@ -14,6 +14,7 @@ use OCA\Chorus\Providers\Calendar\CalendarToolProvider;
 use OCA\Chorus\Providers\Contacts\ContactsToolProvider;
 use OCA\Chorus\Providers\Deck\DeckToolProvider;
 use OCA\Chorus\Providers\Files\FilesToolProvider;
+use OCA\Chorus\Providers\News\NewsToolProvider;
 use OCA\Chorus\Providers\Notes\NotesToolProvider;
 use OCA\Chorus\Providers\Talk\TalkToolProvider;
 
@@ -33,6 +34,7 @@ final class BundledProviders {
 		'notes' => NotesToolProvider::class,
 		'deck' => DeckToolProvider::class,
 		'spreed' => TalkToolProvider::class,
+		'news' => NewsToolProvider::class,
 	];
 
 	/**

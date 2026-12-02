@@ -23,3 +23,7 @@ foreach (['StatusException', 'NoPermissionException', 'BadRequestException', 'No
 foreach (['Exceptions/RoomNotFoundException', 'Exceptions/ParticipantNotFoundException', 'Webinary', 'Model/Attendee', 'Room', 'Participant', 'Model/Message', 'Manager', 'Service/ParticipantService', 'Service/RoomService', 'Chat/ChatManager', 'Chat/MessageParser', 'Chat/Notifier'] as $stub) {
 	require_once __DIR__ . '/stubs/OCA/Talk/' . $stub . '.php';
 }
+// Stubs of the News app; the News provider mocks them. Exceptions first: later stubs throw them.
+foreach (['Service/Exceptions/ServiceException', 'Service/Exceptions/ServiceNotFoundException', 'Db/ListType', 'Db/Item', 'Db/Feed', 'Db/Folder', 'Service/ItemServiceV2', 'Service/FeedServiceV2', 'Service/FolderServiceV2'] as $stub) {
+	require_once __DIR__ . '/stubs/OCA/News/' . $stub . '.php';
+}
