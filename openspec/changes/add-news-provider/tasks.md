@@ -16,13 +16,13 @@
 
 ## 2. Integration
 
-- [ ] 2.1 Install News in the dev hook, the dev healthcheck and `scripts/smoke-package.sh`; verify with `docker compose up -d --wait` on 34 and 35
+- [x] 2.1 Install News in the dev hook, the dev healthcheck and `scripts/smoke-package.sh`; verify with `docker compose up -d --wait` on 34 and 35
   - tdd: no — environment setup
   - Acceptance: News is enabled on Nextcloud 34 and 35 in both setups
-- [ ] 2.2 In `scripts/smoke.sh`, grant `write` on `news`; upload a two-item RSS file, share it by public link, let Nextcloud fetch local addresses for the test (restoring `allow_local_remote_servers` afterwards), and subscribe to it through News's API (the tools do not subscribe); list feeds, list unread items, read an item as plain text, mark one read, page back with `before`, star and list starred, mark unread, mark all read with a ceiling, check an unknown item; remove the feed, share and file in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
+- [x] 2.2 In `scripts/smoke.sh`, grant `write` on `news`; upload a two-item RSS file, share it by public link, let Nextcloud fetch local addresses for the test (restoring `allow_local_remote_servers` afterwards), and subscribe to it through News's API (the tools do not subscribe); list feeds, list unread items, read an item as plain text, mark one read, page back with `before`, star and list starred, mark unread, mark all read with a ceiling, check an unknown item; remove the feed, share and file in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
   - tdd: no — integration through the real News app
   - Acceptance: every new smoke check passes on Nextcloud 34 and 35
-- [ ] 2.3 Docs: README provider table, MAINTAINERS.md, `.github/CODEOWNERS`, CHANGELOG `Unreleased`
+- [x] 2.3 Docs: README provider table, MAINTAINERS.md, `.github/CODEOWNERS`, CHANGELOG `Unreleased`
   - tdd: no — docs
   - Acceptance: the three ownership files name the same folder
 
