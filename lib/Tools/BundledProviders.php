@@ -18,6 +18,7 @@ use OCA\Chorus\Providers\Files\FilesToolProvider;
 use OCA\Chorus\Providers\News\NewsToolProvider;
 use OCA\Chorus\Providers\Notes\NotesToolProvider;
 use OCA\Chorus\Providers\Shares\SharesToolProvider;
+use OCA\Chorus\Providers\SystemTags\SystemTagsToolProvider;
 use OCA\Chorus\Providers\Talk\TalkToolProvider;
 use OCA\Chorus\Providers\Whiteboard\WhiteboardToolProvider;
 
@@ -41,6 +42,7 @@ final class BundledProviders {
 		'whiteboard' => WhiteboardToolProvider::class,
 		'collectives' => CollectivesToolProvider::class,
 		'files_sharing' => SharesToolProvider::class,
+		'systemtags' => SystemTagsToolProvider::class,
 	];
 
 	/**

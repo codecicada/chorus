@@ -20,3 +20,4 @@
 /lib/Providers/Whiteboard/ @yannicklescure
 /lib/Providers/Collectives/ @yannicklescure
 /lib/Providers/Shares/   @yannicklescure
+/lib/Providers/SystemTags/ @yannicklescure

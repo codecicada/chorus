@@ -14,15 +14,18 @@ use OCA\Chorus\Provider\IToolProvider;
 use OCA\Chorus\Provider\ToolContext;
 use OCA\Chorus\Provider\ToolDefinition;
 use OCA\Chorus\Provider\ToolResult;
+use OCA\Chorus\Providers\Files\Search\FileSearch;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\Files\Node;
 use OCP\Files\NotFoundException;
 use OCP\Files\NotPermittedException;
+use OCP\IDateTimeZone;
+use OCP\IUserManager;
 
 /**
- * Create, read, update and delete in the user's files, through the public OCP\Files API.
+ * Create, read, update, delete and search in the user's files, through the public OCP\Files API.
  *
  * Files is part of Nextcloud server, so this provider stays in Chorus. It is also the reference
  * example for provider authors.
@@ -32,6 +35,8 @@ class FilesToolProvider implements IToolProvider {
 
 	public function __construct(
 		private IRootFolder $rootFolder,
+		private IUserManager $userManager,
+		private IDateTimeZone $dateTimeZone,
 	) {
 	}
 
@@ -66,10 +71,31 @@ class FilesToolProvider implements IToolProvider {
 				destructive: true,
 				idempotent: true,
 			),
+			new ToolDefinition(
+				'search',
+				'Search files',
+				'Find files and folders by name, type, modification date or tag, newest first. Give at least one of name, mimetype, modifiedAfter, modifiedBefore and tag; all given must match.',
+				[
+					'type' => 'object',
+					'properties' => [
+						'name' => ['type' => 'string', 'minLength' => 1, 'description' => 'Part of the file or folder name, any case.'],
+						'mimetype' => ['type' => 'string', 'description' => 'A type such as "application/pdf", or a group such as "image".'],
+						'modifiedAfter' => ['type' => 'string', 'description' => 'ISO 8601 date or date-time: modified at or after it. A date is midnight in the user\'s time zone.'],
+						'modifiedBefore' => ['type' => 'string', 'description' => 'ISO 8601 date or date-time: modified before it.'],
+						'tag' => ['type' => 'string', 'minLength' => 1, 'description' => 'A tag name, from systemtags_list_tags.'],
+						'path' => ['type' => 'string', 'description' => 'A folder to search in. Default: all of the user\'s files.'],
+						'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200, 'description' => 'At most this many results. Default 50.'],
+					],
+				],
+				readOnly: true,
+			),
 		];
 	}
 
 	public function callTool(string $name, array $arguments, ToolContext $context): ToolResult {
+		if ($name === 'search') {
+			return $this->search($arguments, $context);
+		}
 		$path = $this->path($arguments['path'] ?? null);
 		$home = $this->rootFolder->getUserFolder($context->getUserId());
 
@@ -87,6 +113,30 @@ class FilesToolProvider implements IToolProvider {
 		} catch (NotPermittedException) {
 			return ToolResult::error('Not permitted: /' . $path);
 		}
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private function search(array $arguments, ToolContext $context): ToolResult {
+		$userId = $context->getUserId();
+		$home = $this->rootFolder->getUserFolder($userId);
+		$path = isset($arguments['path']) ? $this->path($arguments['path']) : '';
+		try {
+			$folder = $path === '' ? $home : $home->get($path);
+		} catch (NotFoundException) {
+			return ToolResult::error('Not found: /' . $path);
+		}
+		if (!$folder instanceof Folder) {
+			return ToolResult::error('Not a folder: /' . $path);
+		}
+		$user = $this->userManager->get($userId);
+		if ($user === null) {
+			return ToolResult::error('Not found: user ' . $userId);
+		}
+		// Dates without an offset are read, and modification times shown, in the user's time zone.
+		$zone = $this->dateTimeZone->getTimeZone(false, $userId);
+		return ToolResult::list(FileSearch::run($home, $folder, $user, $arguments, $zone));
 	}
 
 	/**
