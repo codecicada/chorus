@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-01
+
 ### Added
 
 - News provider: `news_list_feeds`, `news_list_items` (by feed, folder, unread or starred, newest
