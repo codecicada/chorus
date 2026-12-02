@@ -5,6 +5,14 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Collectives provider: `collectives_list_collectives`, `collectives_list_pages` (with a title
+  filter), `collectives_read_page` (the page's Markdown and its ETag), `collectives_create_page`
+  and `collectives_update_page` (replaces the content; needs the ETag of a read), through
+  Collectives' own services, so membership and edit levels apply. A write made while someone has
+  the page open is resolved by the Text editor.
+
 ## 0.10.0 - 2026-12-01
 
 ### Added

@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # Runs once, after Nextcloud installs: enables Chorus and installs the Calendar, Contacts, Notes,
-# Deck, Talk, News and Whiteboard apps, which the bundled providers need (their tools are listed
-# only for users with the app enabled).
+# Deck, Talk, News, Whiteboard and Collectives apps, which the bundled providers need (their tools
+# are listed only for users with the app enabled). Collectives needs Teams (circles), which ships
+# with Nextcloud: install() enables a shipped app.
 set -e
 occ() { php /var/www/html/occ "$@"; }
 
@@ -26,6 +27,6 @@ install() {
 
 occ app:enable chorus
 echo "Chorus enabled."
-for app in calendar contacts notes deck spreed news whiteboard; do
+for app in calendar contacts notes deck spreed news whiteboard circles collectives; do
 	install "$app"
 done

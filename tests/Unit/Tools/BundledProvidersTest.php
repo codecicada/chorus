@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Chorus\Tests\Unit\Tools;
 
 use OCA\Chorus\Providers\Calendar\CalendarToolProvider;
+use OCA\Chorus\Providers\Collectives\CollectivesToolProvider;
 use OCA\Chorus\Providers\Contacts\ContactsToolProvider;
 use OCA\Chorus\Providers\Deck\DeckToolProvider;
 use OCA\Chorus\Providers\Files\FilesToolProvider;
@@ -31,6 +32,7 @@ class BundledProvidersTest extends TestCase {
 			'spreed' => TalkToolProvider::class,
 			'news' => NewsToolProvider::class,
 			'whiteboard' => WhiteboardToolProvider::class,
+			'collectives' => CollectivesToolProvider::class,
 		], (new BundledProviders())->all());
 	}
 

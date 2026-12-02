@@ -11,6 +11,7 @@ namespace OCA\Chorus\Tools;
 
 use OCA\Chorus\Provider\IToolProvider;
 use OCA\Chorus\Providers\Calendar\CalendarToolProvider;
+use OCA\Chorus\Providers\Collectives\CollectivesToolProvider;
 use OCA\Chorus\Providers\Contacts\ContactsToolProvider;
 use OCA\Chorus\Providers\Deck\DeckToolProvider;
 use OCA\Chorus\Providers\Files\FilesToolProvider;
@@ -37,6 +38,7 @@ final class BundledProviders {
 		'spreed' => TalkToolProvider::class,
 		'news' => NewsToolProvider::class,
 		'whiteboard' => WhiteboardToolProvider::class,
+		'collectives' => CollectivesToolProvider::class,
 	];
 
 	/**
