@@ -31,10 +31,15 @@ sign-in and the permission checks.
         <nextcloud min-version="34" max-version="35"/>
     </dependencies>
 
+    <background-jobs>
+        <job>OCA\Chorus\BackgroundJob\OAuthCleanup</job>
+    </background-jobs>
+
     <commands>
         <command>OCA\Chorus\Command\GrantSet</command>
         <command>OCA\Chorus\Command\GrantRemove</command>
         <command>OCA\Chorus\Command\GrantList</command>
+        <command>OCA\Chorus\Command\OAuthRevoke</command>
     </commands>
 
     <settings>

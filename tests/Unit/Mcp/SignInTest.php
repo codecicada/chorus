@@ -1,0 +1,155 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 Chorus contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\Chorus\Tests\Unit\Mcp;
+
+use OCA\Chorus\Mcp\SignIn;
+use OCA\Chorus\OAuth\OAuthConfig;
+use OCA\Chorus\OAuth\OAuthUrls;
+use OCA\Chorus\OAuth\TokenService;
+use OCP\App\IAppManager;
+use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\JSONResponse;
+use OCP\AppFramework\Http\RedirectResponse;
+use OCP\AppFramework\Http\Response;
+use OCP\IRequest;
+use OCP\IUser;
+use OCP\IUserManager;
+use OCP\IUserSession;
+use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * spec: mcp-endpoint, "Signed-in users only"; oauth, "Bearer token at the endpoint".
+ */
+class SignInTest extends TestCase {
+	private const METADATA = 'https://cloud.example/index.php/apps/chorus/.well-known/oauth-protected-resource';
+
+	private ?IUser $sessionUser = null;
+	private ?IUser $volatile = null;
+	private bool $oauth = true;
+	private bool $hasChorus = true;
+	/** @var array<string, string> */
+	private array $headers = ['Accept' => 'application/json'];
+	private IUser&MockObject $alice;
+
+	protected function setUp(): void {
+		$this->alice = $this->user('alice', true);
+	}
+
+	private function user(string $uid, bool $enabled): IUser&MockObject {
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn($uid);
+		$user->method('isEnabled')->willReturn($enabled);
+		return $user;
+	}
+
+	private function signIn(): IUser|Response {
+		$session = $this->createMock(IUserSession::class);
+		$session->method('getUser')->willReturnCallback(fn (): ?IUser => $this->volatile ?? $this->sessionUser);
+		$session->method('setVolatileActiveUser')->willReturnCallback(function (?IUser $user): void {
+			$this->volatile = $user;
+		});
+		$users = $this->createMock(IUserManager::class);
+		$users->method('get')->willReturnCallback(fn (string $uid): ?IUser => match ($uid) {
+			'alice' => $this->alice,
+			'bob' => $this->user('bob', false),
+			default => null,
+		});
+		$apps = $this->createMock(IAppManager::class);
+		$apps->method('isEnabledForUser')->willReturnCallback(fn (): bool => $this->hasChorus);
+		$config = $this->createMock(OAuthConfig::class);
+		$config->method('isEnabled')->willReturnCallback(fn (): bool => $this->oauth);
+		$tokens = $this->createMock(TokenService::class);
+		$tokens->method('userIdForAccessToken')->willReturnCallback(static fn (string $t): ?string => ['good' => 'alice', 'disabled' => 'bob', 'gone' => 'carol'][$t] ?? null);
+		$urls = $this->createMock(OAuthUrls::class);
+		$urls->method('resourceMetadata')->willReturn(self::METADATA);
+		$urls->method('login')->willReturnCallback(static fn (string $uri): string => '/index.php/login?redirect_url=' . $uri);
+		$request = $this->createMock(IRequest::class);
+		$request->method('getHeader')->willReturnCallback(fn (string $name): string => $this->headers[$name] ?? '');
+		$request->method('getRequestUri')->willReturn('/index.php/apps/chorus/mcp');
+
+		return (new SignIn($session, $users, $apps, $config, $tokens, $urls))->signIn($request);
+	}
+
+	/** @return array<string, string> */
+	private static function headersOf(Response $response): array {
+		return (new \ReflectionProperty(Response::class, 'headers'))->getValue($response);
+	}
+
+	public function testNextcloudSignedInUserPasses(): void {
+		$this->sessionUser = $this->alice;
+		$this->assertSame($this->alice, $this->signIn());
+	}
+
+	public function testBearerTokenSignsInItsUser(): void {
+		$this->headers['Authorization'] = 'Bearer good';
+		$this->assertSame($this->alice, $this->signIn());
+		$this->assertSame($this->alice, $this->volatile);
+	}
+
+	public function testNoCredentials(): void {
+		$response = $this->signIn();
+		$this->assertInstanceOf(JSONResponse::class, $response);
+		$this->assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());
+		$this->assertSame(['message' => 'Current user is not logged in'], $response->getData());
+		$this->assertSame('Bearer resource_metadata="' . self::METADATA . '"', self::headersOf($response)['WWW-Authenticate']);
+	}
+
+	public function testNoChallengeWhileOAuthIsOff(): void {
+		$this->oauth = false;
+		$response = $this->signIn();
+		$this->assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());
+		$this->assertArrayNotHasKey('WWW-Authenticate', self::headersOf($response));
+	}
+
+	public function testBearerTokensAreRefusedWhileOAuthIsOff(): void {
+		$this->oauth = false;
+		$this->headers['Authorization'] = 'Bearer good';
+		$this->assertSame(Http::STATUS_UNAUTHORIZED, $this->signIn()->getStatus());
+		$this->assertNull($this->volatile);
+	}
+
+	/** @return iterable<string, array{string}> */
+	public static function badTokens(): iterable {
+		yield 'unknown' => ['Bearer nope'];
+		yield 'disabled user' => ['Bearer disabled'];
+		yield 'deleted user' => ['Bearer gone'];
+		yield 'empty' => ['Bearer '];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('badTokens')]
+	public function testBadBearerTokenIsRefusedWithoutThrottling(string $header): void {
+		$this->headers['Authorization'] = $header;
+		$response = $this->signIn();
+		$this->assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());
+		$this->assertFalse($response->isThrottled());
+		$this->assertSame('Bearer resource_metadata="' . self::METADATA . '", error="invalid_token"', self::headersOf($response)['WWW-Authenticate']);
+		$this->assertNull($this->volatile);
+	}
+
+	public function testHtmlClientGoesToTheLogin(): void {
+		$this->headers['Accept'] = 'text/html';
+		$response = $this->signIn();
+		$this->assertInstanceOf(RedirectResponse::class, $response);
+		$this->assertSame('/index.php/login?redirect_url=/index.php/apps/chorus/mcp', $response->getRedirectURL());
+	}
+
+	public function testUserWithoutChorus(): void {
+		$this->hasChorus = false;
+		$this->sessionUser = $this->alice;
+		$response = $this->signIn();
+		$this->assertSame(Http::STATUS_PRECONDITION_FAILED, $response->getStatus());
+		$this->assertSame(['message' => 'App is not enabled'], $response->getData());
+
+		$this->sessionUser = null;
+		$this->headers['Authorization'] = 'Bearer good';
+		$this->assertSame(Http::STATUS_PRECONDITION_FAILED, $this->signIn()->getStatus());
+	}
+}

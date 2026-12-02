@@ -20,7 +20,7 @@ data in Nextcloud apps, as you and with your permissions.
 
 ```
 MCP client ──HTTP──▶ /index.php/apps/chorus/mcp
-                        │  Nextcloud signs the user in (app password)
+                        │  sign-in: app password, or a Chorus OAuth token
                         ▼
                    Chorus: protocol, tool list, checks
                         │  RegisterToolProvidersEvent
@@ -43,7 +43,28 @@ docker compose up -d
 ```
 
 Then point your MCP client at `http://localhost:8080/index.php/apps/chorus/mcp` with HTTP Basic
-auth. Use `admin` and an app password from *Settings → Security*.
+auth. Use `admin` and an app password from *Settings → Security*. A client that accepts only
+OAuth needs [OAuth sign-in](#oauth-sign-in) turned on.
+
+## OAuth sign-in
+
+MCP clients that accept only OAuth can sign in without an app password. Chorus is its own OAuth
+2.1 authorization server, as the MCP authorization specification describes: the client finds it
+from the endpoint's 401, registers itself, and opens a Nextcloud page where the user signs in and
+approves the client. The client gets tokens that work only at the Chorus endpoint, not anywhere
+else in Nextcloud: access tokens last an hour, refresh tokens 30 days.
+
+OAuth is off until an admin turns it on, at *Administration settings → Chorus* or with occ:
+
+```bash
+occ config:app:set chorus oauth_enabled --value=true --type=boolean
+```
+
+Then give the client the endpoint URL and nothing else. App passwords keep working. Each user
+approves each client, and an OAuth client gets the same tools and grants as the user. To end
+every token of a user, run `occ chorus:oauth:revoke <user>`; turning OAuth off stops all of them
+at once. Nextcloud's own `oauth2` app is not used: it has no PKCE or discovery, and its tokens
+open the whole account.
 
 ## Grants
 
@@ -104,7 +125,8 @@ installed. Until your app ships its provider, it can live in this repository und
    settings page and `occ`)**
 3. Incubated providers with full create, read, update and delete: Calendar and Tasks, Contacts,
    Notes and Deck. **(done)**
-4. OAuth 2.1 sign-in for MCP clients, next to app passwords.
+4. OAuth 2.1 sign-in for MCP clients, next to app passwords. **(done: off until an admin turns
+   it on)**
 5. Input validation against the JSON Schema of each tool. **(done: the common keywords; see the
    provider guide)**
 6. First release in the Nextcloud app store, once there are two maintainers.

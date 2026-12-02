@@ -19,13 +19,20 @@ Chorus SHALL serve MCP at `/index.php/apps/chorus/mcp`. Clients SHALL send each 
 
 ### Requirement: Signed-in users only
 
-Nextcloud SHALL sign the user in before Chorus handles a request; clients use HTTP Basic auth with an app password. A request without valid credentials SHALL get HTTP 401, answered by Nextcloud with its own body `{"message": "..."}`, not a JSON-RPC error. A request whose `Accept` header contains `html` SHALL instead be redirected to the login page.
+Chorus SHALL handle a request only for a signed-in user: signed in by Nextcloud (HTTP Basic with an app password, or a browser session), or, with OAuth on, by a Chorus access token. Any other request SHALL get HTTP 401 with a body `{"message": "..."}`, not a JSON-RPC error, and, with OAuth on, `WWW-Authenticate: Bearer resource_metadata="<url>"`. A request whose `Accept` header contains `html` SHALL instead be redirected to the login page.
 
 #### Scenario: No credentials
 
 - **WHEN** a client POSTs `{"jsonrpc":"2.0","id":0,"method":"ping"}` with `Accept: application/json` and no credentials
 - **THEN** the response status is 401
 - **AND** the body is a JSON object with a string `message` and no `jsonrpc` member
+
+#### Scenario: No credentials, OAuth on
+
+- **GIVEN** OAuth is on
+- **WHEN** a client POSTs `ping` with `Accept: application/json` and no credentials
+- **THEN** the response status is 401
+- **AND** `WWW-Authenticate` is `Bearer resource_metadata="<url>"`, the absolute URL of `/index.php/apps/chorus/.well-known/oauth-protected-resource`
 
 #### Scenario: No credentials, HTML client
 
@@ -34,9 +41,20 @@ Nextcloud SHALL sign the user in before Chorus handles a request; clients use HT
 - **THEN** the response status is 303
 - **AND** the `Location` header is the login page with `redirect_url=/index.php/apps/chorus/mcp`
 
+#### Scenario: App password
+
+- **WHEN** a client POSTs `ping` with HTTP Basic and an app password of `alice`
+- **THEN** the result is `{}`
+
+#### Scenario: Unknown Bearer token
+
+- **GIVEN** OAuth is on
+- **WHEN** a client POSTs `ping` with `Authorization: Bearer nope`
+- **THEN** the response status is 401
+
 ### Requirement: Origin check
 
-A request whose `Origin` header is set and is not a trusted domain of the instance SHALL get HTTP 403 with the JSON-RPC error `-32600` `Origin not allowed` and `id` null. A request without `Origin` SHALL pass this check. Nextcloud's sign-in runs before this check, so an unauthenticated request SHALL get Nextcloud's HTTP 401 whatever its `Origin`.
+A request whose `Origin` header is set and is not a trusted domain of the instance SHALL get HTTP 403 with the JSON-RPC error `-32600` `Origin not allowed` and `id` null. A request without `Origin` SHALL pass this check. Sign-in runs before this check, so an unauthenticated request SHALL get HTTP 401 whatever its `Origin`.
 
 #### Scenario: Untrusted origin
 

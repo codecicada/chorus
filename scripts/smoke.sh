@@ -41,8 +41,8 @@ status=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/json' -H
 echo "ok   unauthenticated request is refused (401)"
 
 # --- Endpoint error responses -------------------------------------------------------------
-# Nextcloud signs the user in before Chorus runs, so it answers unauthenticated requests itself,
-# and it does so before the controller's Origin check. Verified on Nextcloud 34 and 35.
+# Chorus answers unauthenticated requests as Nextcloud's own sign-in would, before the Origin
+# check. Verified on Nextcloud 34 and 35.
 
 # ep_probe <curl args...>: POSTs to the endpoint; sets ep_status, ep_body and ep_location.
 ep_probe() {
@@ -154,6 +154,11 @@ cleanup() {
 	occ chorus:grant:remove files_sharing --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove files_sharing --user="$SMOKE_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove systemtags --user="$NC_USER" >/dev/null 2>&1 || true
+	if [ -n "${OAUTH_WAS:-}" ]; then
+		occ chorus:oauth:revoke "$NC_USER" >/dev/null 2>&1 || true
+		occ config:app:delete chorus oauth_enabled >/dev/null 2>&1 || true
+		rm -f "${OJAR:-}"
+	fi
 	[ -z "${SEARCH_DIR:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/remote.php/dav/files/$NC_USER/$SEARCH_DIR" 2>/dev/null || true
 	[ -z "${TAG_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
@@ -864,4 +869,146 @@ tool 183 systemtags_tag "{\"path\":\"$SEARCH_DIR/$P-report.pdf\",\"tag\":\"NoSuc
 	|| fail "systemtags_tag without create must refuse a missing tag"
 echo "ok   systemtags_untag; a missing tag is refused"
 
+# --- OAuth sign-in (specs: oauth, mcp-endpoint) ----------------------------------------------
+OAUTH_WAS=checked
+ISSUER="$NC_URL/index.php/apps/chorus"
+PRM="$ISSUER/.well-known/oauth-protected-resource"
+CALLBACK="http://127.0.0.1:9/chorus-smoke-callback"
+OJAR=$(mktemp)
+# o_probe <url> <curl args...>: sets o_status, o_body, o_location and o_challenge (WWW-Authenticate).
+o_probe() {
+	o_url=$1
+	shift
+	o_headers=$(mktemp)
+	o_out=$(curl -sS -D "$o_headers" -w '\n%{http_code} %{redirect_url}' "$@" "$o_url")
+	o_body=$(printf '%s\n' "$o_out" | sed '$d')
+	o_status=$(printf '%s\n' "$o_out" | tail -n 1 | cut -d ' ' -f 1)
+	o_location=$(printf '%s\n' "$o_out" | tail -n 1 | cut -s -d ' ' -f 2-)
+	o_challenge=$(sed -n 's/^[Ww][Ww][Ww]-[Aa]uthenticate: *//p' "$o_headers" | tr -d '\r')
+	rm -f "$o_headers"
+}
+uri() { jq -rn --arg v "$1" '$v | @uri'; }
+# mcp_bearer <token> <method>: POSTs a JSON-RPC request with a Bearer token; sets o_status and o_body.
+mcp_bearer() {
+	o_probe "$ENDPOINT" -H 'Content-Type: application/json' -H 'Accept: application/json' -H "Authorization: Bearer $1" \
+		--data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$2\",\"params\":{}}"
+}
+# token_request <form args...>: POSTs to the token endpoint.
+token_request() { o_probe "$ISSUER/oauth/token" "$@"; }
+# oauth_switch <user> <password> <true|false>: the admin page's switch; sets o_status and o_body.
+# Switched through the web API rather than occ: Nextcloud caches app config for 3 s per web server.
+OAUTH_API="$NC_URL/ocs/v2.php/apps/chorus/api/v1/oauth"
+oauth_switch() { o_probe "$OAUTH_API" -u "$1:$2" -H 'OCS-APIRequest: true' -H 'Accept: application/json' --data "enabled=$3"; }
+
+occ config:app:delete chorus oauth_enabled >/dev/null 2>&1 || true
+sleep 4 # past the web server's 3 s app config cache
+o_probe "$PRM"
+[ "$o_status" = "404" ] || fail "protected resource metadata with OAuth off returned $o_status, expected 404"
+o_probe "$ENDPOINT" -H 'Content-Type: application/json' -H 'Accept: application/json' --data "$EP_PING"
+[ "$o_status" = "401" ] && [ -z "$o_challenge" ] || fail "with OAuth off, 401 without WWW-Authenticate expected, got $o_status '$o_challenge'"
+echo "ok   OAuth is off by default: metadata 404, no Bearer challenge"
+
+oauth_switch "$SMOKE_USER" "$SMOKE_USER_PASSWORD" true
+[ "$o_status" = "403" ] || fail "a non-admin switching OAuth on got $o_status, expected 403"
+oauth_switch "$NC_USER" "$NC_PASSWORD" true
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.ocs.data.enabled == true' >/dev/null || fail "admin switching OAuth on: $o_status $o_body"
+o_probe "$ENDPOINT" -H 'Content-Type: application/json' -H 'Accept: application/json' --data "$EP_PING"
+[ "$o_status" = "401" ] || fail "with OAuth on, unauthenticated request returned $o_status, expected 401"
+[ "$o_challenge" = "Bearer resource_metadata=\"$PRM\"" ] || fail "WWW-Authenticate was '$o_challenge'"
+o_probe "$PRM"
+printf '%s' "$o_body" | jq -e --arg r "$ENDPOINT" --arg i "$ISSUER" '.resource == $r and .authorization_servers == [$i] and .scopes_supported == ["mcp"]' >/dev/null \
+	|| fail "protected resource metadata: $o_body"
+o_probe "$ISSUER/.well-known/openid-configuration"
+printf '%s' "$o_body" | jq -e --arg i "$ISSUER" '.issuer == $i and .code_challenge_methods_supported == ["S256"] and .registration_endpoint == ($i + "/oauth/register") and .token_endpoint == ($i + "/oauth/token") and .authorization_endpoint == ($i + "/oauth/authorize")' >/dev/null \
+	|| fail "authorization server metadata: $o_body"
+echo "ok   admin switches OAuth on (a non-admin gets 403); 401 names the resource metadata; both metadata documents"
+
+o_probe "$ISSUER/oauth/register" -H 'Content-Type: application/json' --data '{"redirect_uris":["http://example.com/cb"]}'
+[ "$o_status" = "400" ] && printf '%s' "$o_body" | jq -e '.error == "invalid_redirect_uri"' >/dev/null || fail "plain http redirect URI: $o_status $o_body"
+o_probe "$ISSUER/oauth/register" -H 'Content-Type: application/json' --data "{\"client_name\":\"Chorus smoke $$\",\"redirect_uris\":[\"$CALLBACK\"]}"
+[ "$o_status" = "201" ] || fail "client registration returned $o_status: $o_body"
+CLIENT_ID=$(printf '%s' "$o_body" | jq -r '.client_id')
+[ -n "$CLIENT_ID" ] && [ "$CLIENT_ID" != null ] || fail "no client_id: $o_body"
+echo "ok   dynamic registration of a loopback client; plain http refused"
+
+VERIFIER=$(head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 64)
+CHALLENGE=$(printf '%s' "$VERIFIER" | openssl dgst -sha256 -binary | base64 | tr '+/' '-_' | tr -d '=')
+AUTHORIZE="$ISSUER/oauth/authorize?response_type=code&client_id=$CLIENT_ID&redirect_uri=$(uri "$CALLBACK")&code_challenge=$CHALLENGE&code_challenge_method=S256&state=smoke$$&resource=$(uri "$ENDPOINT")"
+o_probe "$AUTHORIZE" -H 'Accept: text/html'
+[ "$o_status" = "303" ] || fail "authorization without a session returned $o_status, expected 303 to the login"
+case "$o_location" in */login\?redirect_url=*) ;; *) fail "authorization without a session went to '$o_location'" ;; esac
+token=$(curl -sS -c "$OJAR" -b "$OJAR" "$NC_URL/login" | sed -n 's/.*data-requesttoken="\([^"]*\)".*/\1/p' | head -n 1)
+status=$(curl -sS -o /dev/null -w '%{http_code}' -c "$OJAR" -b "$OJAR" -H "Origin: $NC_URL" \
+	--data-urlencode "user=$NC_USER" --data-urlencode "password=$NC_PASSWORD" --data-urlencode "requesttoken=$token" "$NC_URL/login")
+[ "$status" = "303" ] || fail "browser sign-in for OAuth returned $status, expected 303"
+# authorize_code: opens the authorization request in the browser session and approves it; sets CODE.
+authorize_code() {
+	page=$(curl -sS -c "$OJAR" -b "$OJAR" "$AUTHORIZE")
+	printf '%s' "$page" | grep -q "Chorus smoke $$" || fail "the consent page does not name the client"
+	nonce=$(printf '%s' "$page" | sed -n 's/.*name="nonce" value="\([^"]*\)".*/\1/p' | head -n 1)
+	token=$(printf '%s' "$page" | sed -n 's/.*name="requesttoken" value="\([^"]*\)".*/\1/p' | head -n 1)
+	[ -n "$nonce" ] && [ -n "$token" ] || fail "no nonce or requesttoken on the consent page"
+	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow
+	[ "$o_status" = "303" ] || fail "approval returned $o_status, expected 303"
+	case "$o_location" in "$CALLBACK?code="*"&state=smoke$$&iss="*) ;; *) fail "approval redirected to '$o_location'" ;; esac
+	CODE=$(printf '%s' "$o_location" | sed -n 's/.*[?&]code=\([^&]*\).*/\1/p')
+}
+page=$(curl -sS -c "$OJAR" -b "$OJAR" "$AUTHORIZE")
+nonce=$(printf '%s' "$page" | sed -n 's/.*name="nonce" value="\([^"]*\)".*/\1/p' | head -n 1)
+o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data decision=allow
+[ "$o_status" = "412" ] || fail "approval without the requesttoken returned $o_status, expected Nextcloud's CSRF refusal (412)"
+authorize_code
+echo "ok   consent after the Nextcloud login; refused without the CSRF token; approval returns code, state and iss"
+
+token_request --data grant_type=authorization_code --data-urlencode "code=$CODE" --data-urlencode "client_id=$CLIENT_ID" \
+	--data-urlencode "redirect_uri=$CALLBACK" --data-urlencode "code_verifier=wrong-$VERIFIER"
+[ "$o_status" = "400" ] && printf '%s' "$o_body" | jq -e '.error == "invalid_grant"' >/dev/null || fail "wrong verifier: $o_status $o_body"
+authorize_code
+exchange() {
+	token_request --data grant_type=authorization_code --data-urlencode "code=$CODE" --data-urlencode "client_id=$CLIENT_ID" \
+		--data-urlencode "redirect_uri=$CALLBACK" --data-urlencode "code_verifier=$VERIFIER"
+}
+exchange
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.token_type == "Bearer" and .expires_in == 3600 and .scope == "mcp"' >/dev/null \
+	|| fail "code exchange: $o_status $o_body"
+ACCESS=$(printf '%s' "$o_body" | jq -r '.access_token')
+REFRESH=$(printf '%s' "$o_body" | jq -r '.refresh_token')
+exchange
+[ "$o_status" = "400" ] && printf '%s' "$o_body" | jq -e '.error == "invalid_grant"' >/dev/null || fail "a reused code: $o_status $o_body"
+echo "ok   code exchange with PKCE; a wrong verifier and a reused code are refused"
+
+mcp_bearer "$ACCESS" tools/list
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '[.result.tools[].name] | index("files_read") != null' >/dev/null \
+	|| fail "tools/list with the access token: $o_status $o_body"
+status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ACCESS" -X PROPFIND "$NC_URL/remote.php/dav/files/$NC_USER/")
+[ "$status" = "401" ] || fail "the access token at WebDAV returned $status, expected 401"
+mcp_bearer "nope-$$" ping
+[ "$o_status" = "401" ] && [ "$o_challenge" = "Bearer resource_metadata=\"$PRM\", error=\"invalid_token\"" ] || fail "unknown token: $o_status '$o_challenge'"
+echo "ok   the access token signs in at the endpoint only; an unknown token gets 401 invalid_token"
+
+token_request --data grant_type=refresh_token --data-urlencode "refresh_token=$REFRESH" --data-urlencode "client_id=$CLIENT_ID"
+[ "$o_status" = "200" ] || fail "refresh: $o_status $o_body"
+ACCESS2=$(printf '%s' "$o_body" | jq -r '.access_token')
+mcp_bearer "$ACCESS2" ping
+[ "$o_status" = "200" ] || fail "ping with the refreshed token returned $o_status"
+token_request --data grant_type=refresh_token --data-urlencode "refresh_token=$REFRESH" --data-urlencode "client_id=$CLIENT_ID"
+[ "$o_status" = "400" ] && printf '%s' "$o_body" | jq -e '.error == "invalid_grant"' >/dev/null || fail "a reused refresh token: $o_status $o_body"
+mcp_bearer "$ACCESS2" ping
+[ "$o_status" = "401" ] || fail "after refresh token reuse, the grant's access token still works ($o_status)"
+echo "ok   refresh rotates; a reused refresh token ends the grant"
+
+authorize_code
+exchange
+ACCESS3=$(printf '%s' "$o_body" | jq -r '.access_token')
+mcp_bearer "$ACCESS3" ping
+[ "$o_status" = "200" ] || fail "ping with a new token returned $o_status"
+occ chorus:oauth:revoke "$NC_USER" | grep -q "^Revoked " || fail "occ chorus:oauth:revoke"
+mcp_bearer "$ACCESS3" ping
+[ "$o_status" = "401" ] || fail "a revoked token still works ($o_status)"
+oauth_switch "$NC_USER" "$NC_PASSWORD" false
+[ "$o_status" = "200" ] || fail "admin switching OAuth off returned $o_status"
+o_probe "$PRM"
+[ "$o_status" = "404" ] || fail "metadata after turning OAuth off returned $o_status"
+echo "ok   occ chorus:oauth:revoke ends the user's tokens; turning OAuth off hides the routes again"
+# --- end of OAuth sign-in --------------------------------------------------------------------
 echo "All smoke checks passed."

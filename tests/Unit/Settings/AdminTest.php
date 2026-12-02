@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Tests\Unit\Settings;
 
+use OCA\Chorus\OAuth\OAuthConfig;
 use OCA\Chorus\Settings\Admin;
 use OCA\Chorus\Settings\AdminSection;
 use OCA\Chorus\Tools\ToolRegistry;
@@ -18,19 +19,23 @@ use OCP\IURLGenerator;
 use PHPUnit\Framework\TestCase;
 
 class AdminTest extends TestCase {
-	public function testRendersTheGrantsPageInTheChorusSection(): void {
+	public function testRendersTheAdminPageInTheChorusSection(): void {
 		$state = [];
 		$initialState = $this->createMock(IInitialState::class);
 		$initialState->method('provideInitialState')->willReturnCallback(function (string $key, mixed $data) use (&$state): void {
 			$state[$key] = $data;
 		});
 		$urlGenerator = $this->createMock(IURLGenerator::class);
-		$urlGenerator->expects($this->once())->method('linkToOCSRouteAbsolute')->with('chorus.grantsApi.index')
-			->willReturn('http://nc/ocs/v2.php/apps/chorus/api/v1/grants');
+		$urlGenerator->method('linkToOCSRouteAbsolute')->willReturnMap([
+			['chorus.grantsApi.index', [], 'http://nc/ocs/v2.php/apps/chorus/api/v1/grants'],
+			['chorus.oAuthSettingsApi.show', [], 'http://nc/ocs/v2.php/apps/chorus/api/v1/oauth'],
+		]);
+		$oauth = $this->createMock(OAuthConfig::class);
+		$oauth->method('isEnabled')->willReturn(true);
 		$registry = $this->createMock(ToolRegistry::class);
 		$registry->method('appIds')->willReturn(['files']);
 
-		$admin = new class($initialState, $urlGenerator, $registry) extends Admin {
+		$admin = new class($initialState, $urlGenerator, $registry, $oauth) extends Admin {
 			public bool $assetsAdded = false;
 
 			protected function addAssets(): void {
@@ -47,6 +52,8 @@ class AdminTest extends TestCase {
 			'endpoint' => 'http://nc/ocs/v2.php/apps/chorus/api/v1/grants',
 			'apps' => ['files'],
 			'levels' => ['none', 'read', 'write', 'delete'],
+			'oauthEndpoint' => 'http://nc/ocs/v2.php/apps/chorus/api/v1/oauth',
+			'oauthEnabled' => true,
 		], $state);
 	}
 

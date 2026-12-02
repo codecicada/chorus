@@ -2,9 +2,10 @@
  * SPDX-FileCopyrightText: 2026 Chorus contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * The Chorus grants page. Plain script, no build step: it reads Nextcloud's initial state,
- * calls the admin OCS API (GrantsApiController) and builds the list with DOM nodes and
- * textContent only, so no grant value is ever parsed as HTML.
+ * The Chorus admin page: the OAuth switch and grants. Plain script, no build step: it reads
+ * Nextcloud's initial state, calls the admin OCS API (OAuthSettingsApiController and
+ * GrantsApiController) and builds the list with DOM nodes and textContent only, so no grant
+ * value is ever parsed as HTML.
  */
 (function () {
 	'use strict'
@@ -80,7 +81,38 @@
 		return node
 	}
 
+	/**
+	 * The OAuth switch (OAuthSettingsApiController).
+	 */
+	function startOAuth() {
+		const checkbox = document.getElementById('chorus-oauth-enabled')
+		const message = document.getElementById('chorus-oauth-message')
+		if (checkbox === null || message === null) {
+			return
+		}
+		checkbox.checked = initialState('oauthEnabled') === true
+		const endpoint = initialState('oauthEndpoint')
+		checkbox.addEventListener('change', async () => {
+			checkbox.disabled = true
+			message.hidden = true
+			try {
+				const data = await api(endpoint, 'POST', { enabled: checkbox.checked ? 'true' : 'false' })
+				checkbox.checked = data.enabled === true
+				message.textContent = document.getElementById('chorus-grant-list').dataset.saved
+				message.classList.remove('chorus-grant-message--error')
+			} catch (e) {
+				checkbox.checked = !checkbox.checked
+				message.textContent = e.message
+				message.classList.add('chorus-grant-message--error')
+			} finally {
+				message.hidden = false
+				checkbox.disabled = false
+			}
+		})
+	}
+
 	function start() {
+		startOAuth()
 		const root = document.getElementById('chorus-grants')
 		if (root === null) {
 			return

@@ -7,6 +7,18 @@
 /** @var \OCP\IL10N $l */
 /** @var array{fallback: string} $_ */
 ?>
+<div id="chorus-oauth" class="section">
+	<h2><?php p($l->t('OAuth sign-in')); ?></h2>
+	<p class="settings-hint">
+		<?php p($l->t('Let MCP clients sign in with OAuth instead of an app password. Each user approves each client after signing in to Nextcloud. Clients get tokens that work only for Chorus. App passwords keep working either way.')); ?>
+	</p>
+	<p>
+		<input type="checkbox" id="chorus-oauth-enabled" class="checkbox">
+		<label for="chorus-oauth-enabled"><?php p($l->t('Allow OAuth sign-in for MCP clients')); ?></label>
+	</p>
+	<p id="chorus-oauth-message" class="chorus-grant-message" role="status" aria-live="polite" hidden></p>
+</div>
+
 <div id="chorus-grants" class="section">
 	<h2><?php p($l->t('Grants')); ?></h2>
 	<p class="settings-hint">

@@ -1,0 +1,192 @@
+# Spec Delta
+
+## Purpose
+
+OAuth sign-in lets MCP clients that accept only OAuth use Chorus without an app password.
+Chorus is its own OAuth 2.1 authorization server, and its tokens work only at the MCP endpoint.
+
+## ADDED Requirements
+
+### Requirement: OAuth switch
+
+OAuth SHALL be off unless the boolean app config `oauth_enabled` of `chorus` is true. An admin SHALL switch it on the admin page or with occ. While it is off, every OAuth route SHALL answer HTTP 404 and the endpoint SHALL accept no Bearer token.
+
+#### Scenario: Off by default
+
+- **GIVEN** `oauth_enabled` was never set
+- **WHEN** a client GETs `/index.php/apps/chorus/.well-known/oauth-protected-resource`
+- **THEN** the response status is 404
+
+#### Scenario: Admin switches it on
+
+- **GIVEN** admin `root` on the admin page
+- **WHEN** `root` turns OAuth on
+- **THEN** `oauth_enabled` is true
+- **AND** a non-admin who sends the same request gets 403
+
+### Requirement: Protected resource metadata
+
+With OAuth on, `GET /index.php/apps/chorus/.well-known/oauth-protected-resource` SHALL return, without sign-in, `resource` (the endpoint's absolute URL), `authorization_servers` (the issuer only), `scopes_supported` `["mcp"]` and `bearer_methods_supported` `["header"]`.
+
+#### Scenario: Metadata
+
+- **GIVEN** OAuth is on
+- **WHEN** a client GETs the protected resource metadata
+- **THEN** `resource` is the absolute URL of `/index.php/apps/chorus/mcp`
+- **AND** `authorization_servers` is `[<issuer>]`, the absolute URL of `/index.php/apps/chorus`
+
+### Requirement: Authorization server metadata
+
+With OAuth on, `GET <issuer>/.well-known/openid-configuration` SHALL return, without sign-in, RFC 8414 metadata: `issuer`, the `authorization_endpoint`, `token_endpoint` and `registration_endpoint` URLs, `response_types_supported` `["code"]`, `grant_types_supported` `["authorization_code", "refresh_token"]`, `code_challenge_methods_supported` `["S256"]`, `token_endpoint_auth_methods_supported` `["none"]` and `scopes_supported` `["mcp"]`.
+
+#### Scenario: PKCE is advertised
+
+- **GIVEN** OAuth is on
+- **WHEN** a client GETs `<issuer>/.well-known/openid-configuration`
+- **THEN** `issuer` is the issuer
+- **AND** `code_challenge_methods_supported` is `["S256"]`
+- **AND** `registration_endpoint` is the absolute URL of `/index.php/apps/chorus/oauth/register`
+
+### Requirement: Client registration
+
+`POST /index.php/apps/chorus/oauth/register` SHALL register a public client from RFC 7591 JSON, without sign-in. Each redirect URI SHALL be absolute, without a fragment, and `https` or `http` on `localhost`, `127.0.0.1` or `[::1]`. Chorus SHALL answer 201 with a new `client_id` and the stored metadata, `token_endpoint_auth_method` `none`. Bad metadata SHALL get 400 with `invalid_redirect_uri` or `invalid_client_metadata`.
+
+#### Scenario: Register a client
+
+- **GIVEN** OAuth is on
+- **WHEN** a client POSTs `{"client_name": "Desk", "redirect_uris": ["http://127.0.0.1:33418/callback"]}`
+- **THEN** the response status is 201
+- **AND** the body holds a new `client_id`, `client_name` `Desk` and that redirect URI
+
+#### Scenario: Refused redirect URI
+
+- **WHEN** a client registers the redirect URI `http://example.com/callback`
+- **THEN** the response status is 400 with `error` `invalid_redirect_uri`
+
+#### Scenario: Confidential client refused
+
+- **WHEN** a client registers with `token_endpoint_auth_method` `client_secret_basic`
+- **THEN** the response status is 400 with `error` `invalid_client_metadata`
+
+### Requirement: Authorization request
+
+`GET /index.php/apps/chorus/oauth/authorize` SHALL need a signed-in Nextcloud user. An unknown `client_id`, or a `redirect_uri` not registered exactly, SHALL get an error page and no redirect. Then a `response_type` other than `code`, a missing `code_challenge`, a method other than `S256`, a `resource` other than the endpoint URL, or a user without Chorus SHALL redirect with the matching error. Otherwise Chorus SHALL show the consent page.
+
+#### Scenario: Consent page
+
+- **GIVEN** OAuth is on and `alice` is signed in, with Chorus enabled
+- **WHEN** she opens a valid authorization request from client `Desk`
+- **THEN** the page names `Desk` and the redirect host `127.0.0.1`
+
+#### Scenario: Unknown redirect URI
+
+- **WHEN** `alice` opens a request whose `redirect_uri` is not registered for the client
+- **THEN** the response status is 400 and nothing redirects
+
+#### Scenario: No PKCE
+
+- **WHEN** `alice` opens a request without `code_challenge`
+- **THEN** she is redirected to the redirect URI with `error` `invalid_request` and the request's `state`
+
+#### Scenario: Not signed in
+
+- **WHEN** a browser without a session opens a valid authorization request
+- **THEN** it is redirected to the Nextcloud login page, which returns to the request
+
+### Requirement: Consent
+
+The consent form SHALL post with Nextcloud's CSRF token. Approving SHALL redirect to the redirect URI with a `code`, the `state` and `iss` (the issuer). Denying SHALL redirect with `error` `access_denied`. A code SHALL be single-use and expire after 10 minutes.
+
+#### Scenario: Approve
+
+- **WHEN** `alice` approves client `Desk`
+- **THEN** she is redirected to `http://127.0.0.1:33418/callback` with a `code`, the request's `state` and `iss`
+
+#### Scenario: Deny
+
+- **WHEN** `alice` denies client `Desk`
+- **THEN** she is redirected with `error` `access_denied` and the request's `state`
+
+#### Scenario: Forged approval
+
+- **WHEN** a request posts an approval without a valid CSRF token
+- **THEN** no code is issued
+
+### Requirement: Token request
+
+`POST /index.php/apps/chorus/oauth/token` with `grant_type` `authorization_code` SHALL need the code, the same `client_id` and `redirect_uri`, and a `code_verifier` whose S256 hash is the challenge. It SHALL return `access_token`, `token_type` `Bearer`, `expires_in` 3600, `refresh_token` and `scope` `mcp`, with `Cache-Control: no-store`. A bad code or verifier SHALL get 400 `invalid_grant`.
+
+#### Scenario: Exchange a code
+
+- **GIVEN** `alice` approved client `Desk` and the client holds the code
+- **WHEN** the client posts the code, its `client_id`, the redirect URI and the right verifier
+- **THEN** the response holds an access token for one hour and a refresh token
+
+#### Scenario: Wrong verifier
+
+- **WHEN** the client posts the code with a different `code_verifier`
+- **THEN** the response status is 400 with `error` `invalid_grant`
+
+#### Scenario: Code used twice
+
+- **GIVEN** a code was exchanged once
+- **WHEN** a client posts it again
+- **THEN** the response status is 400 with `error` `invalid_grant`
+
+### Requirement: Refresh
+
+`grant_type` `refresh_token` with the client's `client_id` SHALL return a new access token and a new refresh token, and SHALL end the old refresh token. A refresh token SHALL expire after 30 days.
+
+#### Scenario: Refresh
+
+- **WHEN** client `Desk` posts its refresh token
+- **THEN** it gets a new access token and a new refresh token
+- **AND** the old refresh token no longer works
+
+#### Scenario: Refresh token reuse
+
+- **GIVEN** a refresh token was already used
+- **WHEN** a client posts it again
+- **THEN** the response status is 400 with `error` `invalid_grant`
+- **AND** every token of that grant stops working
+
+### Requirement: Bearer token at the endpoint
+
+With OAuth on, a valid, unexpired Chorus access token in `Authorization: Bearer` SHALL sign its user in at the MCP endpoint, if Chorus is enabled for that user. Chorus tokens SHALL work at the MCP endpoint only, not as Nextcloud credentials.
+
+#### Scenario: Call a tool with a token
+
+- **GIVEN** client `Desk` holds an access token of `alice`
+- **WHEN** it POSTs `tools/list` with that token
+- **THEN** the result holds `alice`'s tools
+
+#### Scenario: Not a Nextcloud credential
+
+- **WHEN** a client sends the access token as Bearer to Nextcloud's WebDAV
+- **THEN** the response status is 401
+
+#### Scenario: Expired token
+
+- **WHEN** a client sends an access token older than one hour
+- **THEN** the response status is 401
+
+### Requirement: Token lifecycle
+
+Deleting a user SHALL delete their codes and tokens. `occ chorus:oauth:revoke <user>` SHALL delete every code and token of the user. A daily job SHALL delete expired codes and tokens, and clients older than a day with no live code or token.
+
+#### Scenario: Revoke a user's tokens
+
+- **GIVEN** `alice` holds tokens for two clients
+- **WHEN** an admin runs `occ chorus:oauth:revoke alice`
+- **THEN** neither client's token works
+
+#### Scenario: Deleted user
+
+- **WHEN** user `alice` is deleted
+- **THEN** no code or token of `alice` is left
+
+#### Scenario: Cleanup
+
+- **GIVEN** a client registered two days ago that never got a token
+- **WHEN** the daily job runs
+- **THEN** the client is gone
