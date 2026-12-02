@@ -25,6 +25,7 @@ change to GOVERNANCE.md alone.
 | News (`lib/Providers/News`) | core maintainers |
 | Whiteboard (`lib/Providers/Whiteboard`) | core maintainers |
 | Collectives (`lib/Providers/Collectives`) | core maintainers |
+| Shares (`lib/Providers/Shares`) | core maintainers |
 
 ## Emeritus
 

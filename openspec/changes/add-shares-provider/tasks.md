@@ -13,10 +13,10 @@
 
 ## 2. Integration
 
-- [ ] 2.1 In `scripts/smoke.sh`, grant `delete` on `files_sharing`; create a second user and a group over the provisioning API, and a folder with a file; share the folder with the user, list it by me and (as the second user) with me, narrow it, set and clear an expiration, share the file with the group (create and delete dropped), refuse an unknown recipient and a link, refuse the second user's unshare of the first user's share, unshare both; remove the user, group and folder in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
+- [x] 2.1 In `scripts/smoke.sh`, grant `delete` on `files_sharing`; create a second user and a group over the provisioning API, and a folder with a file; share the folder with the user, list it by me and (as the second user) with me, narrow it, set and clear an expiration, share the file with the group (create and delete dropped), refuse an unknown recipient and a link, refuse the second user's unshare of the first user's share, unshare both; remove the user, group and folder in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
   - tdd: no — integration through the real share manager
   - Acceptance: every new smoke check passes on Nextcloud 34 and 35
-- [ ] 2.2 Docs: README provider table, MAINTAINERS.md, `.github/CODEOWNERS`, CHANGELOG `Unreleased`
+- [x] 2.2 Docs: README provider table, MAINTAINERS.md, `.github/CODEOWNERS`, CHANGELOG `Unreleased`
   - tdd: no — docs
   - Acceptance: the three ownership files name the same folder
 

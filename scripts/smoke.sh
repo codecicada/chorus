@@ -140,6 +140,13 @@ cleanup() {
 	occ chorus:grant:remove news --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove whiteboard --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove collectives --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove files_sharing --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove files_sharing --user="$SMOKE_USER" >/dev/null 2>&1 || true
+	# Deleting the folder removes its shares.
+	[ -z "${SHARE_DIR:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+		"$NC_URL/remote.php/dav/files/$NC_USER/$SHARE_DIR" 2>/dev/null || true
+	[ -z "${SHARE_GROUP:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
+		"$NC_URL/ocs/v2.php/cloud/groups/$SHARE_GROUP" 2>/dev/null || true
 	# Trash the smoke collective, then delete it with its team.
 	if [ -n "${COLL_ID:-}" ]; then
 		curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
@@ -725,5 +732,63 @@ tool 149 collectives_list_pages '{"collectiveId":999999}' \
 	| jq -e '.isError == true and .content[0].text == "Not found: collective 999999"' >/dev/null \
 	|| fail "an unknown collective must give Not found"
 echo "ok   collectives_list_pages by title; an unknown collective is refused"
+
+# --- Shares provider (spec: shares-provider) --------------------------------------------------
+occ chorus:grant:set files_sharing delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set files_sharing"
+occ chorus:grant:set files_sharing delete --user="$SMOKE_USER" >/dev/null || fail "occ chorus:grant:set files_sharing for the second user"
+# tool_as <id> <tool> <args>: tool, as the second user from the grants checks.
+tool_as() (
+	NC_USER=$SMOKE_USER
+	NC_PASSWORD=$SMOKE_USER_PASSWORD
+	tool "$@"
+)
+SHARE_DIR="chorus-smoke-shares-$$"
+curl -sS -f -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X MKCOL "$NC_URL/remote.php/dav/files/$NC_USER/$SHARE_DIR" || fail "could not create the shares folder"
+printf 'shared note\n' | curl -sS -f -o /dev/null -u "$NC_USER:$NC_PASSWORD" -T - "$NC_URL/remote.php/dav/files/$NC_USER/$SHARE_DIR/note.txt" \
+	|| fail "could not upload the shared file"
+SHARE_GROUP="chorus-smoke-grp-$$"
+api_admin --data-urlencode "groupid=$SHARE_GROUP" "$NC_URL/ocs/v2.php/cloud/groups"
+[ "$api_status" = "200" ] || fail "could not create a group over the provisioning API: $api_body"
+
+S1=$(tool 150 files_sharing_share "{\"path\":\"$SHARE_DIR\",\"shareType\":\"user\",\"shareWith\":\"$SMOKE_USER\",\"permissions\":[\"read\",\"update\"]}")
+S1_ID=$(printf '%s' "$S1" | jq -r --arg p "$SHARE_DIR" --arg w "$SMOKE_USER" \
+	'select(.structuredContent.type == "user" and .structuredContent.path == $p and .structuredContent.itemType == "folder" and .structuredContent.sharedWith == $w and .structuredContent.permissions == ["read", "update"]) | .structuredContent.id // empty')
+[ -n "$S1_ID" ] || fail "files_sharing_share with a user: $S1"
+tool 151 files_sharing_list_shares "{\"path\":\"$SHARE_DIR\"}" | jq -e --arg id "$S1_ID" '.structuredContent.items | map(.id) == [$id]' >/dev/null \
+	|| fail "files_sharing_list_shares by me must list the share of the folder"
+tool_as 152 files_sharing_list_shares '{"direction":"with_me"}' \
+	| jq -e --arg id "$S1_ID" --arg o "$NC_USER" '.structuredContent.items | map(select(.id == $id and .owner == $o)) | length == 1' >/dev/null \
+	|| fail "files_sharing_list_shares with me must show the share to its recipient"
+echo "ok   files_sharing_share with a user; listed by me and with me"
+
+EXPIRES=$(date -u -d '+30 days' +%F)
+tool 153 files_sharing_update_share "{\"id\":\"$S1_ID\",\"permissions\":[\"read\"],\"expiration\":\"$EXPIRES\"}" \
+	| jq -e --arg e "$EXPIRES" '.structuredContent.permissions == ["read"] and .structuredContent.expiration == $e' >/dev/null \
+	|| fail "files_sharing_update_share must narrow the share and set its expiration"
+tool 154 files_sharing_update_share "{\"id\":\"$S1_ID\",\"expiration\":\"\"}" | jq -e '.structuredContent.expiration == null and .structuredContent.permissions == ["read"]' >/dev/null \
+	|| fail "files_sharing_update_share with an empty expiration must remove it and keep the permissions"
+echo "ok   files_sharing_update_share narrows, sets and clears an expiration"
+
+S2=$(tool 155 files_sharing_share "{\"path\":\"$SHARE_DIR/note.txt\",\"shareType\":\"group\",\"shareWith\":\"$SHARE_GROUP\",\"permissions\":[\"read\",\"update\",\"create\",\"delete\",\"share\"]}")
+S2_ID=$(printf '%s' "$S2" | jq -r 'select(.structuredContent.type == "group" and .structuredContent.itemType == "file" and .structuredContent.permissions == ["read", "update", "share"]) | .structuredContent.id // empty')
+[ -n "$S2_ID" ] || fail "files_sharing_share of a file with a group must drop create and delete: $S2"
+echo "ok   files_sharing_share of a file with a group drops create and delete"
+
+tool 156 files_sharing_share "{\"path\":\"$SHARE_DIR\",\"shareType\":\"user\",\"shareWith\":\"nosuchuser$$\"}" \
+	| jq -e '.isError == true and .content[0].text == "Share recipient is not a valid user"' >/dev/null \
+	|| fail "files_sharing_share must pass on Nextcloud's refusal of an unknown recipient"
+tool 157 files_sharing_share "{\"path\":\"$SHARE_DIR\",\"shareType\":\"link\",\"shareWith\":\"x\"}" | jq -e '.isError == true' >/dev/null \
+	|| fail "files_sharing_share must refuse a public link"
+tool_as 158 files_sharing_unshare "{\"id\":\"$S1_ID\"}" \
+	| jq -e --arg t "Not found: share $S1_ID" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "the recipient must not be able to remove the owner's share"
+echo "ok   refused: an unknown recipient, a public link, and the recipient's unshare"
+
+for id in "$S1_ID" "$S2_ID"; do
+	tool 159 files_sharing_unshare "{\"id\":\"$id\"}" | jq -e --arg id "$id" '.structuredContent.unshared == $id' >/dev/null || fail "files_sharing_unshare $id"
+done
+tool 160 files_sharing_list_shares "{\"path\":\"$SHARE_DIR\"}" | jq -e '.structuredContent.items == []' >/dev/null \
+	|| fail "unshared shares must no longer be listed"
+echo "ok   files_sharing_unshare, and the shares are gone"
 
 echo "All smoke checks passed."
