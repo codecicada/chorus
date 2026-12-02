@@ -2,14 +2,16 @@
 
 ## 1. Provider
 
-- [ ] 1.1 Add stubs under `tests/stubs/OCA/Collectives/` for the Collectives 4.8.0 classes the provider calls (`Service\CollectiveService`, `Service\PageService`, `Service\ServiceException`, `Service\NotFoundException`, `Service\NotPermittedException`, `Service\MissingDependencyException`, `Db\Collective`, `Model\PageInfo`), loaded from `tests/bootstrap.php`; verify with `composer lint`
+- [x] 1.1 Add stubs under `tests/stubs/OCA/Collectives/` for the Collectives 4.8.0 classes the provider calls (`Service\CollectiveService`, `Service\PageService`, `Service\ServiceException`, `Service\NotFoundException`, `Service\NotPermittedException`, `Service\MissingDependencyException`, `Db\Collective`, `Model\PageInfo`), loaded from `tests/bootstrap.php`; verify with `composer lint`
   - tdd: no — test scaffolding; each stub names the Collectives version it copies
   - Acceptance: PHPUnit can mock the two services, `Collective` and `PageInfo`
-- [ ] 1.2 Add `tests/Unit/Providers/Collectives/CollectivesToolProviderTest.php` for: the five tool names, hints and schemas; list collectives; list pages (fields, landing page `parentId` 0, `modified` in the user's zone, title filter through `findByString`); read page (content, etag); create page (`create()` then content written, default parent 0, no content); update page (edit rights checked first, stale etag refused without a write, `putContent` then `touch`); exception mapping (collective not found, page not found, not permitted, missing dependency). Then add `lib/Providers/Collectives/CollectivesToolProvider.php`; verify with `composer test:unit -- --filter CollectivesToolProviderTest`
+- [x] 1.2 Add `tests/Unit/Providers/Collectives/CollectivesToolProviderTest.php` for: the five tool names, hints and schemas; list collectives; list pages (fields, landing page `parentId` 0, `modified` in the user's zone, title filter through `findByString`); read page (content, etag); create page (`create()` then content written, default parent 0, no content); update page (edit rights checked first, stale etag refused without a write, `putContent` then `touch`); exception mapping (collective not found, page not found, not permitted, missing dependency). Then add `lib/Providers/Collectives/CollectivesToolProvider.php`; verify with `composer test:unit -- --filter CollectivesToolProviderTest`
   - tdd: yes — new tools and messages
+  - red: `composer test:unit -- --filter CollectivesToolProviderTest` → `Error: Class "OCA\Chorus\Providers\Collectives\CollectivesToolProvider" not found`. Removing the ETag check, the edit-permission check or the `touch()` after an update each failed a test
   - Acceptance: every scenario of the delta passes at unit level
-- [ ] 1.3 Add `'collectives' => CollectivesToolProvider::class` to `lib/Tools/BundledProviders.php` and its test; verify with `composer test:unit`
+- [x] 1.3 Add `'collectives' => CollectivesToolProvider::class` to `lib/Tools/BundledProviders.php` and its test; verify with `composer test:unit`
   - tdd: yes — registration is observable behaviour
+  - red: `composer test:unit -- --filter BundledProvidersTest` → `Failed asserting that two arrays are identical.`
   - Acceptance: the only line outside `lib/Providers/Collectives/` that the provider adds
 
 ## 2. Integration
