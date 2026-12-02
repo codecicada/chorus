@@ -48,7 +48,11 @@ records the user as last editor and notifies members as a save in the web editor
 (scenarios "Create a page with content", "Stale ETag").
 
 **Consequences.** A write while someone edits the page is resolved by Text, not lost silently.
-Content is replaced whole; the client sends the full Markdown.
+Checked by hand on Nextcloud 35 (Text 9.0.2): with the page open in the editor, an update made the
+editor show "The file was overwritten", the new and the old version side by side, and a choice
+between the remote version and the local one, even with no local edits. Choosing the local one
+overwrites the provider's write: that is the editing user's call. Content is replaced whole; the
+client sends the full Markdown.
 
 **Alternatives.** Text's own session API: a protocol of steps for live editors, not for one-shot
 writes.

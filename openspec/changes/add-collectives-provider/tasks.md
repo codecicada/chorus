@@ -21,6 +21,7 @@
   - Acceptance: Collectives is enabled on Nextcloud 34 and 35 in both setups
 - [x] 2.2 In `scripts/smoke.sh`, grant `delete` on `collectives`; create a collective through Collectives' OCS API (the tools do not create collectives); list it; list its pages; create a page with content; read it back; update it with its etag; refuse a stale etag; filter pages by title; check an unknown collective; trash the collective in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
   - tdd: no — integration through the real Collectives app
+  - Also checked by hand on Nextcloud 35 (Text 9.0.2), with the page open in the editor: an update made the editor show "The file was overwritten" and ask whether to use the remote version or keep the local one; using the remote version showed the provider's content
   - Found by the first smoke run: `create()` with parent 0 fails with not found, as it places the page in its parent's subpage order; the provider now resolves the landing page (fixed in `fix(collectives)`, with the unit test that had assumed 0)
   - Acceptance: every new smoke check passes on Nextcloud 34 and 35
 - [x] 2.3 Docs: README provider table, MAINTAINERS.md, `.github/CODEOWNERS`, CHANGELOG `Unreleased`
