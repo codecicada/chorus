@@ -2,10 +2,12 @@
 
 Before 3.2, probe on Nextcloud 35 that a `#[PublicPage]` POST route still sees the user of an
 HTTP Basic app password, and runs with no user for an unknown `Authorization: Bearer` token.
+Done by reading `OC::handleLogin()` and `Session::tryTokenLogin()` (an unknown token returns
+false and the request goes on without a user), then confirmed by the smoke checks in 5.1.
 
 ## 1. Storage
 
-- [ ] 1.1 Add `lib/Migration/Version001400Date20261202000000.php`: `chorus_oauth_clients` (client id, name, redirect URIs as JSON, created), `chorus_oauth_codes` (code hash, client, user, redirect URI, challenge, expiry) and `chorus_oauth_tokens` (token hash, kind access or refresh, grant id, client, user, expiry, used); unique indexes on the hashes and client id (the release bumps `appinfo/info.xml`, so the step runs on upgrade); verify with `docker compose up -d` (the step runs on install) and `occ db:add-missing-indices` reporting nothing
+- [x] 1.1 Add `lib/Migration/Version001400Date20261202000000.php`: `chorus_oauth_clients` (client id, name, redirect URIs as JSON, created), `chorus_oauth_codes` (code hash, client, user, redirect URI, challenge, expiry) and `chorus_oauth_tokens` (token hash, kind access or refresh, grant id, client, user, expiry, used); unique indexes on the hashes and client id (the release bumps `appinfo/info.xml`, so the step runs on upgrade); verify with `docker compose up -d` (the step runs on install) and `occ db:add-missing-indices` reporting nothing
   - tdd: no — schema, exercised by smoke
   - Acceptance: the three tables exist after an upgrade from 0.13.0
 - [x] 1.2 Add `lib/OAuth/OAuthStore.php` (query builder only: insert, find by hash or client id, delete by grant, user or expiry, mark used) behind `lib/OAuth/IOAuthStore.php`, and `tests/Unit/OAuth/FakeOAuthStore.php` in memory; verify with `composer lint`
@@ -51,7 +53,7 @@ HTTP Basic app password, and runs with no user for an unknown `Authorization: Be
 
 ## 5. Integration
 
-- [ ] 5.1 In `scripts/smoke.sh`: with OAuth off, 404 and no `WWW-Authenticate`; turn it on with occ; 401 with `WWW-Authenticate`; both metadata documents; register a loopback client; sign in through the login form, open the authorization request, approve with the page's CSRF token; exchange the code; `tools/list` with the token; the token refused at WebDAV; a wrong verifier, a reused code and a reused refresh token refused; refresh; `occ chorus:oauth:revoke`; turn OAuth off in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
+- [x] 5.1 In `scripts/smoke.sh`: with OAuth off, 404 and no `WWW-Authenticate`; turn it on with occ; 401 with `WWW-Authenticate`; both metadata documents; register a loopback client; sign in through the login form, open the authorization request, approve with the page's CSRF token; exchange the code; `tools/list` with the token; the token refused at WebDAV; a wrong verifier, a reused code and a reused refresh token refused; refresh; `occ chorus:oauth:revoke`; turn OAuth off in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
   - tdd: no — integration through Nextcloud's login, CSRF and database
   - Acceptance: every new smoke check passes on Nextcloud 34 and 35
 - [x] 5.2 Docs: README (OAuth sign-in, how to switch it on, what the tokens can do), CHANGELOG `Unreleased`; `lib/OAuth` is core code, which `.github/CODEOWNERS` already gives the core maintainers
