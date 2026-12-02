@@ -2,8 +2,9 @@
 
 ## 1. Search
 
-- [ ] 1.1 Add `tests/Unit/Providers/Files/FilesSearchTest.php` for: the tool and its hint, and that the five file tools keep theirs; the query built (an `AND` of the given criteria with the right fields, types and values, `%` and `_` escaped, a mimetype group as `like`, dates in the user's zone, the tag by name, order by `mtime` descending, the limit, the user); the folder searched (`path` or home); result fields and relative paths; the no-criterion, bad-date, bad-limit and not-found errors. Then add `lib/Providers/Files/Search/` and `files_search` in `FilesToolProvider.php`; verify with `composer test:unit -- --filter 'FilesSearchTest|FilesToolProviderTest'`
+- [x] 1.1 Add `tests/Unit/Providers/Files/FilesSearchTest.php` for: the tool and its hint, and that the five file tools keep theirs; the query built (an `AND` of the given criteria with the right fields, types and values, `%` and `_` escaped, a mimetype group as `like`, dates in the user's zone, the tag by name, order by `mtime` descending, the limit, the user); the folder searched (`path` or home); result fields and relative paths; the no-criterion, bad-date, bad-limit and not-found errors. Then add `lib/Providers/Files/Search/` and `files_search` in `FilesToolProvider.php`; verify with `composer test:unit -- --filter 'FilesSearchTest|FilesToolProviderTest'`
   - tdd: yes — a new tool and messages
+  - red: the tests were written after the code, against a probe on Nextcloud 35 that showed core needs the operators' `__toString()`; instead, removing the name escaping, turning `lt` into `lte` and dropping the tag criterion each failed a test (`composer test:unit -- --filter FilesSearchTest`)
   - Acceptance: every search scenario of the delta passes at unit level, and the Files tests still pass
 
 ## 2. Tags

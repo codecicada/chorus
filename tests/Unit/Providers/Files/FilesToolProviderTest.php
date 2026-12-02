@@ -36,7 +36,7 @@ class FilesToolProviderTest extends TestCase {
 		$user = $this->createMock(IUser::class);
 		$user->method('getUID')->willReturn('alice');
 		$this->context = new ToolContext($user);
-		$this->provider = new FilesToolProvider($root);
+		$this->provider = new FilesToolProvider($root, $this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\IDateTimeZone::class));
 	}
 
 	public function testEverySchemaIsOneChorusCanEnforce(): void {
@@ -46,7 +46,7 @@ class FilesToolProviderTest extends TestCase {
 		}
 	}
 
-	public function testPublishesFiveToolsWithHonestHints(): void {
+	public function testPublishesTheFileToolsAndSearchWithHonestHints(): void {
 		$tools = [];
 		foreach ($this->provider->getTools($this->context) as $tool) {
 			$tools[$tool->name] = [$tool->readOnly, $tool->destructive];
@@ -58,6 +58,7 @@ class FilesToolProviderTest extends TestCase {
 			'write' => [false, true],
 			'create_folder' => [false, false],
 			'delete' => [false, true],
+			'search' => [true, false],
 		], $tools);
 	}
 
