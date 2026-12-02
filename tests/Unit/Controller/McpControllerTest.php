@@ -11,15 +11,16 @@ namespace OCA\Chorus\Tests\Unit\Controller;
 
 use OCA\Chorus\Controller\McpController;
 use OCA\Chorus\Mcp\McpServer;
+use OCA\Chorus\Mcp\SignIn;
 use OCA\Chorus\Tools\ToolRegistry;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
+use OCP\AppFramework\Http\Attribute\PublicPage;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
 use OCP\IUser;
-use OCP\IUserSession;
 use OCP\Security\ITrustedDomainHelper;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -34,6 +35,8 @@ class McpControllerTest extends TestCase {
 	private ITrustedDomainHelper&MockObject $trustedDomainHelper;
 	/** @var array<string, string> request headers; a missing header reads as '' as in Nextcloud */
 	private array $headers = [];
+	/** What SignIn answers: a user, or the response that refuses the request. */
+	private ?Response $refusal = null;
 
 	protected function setUp(): void {
 		$this->tools = $this->createMock(ToolRegistry::class);
@@ -48,13 +51,13 @@ class McpControllerTest extends TestCase {
 			->willReturnCallback(fn (string $name): string => $this->headers[$name] ?? '');
 		$appManager = $this->createMock(IAppManager::class);
 		$appManager->method('getAppVersion')->willReturn('0.1.0');
-		$userSession = $this->createMock(IUserSession::class);
-		$userSession->method('getUser')->willReturn($this->createMock(IUser::class));
+		$signIn = $this->createMock(SignIn::class);
+		$signIn->method('signIn')->willReturnCallback(fn (): IUser|Response => $this->refusal ?? $this->createMock(IUser::class));
 
 		return new McpController(
 			$request,
 			new McpServer($this->tools, $appManager),
-			$userSession,
+			$signIn,
 			$this->trustedDomainHelper,
 		);
 	}
@@ -94,6 +97,20 @@ class McpControllerTest extends TestCase {
 			'stream' => ['GET', '/mcp'],
 			'endSession' => ['DELETE', '/mcp'],
 		], $routes);
+	}
+
+	// Requirement: Signed-in users only (SignInTest covers the decision itself)
+
+	public function testThePostRouteIsAPublicPageThatSignsInItself(): void {
+		$this->assertCount(1, (new \ReflectionMethod(McpController::class, 'handle'))->getAttributes(PublicPage::class));
+	}
+
+	public function testARefusedSignInIsTheResponse(): void {
+		$this->refusal = new JSONResponse(['message' => 'Current user is not logged in'], Http::STATUS_UNAUTHORIZED);
+		$this->headers['Origin'] = 'https://evil.example';
+		$this->tools->expects($this->never())->method('listTools');
+
+		$this->assertSame($this->refusal, $this->post('{"jsonrpc":"2.0","id":1,"method":"tools/list"}'));
 	}
 
 	public function testAJsonRpcRequestGetsAJsonResponse(): void {

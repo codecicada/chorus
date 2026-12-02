@@ -11,6 +11,9 @@ namespace OCA\Chorus\AppInfo;
 
 use OCA\Chorus\Capabilities;
 use OCA\Chorus\Listener\RemoveGrantsOfDeletedTarget;
+use OCA\Chorus\Listener\RemoveOAuthOfDeletedUser;
+use OCA\Chorus\OAuth\IOAuthStore;
+use OCA\Chorus\OAuth\OAuthStore;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
@@ -29,6 +32,8 @@ class Application extends App implements IBootstrap {
 		$context->registerCapability(Capabilities::class);
 		$context->registerEventListener(UserDeletedEvent::class, RemoveGrantsOfDeletedTarget::class);
 		$context->registerEventListener(GroupDeletedEvent::class, RemoveGrantsOfDeletedTarget::class);
+		$context->registerEventListener(UserDeletedEvent::class, RemoveOAuthOfDeletedUser::class);
+		$context->registerServiceAlias(IOAuthStore::class, OAuthStore::class);
 	}
 
 	public function boot(IBootContext $context): void {

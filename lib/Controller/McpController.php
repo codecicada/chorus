@@ -12,48 +12,51 @@ namespace OCA\Chorus\Controller;
 use OCA\Chorus\AppInfo\Application;
 use OCA\Chorus\Mcp\JsonRpcException;
 use OCA\Chorus\Mcp\McpServer;
+use OCA\Chorus\Mcp\SignIn;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\Attribute\BruteForceProtection;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
+use OCP\AppFramework\Http\Attribute\PublicPage;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
-use OCP\IUserSession;
 use OCP\Security\ITrustedDomainHelper;
 
 /**
  * The MCP Streamable HTTP endpoint: /index.php/apps/chorus/mcp.
  *
- * Nextcloud authenticates the request before this controller runs. Clients send an app password
- * with HTTP Basic auth. An unauthenticated request gets a 401 from Nextcloud.
+ * Clients sign in with an app password (HTTP Basic), which Nextcloud checks before this controller
+ * runs, or, with OAuth on, with a Chorus access token. The route is a public page so that a Bearer
+ * token Nextcloud does not know reaches Chorus; SignIn refuses everything else as Nextcloud would.
  */
 class McpController extends Controller {
 	public function __construct(
 		IRequest $request,
 		private McpServer $server,
-		private IUserSession $userSession,
+		private SignIn $signIn,
 		private ITrustedDomainHelper $trustedDomainHelper,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
 
-	#[NoAdminRequired]
+	#[PublicPage]
 	#[NoCSRFRequired]
+	#[BruteForceProtection(action: SignIn::BRUTE_FORCE_ACTION)]
 	#[FrontpageRoute(verb: 'POST', url: '/mcp')]
 	public function handle(): Response {
-		// The MCP spec requires an Origin check against DNS rebinding.
+		$user = $this->signIn->signIn($this->request);
+		if ($user instanceof Response) {
+			return $user;
+		}
+
+		// The MCP spec requires an Origin check against DNS rebinding. It runs after sign-in, so an
+		// unauthenticated request gets 401 whatever its Origin.
 		$origin = $this->request->getHeader('Origin');
 		if ($origin !== '' && !$this->trustedDomainHelper->isTrustedUrl($origin)) {
 			return $this->jsonRpcError(Http::STATUS_FORBIDDEN, JsonRpcException::INVALID_REQUEST, 'Origin not allowed');
-		}
-
-		// Defence in depth: Nextcloud's sign-in middleware answers unauthenticated requests with 401
-		// before this controller runs.
-		$user = $this->userSession->getUser();
-		if ($user === null) {
-			return $this->jsonRpcError(Http::STATUS_UNAUTHORIZED, JsonRpcException::INVALID_REQUEST, 'Not signed in');
 		}
 
 		try {

@@ -29,20 +29,24 @@ HTTP Basic app password, and runs with no user for an unknown `Authorization: Be
 
 ## 3. HTTP
 
-- [ ] 3.1 Add `tests/Unit/Controller/OAuthControllerTest.php`, then `lib/Controller/OAuthController.php` and `templates/oauth/{consent,error}.php`: both metadata documents, register (with `#[AnonRateLimit]`), authorize (signed in; consent or error page or redirect), consent (CSRF-checked; approve or deny), token (`no-store`); every route 404 while OAuth is off; verify with `composer test:unit -- --filter OAuthControllerTest`
+- [x] 3.1 Add `tests/Unit/Controller/AuthorizationServerControllerTest.php`, then `lib/Controller/AuthorizationServerController.php` and `templates/oauth/{consent,error}.php`: both metadata documents, register (with `#[AnonRateLimit]`), authorize (signed in; consent or error page or redirect), consent (CSRF-checked; approve or deny), token (`no-store`); every route 404 while OAuth is off; verify with `composer test:unit -- --filter AuthorizationServerControllerTest`
   - tdd: yes — new routes
+  - red: `composer test:unit -- --filter AuthorizationServerControllerTest` → `Error: Class "OCA\Chorus\Controller\AuthorizationServerController" not found`
   - Acceptance: the metadata, registration, authorization and switch scenarios pass at unit level
-- [ ] 3.2 In `tests/Unit/Controller/McpControllerTest.php`, cover: Basic user passes; Bearer token signs in; unknown Bearer gets 401 and is throttled; 401 carries `WWW-Authenticate` only with OAuth on; HTML gets 303; Origin after sign-in. Then make `McpController::handle()` `#[PublicPage]` and sign in there; verify with `composer test:unit -- --filter McpController`
+- [x] 3.2 In `tests/Unit/Mcp/SignInTest.php` and `tests/Unit/Controller/McpControllerTest.php`, cover: Basic user passes; Bearer token signs in; unknown Bearer gets 401 and is throttled; 401 carries `WWW-Authenticate` only with OAuth on; HTML gets 303; Origin after sign-in. Then add `lib/Mcp/SignIn.php` and make `McpController::handle()` `#[PublicPage]`, signing in through it; verify with `composer test:unit -- --filter 'McpController|SignIn'`
   - tdd: yes — the 401 now comes from Chorus
+  - red: `composer test:unit -- --filter SignInTest` → `Error: Class "OCA\Chorus\Mcp\SignIn" not found`
   - Acceptance: the modified `mcp-endpoint` scenarios pass at unit level
 
 ## 4. Admin and lifecycle
 
-- [ ] 4.1 Add `lib/Controller/OAuthSettingsController.php` (admin only) and its test, a switch on the admin page (`templates/settings/admin.php`, `js/admin-settings.js`, `lib/Settings/Admin.php` initial state); verify with `composer test:unit -- --filter 'OAuthSettings|AdminTest'`
+- [x] 4.1 Add `lib/Controller/OAuthSettingsApiController.php` (admin only, OCS) and its test, a switch on the admin page (`templates/settings/admin.php`, `js/admin-settings.js`, `lib/Settings/Admin.php` initial state); verify with `composer test:unit -- --filter 'OAuthSettings|AdminTest'`
   - tdd: yes — a new admin route
+  - red: `composer test:unit -- --filter OAuthSettingsApiControllerTest` → `Error: Class "OCA\Chorus\Controller\OAuthSettingsApiController" not found`
   - Acceptance: "Admin switches it on" passes at unit level
-- [ ] 4.2 Add `lib/Command/OAuthRevoke.php`, a `UserDeletedEvent` listener and `lib/BackgroundJob/OAuthCleanup.php` (daily), with tests against the fake store; register them in `appinfo/info.xml` and `Application.php`; verify with `composer test:unit -- --filter 'OAuthRevoke|OAuthCleanup|RemoveOAuth'`
+- [x] 4.2 Add `lib/Command/OAuthRevoke.php`, a `UserDeletedEvent` listener and `lib/BackgroundJob/OAuthCleanup.php` (daily), with `tests/Unit/OAuth/OAuthLifecycleTest.php` against the fake store; register them in `appinfo/info.xml` and `Application.php`; verify with `composer test:unit -- --filter OAuthLifecycleTest`
   - tdd: yes — new commands and jobs
+  - red: `composer test:unit -- --filter OAuthLifecycleTest` → `Error: Class "OCA\Chorus\Command\OAuthRevoke" not found`
   - Acceptance: the "Token lifecycle" scenarios pass at unit level
 
 ## 5. Integration

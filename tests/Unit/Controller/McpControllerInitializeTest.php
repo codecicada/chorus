@@ -11,13 +11,13 @@ namespace OCA\Chorus\Tests\Unit\Controller;
 
 use OCA\Chorus\Controller\McpController;
 use OCA\Chorus\Mcp\McpServer;
+use OCA\Chorus\Mcp\SignIn;
 use OCA\Chorus\Tools\ToolRegistry;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
 use OCP\IUser;
-use OCP\IUserSession;
 use OCP\Security\ITrustedDomainHelper;
 use PHPUnit\Framework\TestCase;
 
@@ -34,8 +34,8 @@ class McpControllerInitializeTest extends TestCase {
 		$request = $this->createMock(IRequest::class);
 		$request->method('getHeader')->willReturnCallback(static fn (string $name): string => $headers[$name] ?? '');
 
-		$userSession = $this->createMock(IUserSession::class);
-		$userSession->method('getUser')->willReturn($this->createMock(IUser::class));
+		$signIn = $this->createMock(SignIn::class);
+		$signIn->method('signIn')->willReturn($this->createMock(IUser::class));
 
 		$trustedDomainHelper = $this->createMock(ITrustedDomainHelper::class);
 		$trustedDomainHelper->method('isTrustedUrl')->willReturnCallback(static fn (string $url): bool => $url === 'http://localhost');
@@ -44,7 +44,7 @@ class McpControllerInitializeTest extends TestCase {
 		$appManager->method('getAppVersion')->willReturn('0.1.0');
 		$server = new McpServer($this->createMock(ToolRegistry::class), $appManager);
 
-		$controller = new McpController($request, $server, $userSession, $trustedDomainHelper);
+		$controller = new McpController($request, $server, $signIn, $trustedDomainHelper);
 
 		// The controller reads the body from php://input; serve it from memory for the call.
 		return PhpInputStream::withBody($body, static fn (): Response => $controller->handle());
