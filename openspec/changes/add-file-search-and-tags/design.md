@@ -25,8 +25,10 @@ an operation tree, an order and a limit; core's own `SearchQuery`, `SearchCompar
 (the same on Nextcloud 34 and 35); its optimizers skip operators that are not its own class.
 
 **Decision.** `lib/Providers/Files/Search/` holds four small classes implementing those public
-interfaces. `files_search` builds an `AND` of `name` `like` (with `%` and `_` escaped),
-`mimetype` `eq` or `like <group>/%`, `mtime` `gte`/`lte`, and `systemtag` `eq`, ordered by `mtime`
+interfaces, each with a `__toString()` in core's format, which core's optimizer uses as a key (a
+probe on Nextcloud 35 failed without it). `files_search` builds an `AND` of `name` `like` (with
+`%` and `_` escaped), `mimetype` `eq` or `like <group>/%`, `mtime` `gte` (after) and `lt`
+(before), and `systemtag` `eq`, ordered by `mtime`
 descending, with the limit, for the signed-in user, on the folder at `path` (scenarios "By name
 and type", "By tag", "Newest first and limited").
 
