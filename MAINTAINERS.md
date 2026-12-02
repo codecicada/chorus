@@ -23,6 +23,7 @@ change to GOVERNANCE.md alone.
 | Deck (`lib/Providers/Deck`) | core maintainers |
 | Talk (`lib/Providers/Talk`) | core maintainers |
 | News (`lib/Providers/News`) | core maintainers |
+| Whiteboard (`lib/Providers/Whiteboard`) | core maintainers |
 
 ## Emeritus
 

@@ -16,6 +16,7 @@ use OCA\Chorus\Providers\Files\FilesToolProvider;
 use OCA\Chorus\Providers\News\NewsToolProvider;
 use OCA\Chorus\Providers\Notes\NotesToolProvider;
 use OCA\Chorus\Providers\Talk\TalkToolProvider;
+use OCA\Chorus\Providers\Whiteboard\WhiteboardToolProvider;
 use OCA\Chorus\Tools\BundledProviders;
 use PHPUnit\Framework\TestCase;
 
@@ -29,6 +30,7 @@ class BundledProvidersTest extends TestCase {
 			'deck' => DeckToolProvider::class,
 			'spreed' => TalkToolProvider::class,
 			'news' => NewsToolProvider::class,
+			'whiteboard' => WhiteboardToolProvider::class,
 		], (new BundledProviders())->all());
 	}
 

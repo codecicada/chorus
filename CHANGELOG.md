@@ -5,6 +5,15 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Whiteboard provider: `whiteboard_list`, `whiteboard_read` (a board as a compact list of shapes,
+  texts and arrows, labels folded into their shape), `whiteboard_create` and
+  `whiteboard_add_elements` (rectangles, ellipses, diamonds, texts and bound arrows). Boards are
+  read and written as files through the public files API. Writes need the ETag of a read and
+  refuse a board saved in the last five minutes unless forced: a browser that has the board open
+  would erase the new elements on its next save.
+
 ## 0.9.0 - 2026-12-01
 
 ### Added
