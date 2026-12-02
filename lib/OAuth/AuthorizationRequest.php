@@ -1,0 +1,96 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 Chorus contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\Chorus\OAuth;
+
+/**
+ * A checked authorization request (spec: oauth, "Authorization request").
+ *
+ * The client and the redirect URI are checked first: until both are known, an error cannot be sent
+ * back to the client and shows a page instead. Every later error goes back to the redirect URI.
+ */
+final class AuthorizationRequest {
+	private function __construct(
+		public readonly Client $client,
+		public readonly string $redirectUri,
+		public readonly string $codeChallenge,
+		public readonly ?string $state,
+	) {
+	}
+
+	/**
+	 * @param array<string, mixed> $params the request's query or form parameters
+	 * @param string $resource the MCP endpoint's absolute URL
+	 * @throws AuthorizationPageError|AuthorizationRedirectError
+	 */
+	public static function from(array $params, IOAuthStore $store, string $resource, bool $userHasChorus): self {
+		$clientId = $params['client_id'] ?? null;
+		$client = is_string($clientId) && $clientId !== '' ? $store->findClient($clientId) : null;
+		if ($client === null) {
+			throw new AuthorizationPageError('Unknown client');
+		}
+
+		$redirectUri = $params['redirect_uri'] ?? null;
+		if ($redirectUri === null || $redirectUri === '') {
+			if (count($client->redirectUris) !== 1) {
+				throw new AuthorizationPageError('redirect_uri is required for this client');
+			}
+			$redirectUri = $client->redirectUris[0];
+		}
+		// Exact match only, as OAuth 2.1 requires.
+		if (!is_string($redirectUri) || !in_array($redirectUri, $client->redirectUris, true)) {
+			throw new AuthorizationPageError('redirect_uri is not registered for this client');
+		}
+
+		$state = $params['state'] ?? null;
+		$state = is_string($state) && $state !== '' ? $state : null;
+		$fail = static fn (string $error, string $description): AuthorizationRedirectError => new AuthorizationRedirectError($error, $description, $redirectUri, $state);
+
+		if (($params['response_type'] ?? null) !== 'code') {
+			throw $fail('unsupported_response_type', 'response_type must be code');
+		}
+		$challenge = $params['code_challenge'] ?? null;
+		if (!is_string($challenge) || preg_match('/^[A-Za-z0-9._~-]{43,128}$/', $challenge) !== 1) {
+			throw $fail('invalid_request', 'code_challenge is required (PKCE)');
+		}
+		if (($params['code_challenge_method'] ?? null) !== 'S256') {
+			throw $fail('invalid_request', 'code_challenge_method must be S256');
+		}
+		$requested = $params['resource'] ?? null;
+		if ($requested !== null && $requested !== '' && $requested !== $resource) {
+			throw $fail('invalid_target', 'resource must be ' . $resource);
+		}
+		if (!$userHasChorus) {
+			throw $fail('access_denied', 'Chorus is not enabled for this user');
+		}
+
+		return new self($client, $redirectUri, $challenge, $state);
+	}
+
+	public function redirectHost(): string {
+		return (string)parse_url($this->redirectUri, PHP_URL_HOST);
+	}
+
+	/**
+	 * @param array<string, string> $params for example the code
+	 */
+	public function location(array $params, string $issuer): string {
+		return self::withQuery($this->redirectUri, [...$params, 'state' => $this->state, 'iss' => $issuer]);
+	}
+
+	/**
+	 * Adds parameters to a URI's query, keeping its own. Null values are left out.
+	 *
+	 * @param array<string, ?string> $params
+	 */
+	public static function withQuery(string $uri, array $params): string {
+		$query = http_build_query(array_filter($params, static fn (?string $v): bool => $v !== null), '', '&', PHP_QUERY_RFC3986);
+		return $uri . (str_contains($uri, '?') ? '&' : '?') . $query;
+	}
+}

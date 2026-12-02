@@ -5,23 +5,26 @@ HTTP Basic app password, and runs with no user for an unknown `Authorization: Be
 
 ## 1. Storage
 
-- [ ] 1.1 Add `lib/Migration/Version001400Date20261202000000.php`: `chorus_oauth_clients` (client id, name, redirect URIs as JSON, created), `chorus_oauth_codes` (code hash, client, user, redirect URI, challenge, expiry) and `chorus_oauth_tokens` (token hash, kind access or refresh, grant id, client, user, expiry, used); unique indexes on the hashes and client id; bump `appinfo/info.xml` to the next minor; verify with `docker compose up -d` (the migration runs) and `occ db:add-missing-indices` reporting nothing
+- [ ] 1.1 Add `lib/Migration/Version001400Date20261202000000.php`: `chorus_oauth_clients` (client id, name, redirect URIs as JSON, created), `chorus_oauth_codes` (code hash, client, user, redirect URI, challenge, expiry) and `chorus_oauth_tokens` (token hash, kind access or refresh, grant id, client, user, expiry, used); unique indexes on the hashes and client id (the release bumps `appinfo/info.xml`, so the step runs on upgrade); verify with `docker compose up -d` (the step runs on install) and `occ db:add-missing-indices` reporting nothing
   - tdd: no — schema, exercised by smoke
   - Acceptance: the three tables exist after an upgrade from 0.13.0
-- [ ] 1.2 Add `lib/OAuth/OAuthStore.php` (query builder only: insert, find by hash or client id, delete by grant, user or expiry, mark used) behind `lib/OAuth/IOAuthStore.php`, and `tests/Unit/OAuth/FakeOAuthStore.php` in memory; verify with `composer lint`
+- [x] 1.2 Add `lib/OAuth/OAuthStore.php` (query builder only: insert, find by hash or client id, delete by grant, user or expiry, mark used) behind `lib/OAuth/IOAuthStore.php`, and `tests/Unit/OAuth/FakeOAuthStore.php` in memory; verify with `composer lint`
   - tdd: no — a thin data layer, exercised by smoke; the logic is tested in 2.x through the fake
   - Acceptance: every query filters by an indexed column
 
 ## 2. Authorization server logic
 
-- [ ] 2.1 Add `tests/Unit/OAuth/ClientRegistrationTest.php`, then `lib/OAuth/ClientRegistration.php`: RFC 7591 input, redirect URI rules (absolute, no fragment, `https` or loopback `http`), public clients only, `client_name` default, error codes; verify with `composer test:unit -- --filter ClientRegistrationTest`
+- [x] 2.1 Add `tests/Unit/OAuth/ClientRegistrationTest.php`, then `lib/OAuth/ClientRegistration.php`: RFC 7591 input, redirect URI rules (absolute, no fragment, `https` or loopback `http`), public clients only, `client_name` default, error codes; verify with `composer test:unit -- --filter ClientRegistrationTest`
   - tdd: yes — new validation and errors
+  - red: `composer test:unit -- --filter ClientRegistrationTest` → `Error: Class "OCA\Chorus\OAuth\ClientRegistration" not found`
   - Acceptance: the three "Client registration" scenarios pass at unit level
-- [ ] 2.2 Add `tests/Unit/OAuth/AuthorizationRequestTest.php`, then `lib/OAuth/AuthorizationRequest.php`: which errors show a page (unknown client, unregistered redirect URI) and which redirect (`response_type`, PKCE, `resource`, user without Chorus), with `state` kept; verify with `composer test:unit -- --filter AuthorizationRequestTest`
+- [x] 2.2 Add `tests/Unit/OAuth/AuthorizationRequestTest.php`, then `lib/OAuth/AuthorizationRequest.php`: which errors show a page (unknown client, unregistered redirect URI) and which redirect (`response_type`, PKCE, `resource`, user without Chorus), with `state` kept; verify with `composer test:unit -- --filter AuthorizationRequestTest`
   - tdd: yes — new validation and errors
+  - red: `composer test:unit -- --filter AuthorizationRequestTest` → `Error: Class "OCA\Chorus\OAuth\AuthorizationRequest" not found`
   - Acceptance: the "Authorization request" scenarios pass at unit level
-- [ ] 2.3 Add `tests/Unit/OAuth/TokenServiceTest.php`, then `lib/OAuth/TokenService.php` (with `ITimeFactory` and `ISecureRandom`): issue a code; exchange it (client, redirect URI, S256 verifier, expiry, single use); refresh with rotation; reuse revokes the grant; check a Bearer token (kind, expiry, user exists and has Chorus); verify with `composer test:unit -- --filter TokenServiceTest`
+- [x] 2.3 Add `tests/Unit/OAuth/TokenServiceTest.php`, then `lib/OAuth/TokenService.php` (with `ITimeFactory` and `ISecureRandom`): issue a code; exchange it (client, redirect URI, S256 verifier, expiry, single use); refresh with rotation; reuse revokes the grant; check a Bearer token (kind, expiry, user exists and has Chorus); verify with `composer test:unit -- --filter TokenServiceTest`
   - tdd: yes — new behaviour
+  - red: `composer test:unit -- --filter TokenServiceTest` → `Error: Class "OCA\Chorus\OAuth\TokenService" not found`
   - Acceptance: the "Consent" code rules, "Token request", "Refresh" and the expiry scenario pass at unit level
 
 ## 3. HTTP
