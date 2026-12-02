@@ -29,12 +29,16 @@ The provider SHALL publish `list_conversations` and `list_messages` readOnly, `s
 
 ### Requirement: Talk's access rules apply
 
-Every tool except `spreed_list_conversations` SHALL require `token` and act as the calling user. A token the user is not a participant of SHALL give the tool error `Not found: conversation <token>`, and a federated conversation `Not supported: federated conversation <token>`. Sending, editing and deleting SHALL give `Read-only: conversation <token>` in a read-only or changelog conversation, and `Not permitted: conversation <token>` when the user lacks Talk's chat permission or waits in the lobby.
+Every tool except `spreed_list_conversations` SHALL require `token` and act as the calling user. A token the user is not a participant of SHALL give the tool error `Not found: conversation <token>`, and a federated conversation `Not supported: federated conversation <token>`.
 
 #### Scenario: Unknown conversation
 
 - **WHEN** a user calls `spreed_list_messages` with token `nosuchroom`
 - **THEN** the client gets the tool error `Not found: conversation nosuchroom`
+
+### Requirement: Talk's chat rules apply to writes
+
+Sending, editing and deleting SHALL give `Read-only: conversation <token>` in a read-only or changelog conversation, and `Not permitted: conversation <token>` when the user lacks Talk's chat permission or waits in the lobby.
 
 #### Scenario: Read-only conversation
 
@@ -44,7 +48,7 @@ Every tool except `spreed_list_conversations` SHALL require `token` and act as t
 
 ### Requirement: Read messages
 
-A message SHALL be returned as `{id, author, authorName, message, created, replyTo}`, where `message` is plain text with mentions written as `@` and the display name, `created` is ISO 8601 in the user's time zone and `replyTo` is the parent message's id or `null`. `spreed_list_messages` SHALL take `limit` (1 to 200, default 50) and `before` (a message id), and return up to `limit` chat messages from before `before`, or the latest, oldest first. System messages, deleted messages and expired messages SHALL NOT be listed. Listing SHALL NOT change the read marker.
+`spreed_list_messages` SHALL take `limit` (1 to 200, default 50) and `before` (a message id), and return up to `limit` chat messages from before `before`, or the latest, oldest first. System messages, deleted messages and expired messages SHALL NOT be listed. Listing SHALL NOT change the read marker.
 
 #### Scenario: List messages
 
@@ -57,6 +61,16 @@ A message SHALL be returned as `{id, author, authorName, message, created, reply
 - **GIVEN** a conversation with the messages `first` then `second`
 - **WHEN** a user calls `spreed_list_messages` with `before` the id of `second`
 - **THEN** `structuredContent.items` ends with `first` and does not hold `second`
+
+### Requirement: Message fields
+
+A message SHALL be returned as `{id, author, authorName, message, created, replyTo}`, where `message` is plain text with mentions written as `@` and the display name, `created` is ISO 8601 in the user's time zone and `replyTo` is the parent message's id or `null`.
+
+#### Scenario: Mention
+
+- **GIVEN** a message `Hi @alice` where `alice` has the display name `Alice`
+- **WHEN** a user calls `spreed_list_messages`
+- **THEN** that message's `message` is `Hi @Alice`
 
 ### Requirement: Send a message
 
@@ -85,12 +99,22 @@ A message SHALL be returned as `{id, author, authorName, message, created, reply
 
 ### Requirement: Edit and delete messages
 
-`spreed_edit_message` SHALL require `token`, `messageId` and `message`, replace the text, and return the message. `spreed_delete_message` SHALL require `token` and `messageId`, delete the message as Talk does, and return `{"deleted": <messageId>}`. Only the author, or a moderator outside a one-to-one conversation, MAY edit or delete a message; anyone else SHALL get `Not permitted: message <id>`. A system or deleted message SHALL give `Not a chat message: <id>`, and an edit of a message older than 24 hours outside a note-to-self conversation `Too old to edit: message <id>`.
+`spreed_edit_message` SHALL require `token`, `messageId` and `message`, replace the text, and return the message. `spreed_delete_message` SHALL require `token` and `messageId`, delete the message as Talk does, and return `{"deleted": <messageId>}`.
 
 #### Scenario: Edit a message
 
 - **WHEN** the author calls `spreed_edit_message` with a message's token and id and message `Hello again`
 - **THEN** the result has that message
+
+#### Scenario: Delete a message
+
+- **WHEN** the author calls `spreed_delete_message` with a message's token and id
+- **THEN** the result is `{"deleted": <id>}`
+- **AND** `spreed_list_messages` no longer lists it
+
+### Requirement: Who may change a message
+
+Only the author, or a moderator outside a one-to-one conversation, MAY edit or delete a message; anyone else SHALL get `Not permitted: message <id>`. A system or deleted message SHALL give `Not a chat message: <id>`. An edit of a message older than 24 hours outside a note-to-self conversation SHALL give `Too old to edit: message <id>`.
 
 #### Scenario: Someone else's message
 
@@ -98,8 +122,7 @@ A message SHALL be returned as `{id, author, authorName, message, created, reply
 - **WHEN** a user calls `spreed_delete_message` on it
 - **THEN** the client gets the tool error `Not permitted: message <id>`
 
-#### Scenario: Delete a message
+#### Scenario: System message
 
-- **WHEN** the author calls `spreed_delete_message` with a message's token and id
-- **THEN** the result is `{"deleted": <id>}`
-- **AND** `spreed_list_messages` no longer lists it
+- **WHEN** a user calls `spreed_edit_message` on the system message that says the conversation was created
+- **THEN** the client gets the tool error `Not a chat message: <id>`
