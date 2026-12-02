@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.12.0 - 2026-12-02
+
 ### Added
 
 - Shares provider, under the app id `files_sharing`: `files_sharing_list_shares` (shares made by
