@@ -9,11 +9,13 @@
 
 ## 2. Tags
 
-- [ ] 2.1 Add `tests/Unit/Providers/SystemTags/SystemTagsToolProviderTest.php` for: the three tools and hints; list (visible only, `assignable`, tags of a path); tag and untag (by name, not found, not visible, not assignable, no update permission, `create` with and without permission, idempotent untag, the file's tags returned). Then add `lib/Providers/SystemTags/SystemTagsToolProvider.php`; verify with `composer test:unit -- --filter SystemTagsToolProviderTest`
+- [x] 2.1 Add `tests/Unit/Providers/SystemTags/SystemTagsToolProviderTest.php` for: the three tools and hints; list (visible only, `assignable`, tags of a path); tag and untag (by name, not found, not visible, not assignable, no update permission, `create` with and without permission, idempotent untag, the file's tags returned). Then add `lib/Providers/SystemTags/SystemTagsToolProvider.php`; verify with `composer test:unit -- --filter SystemTagsToolProviderTest`
   - tdd: yes — new tools and messages
+  - red: `composer test:unit -- --filter SystemTagsToolProviderTest` → `Error: Class "OCA\Chorus\Providers\SystemTags\SystemTagsToolProvider" not found`. Removing the update-permission check, the assign check or the visibility filter each failed a test
   - Acceptance: every tags scenario of the delta passes at unit level
-- [ ] 2.2 Add `'systemtags' => SystemTagsToolProvider::class` to `lib/Tools/BundledProviders.php` and its test; verify with `composer test:unit`
+- [x] 2.2 Add `'systemtags' => SystemTagsToolProvider::class` to `lib/Tools/BundledProviders.php` and its test; verify with `composer test:unit`
   - tdd: yes — registration is observable behaviour
+  - red: `composer test:unit -- --filter BundledProvidersTest` → `Failed asserting that two arrays are identical.`
   - Acceptance: the only line outside the two provider folders that the change adds
 
 ## 3. Integration
