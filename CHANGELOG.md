@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-01
+
 ### Added
 
 - Whiteboard provider: `whiteboard_list`, `whiteboard_read` (a board as a compact list of shapes,
