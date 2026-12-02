@@ -13,13 +13,14 @@
 
 ## 2. Integration
 
-- [ ] 2.1 Install Whiteboard in the dev hook, the dev healthcheck and `scripts/smoke-package.sh`; verify with `docker compose up -d --wait` on 34 and 35
+- [x] 2.1 Install Whiteboard in the dev hook, the dev healthcheck and `scripts/smoke-package.sh`; verify with `docker compose up -d --wait` on 34 and 35
   - tdd: no — environment setup
   - Acceptance: Whiteboard is enabled on Nextcloud 34 and 35 in both setups
-- [ ] 2.2 In `scripts/smoke.sh`, grant `write` on `whiteboard`; create a board with a labelled rectangle, an ellipse and an arrow between them; list it; read it back (label folded, arrow ends); add a text without `force` (refused as recently saved), with `force` (added), and with a stale ETag (refused); check the file is valid JSON with `elements`; delete the board in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
+- [x] 2.2 In `scripts/smoke.sh`, grant `write` on `whiteboard`; create a board with a labelled rectangle, an ellipse and an arrow between them; list it; read it back (label folded, arrow ends); add a text without `force` (refused as recently saved), with `force` (added), and with a stale ETag (refused); check the file is valid JSON with `elements`; delete the board in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
   - tdd: no — integration through real files and the Whiteboard app's MIME type
+  - Also checked by hand on Nextcloud 35 (Whiteboard 2.1.2, with a JWT secret set): a created board opened in the Whiteboard app with every shape, label, text and arrow, opening did not rewrite the file, and dragging a shape moved its bound arrows. The first try drew arrows centre to centre across the labels; they now run edge to edge
   - Acceptance: every new smoke check passes on Nextcloud 34 and 35
-- [ ] 2.3 Docs: README provider table, MAINTAINERS.md, `.github/CODEOWNERS`, CHANGELOG `Unreleased`
+- [x] 2.3 Docs: README provider table, MAINTAINERS.md, `.github/CODEOWNERS`, CHANGELOG `Unreleased`
   - tdd: no — docs
   - Acceptance: the three ownership files name the same folder
 

@@ -39,10 +39,10 @@ compose exec -T -u www-data nextcloud sh -c '
 ' sh "$APPS"
 
 occ app:enable chorus
-# The bundled Calendar, Contacts, Notes, Deck, Talk and News providers need those apps (from the
-# app store). The download comes from GitHub releases, which sometimes answer 500, so each install
+# The bundled Calendar, Contacts, Notes, Deck, Talk, News and Whiteboard providers need those apps
+# (from the app store). The download comes from GitHub releases, which sometimes answer 500, so each install
 # is tried four times.
-for app in calendar contacts notes deck spreed news; do
+for app in calendar contacts notes deck spreed news whiteboard; do
 	for wait in 5 15 30 0; do
 		occ app:install "$app" && break
 		[ "$wait" -ne 0 ] || fail "could not install $app"

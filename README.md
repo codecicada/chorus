@@ -85,6 +85,7 @@ grants -X DELETE "$API?app=files&user=alice"                         # remove
 | Deck (needs the Deck app) | `deck_list_boards`, `deck_list_cards`, `deck_create_card`, `deck_update_card`, `deck_move_card`, `deck_delete_card`, `deck_list_comments`, `deck_add_comment`, `deck_update_comment`, `deck_delete_comment` | [lib/Providers/Deck](lib/Providers/Deck) |
 | Talk (app id `spreed`; needs the Talk app) | `spreed_list_conversations`, `spreed_list_messages`, `spreed_send_message`, `spreed_mark_as_read`, `spreed_edit_message`, `spreed_delete_message` | [lib/Providers/Talk](lib/Providers/Talk) |
 | News (needs the News app) | `news_list_feeds`, `news_list_items`, `news_read_item`, `news_mark_read`, `news_mark_unread`, `news_set_starred` | [lib/Providers/News](lib/Providers/News) |
+| Whiteboard (needs the Whiteboard app) | `whiteboard_list`, `whiteboard_read`, `whiteboard_create`, `whiteboard_add_elements` | [lib/Providers/Whiteboard](lib/Providers/Whiteboard) |
 
 ## Add tools for your app
 

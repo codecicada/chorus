@@ -138,6 +138,9 @@ cleanup() {
 		"$NC_URL/index.php/apps/deck/api/v1.0/boards/$BOARD_ID" 2>/dev/null || true
 	occ chorus:grant:remove spreed --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove news --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove whiteboard --user="$NC_USER" >/dev/null 2>&1 || true
+	[ -z "${BOARD:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+		"$NC_URL/remote.php/dav/files/$NC_USER/$BOARD" 2>/dev/null || true
 	[ -z "${NEWS_FEED_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/index.php/apps/news/api/v1-3/feeds/$NEWS_FEED_ID" 2>/dev/null || true
 	[ -z "${NEWS_FILE:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
@@ -630,5 +633,45 @@ tool 124 news_mark_read "{\"itemIds\":[$NEWER,999999]}" \
 	| jq -e '.isError == true and .content[0].text == "Not found: item 999999"' >/dev/null \
 	|| fail "an unknown item must give Not found"
 echo "ok   news tools refuse an unknown item"
+
+# --- Whiteboard provider (spec: whiteboard-provider) ------------------------------------------
+occ chorus:grant:set whiteboard write --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set whiteboard"
+BOARD="chorus-smoke-$$.whiteboard"
+
+CREATED=$(tool 130 whiteboard_create "{\"path\":\"$BOARD\",\"elements\":[{\"type\":\"rectangle\",\"id\":\"idea\",\"x\":0,\"y\":0,\"text\":\"Idea\"},{\"type\":\"ellipse\",\"id\":\"goal\",\"x\":400,\"y\":0,\"width\":100,\"height\":100},{\"type\":\"arrow\",\"from\":\"idea\",\"to\":\"goal\"}]}")
+printf '%s' "$CREATED" | jq -e --arg p "$BOARD" '.structuredContent.path == $p and (.structuredContent.added | length == 3)' >/dev/null \
+	|| fail "whiteboard_create: $CREATED"
+tool 131 whiteboard_create "{\"path\":\"$BOARD\"}" | jq -e --arg t "Already exists: /$BOARD" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "whiteboard_create must refuse an existing board"
+echo "ok   whiteboard_create, and not over an existing board"
+
+tool 132 whiteboard_list '{}' | jq -e --arg p "$BOARD" '.structuredContent.items | map(.path) | index($p) != null' >/dev/null \
+	|| fail "whiteboard_list must list the board (found by the Whiteboard MIME type)"
+READ=$(tool 133 whiteboard_read "{\"path\":\"$BOARD\"}")
+printf '%s' "$READ" | jq -e '.structuredContent.elements as $e
+	| ($e | length == 3)
+	and ($e | map(select(.id == "idea" and .type == "rectangle" and .label == "Idea")) | length == 1)
+	and ($e | map(select(.type == "arrow" and .from == "idea" and .to == "goal")) | length == 1)
+	and ($e | map(select(.type == "text")) | length == 0)' >/dev/null \
+	|| fail "whiteboard_read must fold the label and name the arrow ends: $READ"
+ETAG=$(printf '%s' "$READ" | jq -r '.structuredContent.etag')
+echo "ok   whiteboard_list, whiteboard_read folds labels and names arrow ends"
+
+ADD="{\"path\":\"$BOARD\",\"etag\":\"$ETAG\",\"elements\":[{\"type\":\"text\",\"x\":0,\"y\":200,\"text\":\"Next step\"},{\"type\":\"arrow\",\"from\":\"goal\",\"to\":\"idea\"}]}"
+tool 134 whiteboard_add_elements "$ADD" | jq -e '.isError == true and (.content[0].text | startswith("Board was saved recently"))' >/dev/null \
+	|| fail "whiteboard_add_elements must refuse a board saved in the last five minutes"
+ADDED=$(tool 135 whiteboard_add_elements "$(printf '%s' "$ADD" | jq -c '. + {force: true}')")
+printf '%s' "$ADDED" | jq -e --arg e "$ETAG" '(.structuredContent.added | length == 2) and .structuredContent.etag != $e' >/dev/null \
+	|| fail "whiteboard_add_elements with force: $ADDED"
+tool 136 whiteboard_add_elements "$(printf '%s' "$ADD" | jq -c '. + {force: true}')" \
+	| jq -e --arg t "Board changed since it was read: /$BOARD" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "whiteboard_add_elements must refuse a stale etag"
+echo "ok   whiteboard_add_elements: refused when recent, added with force, refused with a stale etag"
+
+curl -sS -f -u "$NC_USER:$NC_PASSWORD" "$NC_URL/remote.php/dav/files/$NC_USER/$BOARD" \
+	| jq -e '(.elements | length == 6) and (.files == []) and (.scrollToContent == true)
+		and ([.elements[] | select(.id == "idea")][0] | .version == 2 and (.boundElements | length == 3))' >/dev/null \
+	|| fail "the board file must hold six elements, and the shape the new arrow binds must have a higher version"
+echo "ok   the board file holds every element, and a newly bound shape has a higher version"
 
 echo "All smoke checks passed."
