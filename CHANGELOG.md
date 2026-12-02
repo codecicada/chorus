@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.13.0 - 2026-12-02
+
 ### Added
 
 - `files_search` in the Files provider: find the user's files by name, type, modification date
