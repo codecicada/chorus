@@ -5,6 +5,15 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Shares provider, under the app id `files_sharing`: `files_sharing_list_shares` (shares made by
+  the user, of every type, or made with the user), `files_sharing_share` (a file or folder with a
+  user or a group), `files_sharing_update_share` (permissions, expiration, note) and
+  `files_sharing_unshare`, through the public share manager, so Nextcloud's sharing settings
+  apply. Only a share's owner or maker may change or remove it. Public links are listed with
+  their address but not created.
+
 ## 0.11.0 - 2026-12-02
 
 ### Added
