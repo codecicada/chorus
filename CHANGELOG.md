@@ -5,6 +5,12 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Changed
+
+- Decided: Chorus keeps its own MCP handler and does not move to the official PHP SDK
+  (`mcp/sdk`) while that SDK is experimental. Providers publish tools only, and the specs and
+  the provider guide now say so. No behaviour changes.
+
 ## 0.13.0 - 2026-12-02
 
 ### Added

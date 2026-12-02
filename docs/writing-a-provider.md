@@ -23,6 +23,9 @@ version `0.5.0`:
 | `InvalidToolArgumentException` | Thrown by a provider for a wrong argument. The client sees the message. |
 | `Contract::VERSION` | The contract version. Chorus also advertises it as the OCS capability `chorus.providerContract`. |
 
+A provider publishes tools only. The contract has no MCP resources or prompts. To expose an
+object, such as a note, write a read tool for it.
+
 ## Register from your app
 
 ```php

@@ -96,6 +96,17 @@ rpc 1 initialize '{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo"
 	|| fail "initialize"
 echo "ok   initialize"
 
+# Spec: mcp-endpoint, the stateless revision is not served; provider-contract, tools only.
+rpc 2 initialize '{"protocolVersion":"2026-07-28","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}' \
+	| jq -e '.result.protocolVersion == "2025-11-25" and .result.capabilities == {"tools": {"listChanged": false}}' >/dev/null \
+	|| fail "initialize with 2026-07-28 did not negotiate 2025-11-25 with tools only"
+echo "ok   initialize with 2026-07-28 negotiates 2025-11-25, tools only"
+for method in resources/list prompts/list; do
+	rpc 3 "$method" '{}' | jq -e --arg m "$method" '.error.code == -32601 and .error.message == "Method not found: \($m)" and .id == 3' >/dev/null \
+		|| fail "$method was not refused with -32601"
+done
+echo "ok   resources/list and prompts/list are not served (-32601)"
+
 # --- Grants (spec: grants) -----------------------------------------------------------------
 # occ <args...>: runs occ in the Nextcloud under test.
 occ() { $SMOKE_OCC "$@"; }
