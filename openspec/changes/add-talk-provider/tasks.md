@@ -16,13 +16,13 @@
 
 ## 2. Integration
 
-- [ ] 2.1 Install Talk (`spreed`) in the dev hook, the dev healthcheck and `scripts/smoke-package.sh`; verify with `docker compose up -d --wait` on 34 and 35
+- [x] 2.1 Install Talk (`spreed`) in the dev hook, the dev healthcheck and `scripts/smoke-package.sh`; verify with `docker compose up -d --wait` on 34 and 35
   - tdd: no — environment setup
   - Acceptance: Talk is enabled on Nextcloud 34 and 35 in both setups
-- [ ] 2.2 In `scripts/smoke.sh`, grant `delete` on `spreed`; create a group conversation through Talk's OCS API (the tools do not create conversations); list it, send a message, reply to it, list messages and page back with `before`, edit, mark read, delete and check it is gone; check an unknown token's error; delete the conversation in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
+- [x] 2.2 In `scripts/smoke.sh`, grant `delete` on `spreed`; create a group conversation through Talk's OCS API (the tools do not create conversations); list it, send a message, reply to it, list messages and page back with `before`, edit, mark read, delete and check it is gone; check an unknown token's error; delete the conversation in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
   - tdd: no — integration through the real Talk app
   - Acceptance: every new smoke check passes on Nextcloud 34 and 35
-- [ ] 2.3 Docs: README provider table, MAINTAINERS.md, `.github/CODEOWNERS`, CHANGELOG `Unreleased`
+- [x] 2.3 Docs: README provider table, MAINTAINERS.md, `.github/CODEOWNERS`, CHANGELOG `Unreleased`
   - tdd: no — docs
   - Acceptance: the three ownership files name the same folder
 

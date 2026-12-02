@@ -136,6 +136,9 @@ cleanup() {
 	occ user:setting --delete "$NC_USER" core timezone >/dev/null 2>&1 || true
 	[ -z "${BOARD_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
 		"$NC_URL/index.php/apps/deck/api/v1.0/boards/$BOARD_ID" 2>/dev/null || true
+	occ chorus:grant:remove spreed --user="$NC_USER" >/dev/null 2>&1 || true
+	[ -z "${TALK_TOKEN:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
+		"$NC_URL/ocs/v2.php/apps/spreed/api/v4/room/$TALK_TOKEN" 2>/dev/null || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE "$TASKS_URL" 2>/dev/null || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
 		"$NC_URL/ocs/v2.php/cloud/users/$SMOKE_USER" 2>/dev/null || true
@@ -481,5 +484,74 @@ tool 77 deck_delete_card "{\"id\":$CARD_ID}" | jq -e --argjson c "$CARD_ID" '.st
 tool 78 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -e '[.structuredContent.items[].cards[]] == []' >/dev/null \
 	|| fail "a deleted card must not be listed"
 echo "ok   deck_delete_card, and the card is gone"
+
+# --- Talk provider (spec: talk-provider) ------------------------------------------------------
+occ chorus:grant:set spreed delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set spreed"
+# talk_api <method> <path> [curl args...]: Talk's OCS API, to set up what the tools do not do.
+talk_api() {
+	m=$1 p=$2
+	shift 2
+	curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json' \
+		-X "$m" "$@" "$NC_URL/ocs/v2.php/apps/spreed/api$p"
+}
+TALK_TOKEN=$(talk_api POST /v4/room --data roomType=2 --data-urlencode "roomName=Chorus smoke $$" | jq -r '.ocs.data.token // empty')
+[ -n "$TALK_TOKEN" ] || fail "could not create a Talk conversation over Talk's API"
+
+tool 90 spreed_list_conversations '{}' \
+	| jq -e --arg t "$TALK_TOKEN" --arg n "Chorus smoke $$" '.structuredContent.items | map(select(.token == $t and .name == $n and .type == "group" and .readOnly == false)) | length == 1' >/dev/null \
+	|| fail "spreed_list_conversations must list the conversation"
+echo "ok   spreed_list_conversations"
+
+MSG=$(tool 91 spreed_send_message "{\"token\":\"$TALK_TOKEN\",\"message\":\"Hello @$NC_USER from Chorus $$\"}")
+MSG_ID=$(printf '%s' "$MSG" | jq -r --arg u "$NC_USER" 'select(.structuredContent.author == $u and .structuredContent.replyTo == null) | .structuredContent.id // empty')
+[ -n "$MSG_ID" ] || fail "spreed_send_message: $MSG"
+# Talk stores the mention as a placeholder; the tool writes it back as @ and the display name.
+NAME=$(occ user:info "$NC_USER" --output=json | jq -r '.display_name')
+printf '%s' "$MSG" | jq -e --arg m "Hello @$NAME from Chorus $$" '.structuredContent.message == $m' >/dev/null \
+	|| fail "spreed_send_message must write the mention as @ and the display name: $MSG"
+REPLY_ID=$(tool 92 spreed_send_message "{\"token\":\"$TALK_TOKEN\",\"message\":\"Done\",\"replyTo\":$MSG_ID}" \
+	| jq -r --argjson p "$MSG_ID" 'select(.structuredContent.replyTo == $p) | .structuredContent.id // empty')
+[ -n "$REPLY_ID" ] || fail "spreed_send_message with replyTo must answer the first message"
+echo "ok   spreed_send_message, and a reply"
+
+# The conversation also holds Talk's system messages ("You created the conversation"), which the
+# tool leaves out.
+tool 93 spreed_list_messages "{\"token\":\"$TALK_TOKEN\"}" \
+	| jq -e --argjson a "$MSG_ID" --argjson b "$REPLY_ID" '.structuredContent.items | map(.id) == [$a, $b]' >/dev/null \
+	|| fail "spreed_list_messages must list the two chat messages, oldest first, without system messages"
+tool 94 spreed_list_messages "{\"token\":\"$TALK_TOKEN\",\"before\":$REPLY_ID}" \
+	| jq -e --argjson a "$MSG_ID" '.structuredContent.items | map(.id) == [$a]' >/dev/null \
+	|| fail "spreed_list_messages with before must page back"
+echo "ok   spreed_list_messages: chat messages only, oldest first, pages back"
+
+tool 95 spreed_edit_message "{\"token\":\"$TALK_TOKEN\",\"messageId\":$MSG_ID,\"message\":\"Hello again $$\"}" \
+	| jq -e --arg m "Hello again $$" '.structuredContent.message == $m' >/dev/null || fail "spreed_edit_message"
+SYSTEM_ID=$(talk_api GET "/v1/chat/$TALK_TOKEN?lookIntoFuture=0&limit=200" \
+	| jq -r '[.ocs.data[] | select(.systemMessage == "conversation_created")][0].id // empty')
+[ -n "$SYSTEM_ID" ] || fail "could not find the conversation_created system message over Talk's API"
+tool 96 spreed_edit_message "{\"token\":\"$TALK_TOKEN\",\"messageId\":$SYSTEM_ID,\"message\":\"x\"}" \
+	| jq -e --arg t "Not a chat message: $SYSTEM_ID" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "spreed_edit_message must refuse a system message"
+echo "ok   spreed_edit_message, and not on a system message"
+
+tool 97 spreed_mark_as_read "{\"token\":\"$TALK_TOKEN\"}" | jq -e '.structuredContent.unread == 0' >/dev/null \
+	|| fail "spreed_mark_as_read must leave no unread message"
+echo "ok   spreed_mark_as_read"
+
+tool 98 spreed_delete_message "{\"token\":\"$TALK_TOKEN\",\"messageId\":$REPLY_ID}" \
+	| jq -e --argjson m "$REPLY_ID" '.structuredContent.deleted == $m' >/dev/null || fail "spreed_delete_message"
+tool 99 spreed_list_messages "{\"token\":\"$TALK_TOKEN\"}" | jq -e --argjson a "$MSG_ID" '.structuredContent.items | map(.id) == [$a]' >/dev/null \
+	|| fail "a deleted message must not be listed"
+echo "ok   spreed_delete_message, and the message is gone"
+
+tool 100 spreed_list_messages "{\"token\":\"nosuchroom$$\"}" \
+	| jq -e --arg t "Not found: conversation nosuchroom$$" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "an unknown token must give Not found"
+talk_api PUT "/v4/room/$TALK_TOKEN/read-only" --data state=1 | jq -e '.ocs.meta.statuscode == 200' >/dev/null \
+	|| fail "could not make the conversation read-only over Talk's API"
+tool 101 spreed_send_message "{\"token\":\"$TALK_TOKEN\",\"message\":\"Hi\"}" \
+	| jq -e --arg t "Read-only: conversation $TALK_TOKEN" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "a read-only conversation must refuse spreed_send_message"
+echo "ok   spreed tools refuse an unknown token and a read-only conversation"
 
 echo "All smoke checks passed."

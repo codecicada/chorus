@@ -83,6 +83,7 @@ grants -X DELETE "$API?app=files&user=alice"                         # remove
 | Contacts (needs the Contacts app) | `contacts_list_address_books`, `contacts_search`, `contacts_create_contact`, `contacts_update_contact`, `contacts_delete_contact` | [lib/Providers/Contacts](lib/Providers/Contacts) |
 | Notes (needs the Notes app) | `notes_list`, `notes_read`, `notes_create`, `notes_update`, `notes_delete` | [lib/Providers/Notes](lib/Providers/Notes) |
 | Deck (needs the Deck app) | `deck_list_boards`, `deck_list_cards`, `deck_create_card`, `deck_update_card`, `deck_move_card`, `deck_delete_card`, `deck_list_comments`, `deck_add_comment`, `deck_update_comment`, `deck_delete_comment` | [lib/Providers/Deck](lib/Providers/Deck) |
+| Talk (app id `spreed`; needs the Talk app) | `spreed_list_conversations`, `spreed_list_messages`, `spreed_send_message`, `spreed_mark_as_read`, `spreed_edit_message`, `spreed_delete_message` | [lib/Providers/Talk](lib/Providers/Talk) |
 
 ## Add tools for your app
 
