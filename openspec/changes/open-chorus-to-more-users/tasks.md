@@ -21,10 +21,10 @@
 
 ## 2. Integration and docs
 
-- [ ] 2.1 In `scripts/smoke.sh`: occ and API set the fallback; `delete` refused; a non-admin gets 403; with fallback `none`, a user with Chorus and no grant lists no tool ("Open to everyone with fallback none"); a user outside the enabled groups gets 412 ("User outside the enabled groups"); put the fallback and the app's group enablement back in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
+- [x] 2.1 In `scripts/smoke.sh`: occ and API set the fallback; `delete` refused; a non-admin gets 403; with fallback `none`, a user with Chorus and no grant lists no tool ("Open to everyone with fallback none"); a user outside the enabled groups gets 412 ("User outside the enabled groups"); put the fallback and the app's group enablement back in the cleanup trap; verify with `./scripts/smoke.sh` on 34 and 35 and `./scripts/smoke-package.sh` on 34
   - tdd: no — integration through Nextcloud's app enablement and config
   - Acceptance: every new smoke check passes on Nextcloud 34 and 35
-- [ ] 2.2 Docs: README "Open Chorus to more users" (fallback `none`, grant per group, then enable for everyone), GOVERNANCE.md pointer to the `security-model` spec, CHANGELOG `Unreleased`
+- [x] 2.2 Docs: README "Open Chorus to more users" (fallback `none`, grant per group, then enable for everyone), GOVERNANCE.md pointer to the `security-model` spec, CHANGELOG `Unreleased`
   - tdd: no — docs
   - Acceptance: an admin can open Chorus to everyone safely from the README alone
 
