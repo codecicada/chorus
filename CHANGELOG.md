@@ -5,6 +5,11 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Fixed
+
+- `appinfo/info.xml` follows the app store schema's element order (`namespace` after `author`,
+  `category` before `bugs`), and CI checks it against the schema.
+
 ## 0.15.0 - 2026-12-02
 
 ### Added
