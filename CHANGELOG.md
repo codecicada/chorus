@@ -5,6 +5,12 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Fixed
+
+- Log messages about a provider name its app: a failing tool was logged as
+  `Tool list_boards of app {app} failed`, because Nextcloud's logger keeps the context key `app`
+  for itself. The key is now `appId`, and the log entries' app is `chorus`.
+
 ## 0.15.2 - 2026-12-03
 
 ### Fixed

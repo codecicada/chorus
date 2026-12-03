@@ -173,7 +173,7 @@ class ToolRegistryTest extends TestCase {
 		$this->registered = [$appId => FakeProvider::class];
 		$this->enabledApps = [$appId => true];
 		$this->logger->expects($this->atLeastOnce())->method('warning')
-			->with('Ignoring tool provider with invalid app id {app}', ['app' => $appId]);
+			->with('Ignoring tool provider with invalid app id {appId}', ['appId' => $appId]);
 		$registry = $this->registry();
 
 		$this->assertSame([], $registry->listTools($this->user));
@@ -279,9 +279,22 @@ class ToolRegistryTest extends TestCase {
 		$this->assertSame(['demo_echo'], $names);
 	}
 
+	/**
+	 * Nextcloud's logger drops the context key `app` before it fills in the message when the
+	 * context holds an exception, and uses it as the log entry's app: so the key is `appId`.
+	 */
+	private function expectErrorNamingTheApp(string $message): void {
+		$this->logger->expects($this->once())->method('error')
+			->with($message, $this->callback(static function (array $context): bool {
+				return ($context['appId'] ?? null) === 'demo'
+					&& !array_key_exists('app', $context)
+					&& ($context['exception'] ?? null) instanceof \Throwable;
+			}));
+	}
+
 	public function testAProviderThatFailsToListIsSkippedAndLogged(): void {
 		$this->provider->listFailure = new \RuntimeException('boom');
-		$this->logger->expects($this->once())->method('error');
+		$this->expectErrorNamingTheApp('Tool provider of app {appId} failed to list its tools');
 
 		$this->assertSame([], $this->registry()->listTools($this->user));
 	}
@@ -339,9 +352,9 @@ class ToolRegistryTest extends TestCase {
 		];
 		// Once per catalog build; listing and calling each build it.
 		$this->logger->expects($this->exactly(2))->method('warning')
-			->with('Ignoring tool {tool} of app {app}: invalid input schema: {reason}', [
+			->with('Ignoring tool {tool} of app {appId}: invalid input schema: {reason}', [
 				'tool' => 'demo_broken',
-				'app' => 'demo',
+				'appId' => 'demo',
 				'reason' => 'text: type must be a type name or a list of them',
 			]);
 		$registry = $this->registry();
@@ -361,7 +374,7 @@ class ToolRegistryTest extends TestCase {
 
 	public function testUnexpectedFailureIsLoggedAndHiddenFromTheClient(): void {
 		$this->provider->callFailure = new \RuntimeException('database password is hunter2');
-		$this->logger->expects($this->once())->method('error');
+		$this->expectErrorNamingTheApp('Tool {tool} of app {appId} failed');
 
 		$result = $this->registry()->callTool('demo_echo', ['text' => 'hi'], $this->user);
 
@@ -393,7 +406,7 @@ class ToolRegistryTest extends TestCase {
 		$this->registered = ['My-App' => FakeProvider::class];
 		$this->enabledApps = ['My-App' => true];
 		$this->logger->expects($this->atLeastOnce())->method('warning')
-			->with($this->stringContains('invalid app id'), ['app' => 'My-App']);
+			->with($this->stringContains('invalid app id'), ['appId' => 'My-App']);
 		$registry = $this->registry();
 
 		$this->assertSame([], $registry->listTools($this->user));

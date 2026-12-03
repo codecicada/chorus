@@ -98,9 +98,9 @@ class ToolRegistry {
 		} catch (InvalidToolArgumentException $e) {
 			return ToolResult::error($e->getMessage());
 		} catch (\Throwable $e) {
-			$this->logger->error('Tool {tool} of app {app} failed', [
+			$this->logger->error('Tool {tool} of app {appId} failed', [
 				'tool' => $entry['tool']->name,
-				'app' => $entry['appId'],
+				'appId' => $entry['appId'],
 				'exception' => $e,
 			]);
 			return ToolResult::error('The tool failed. The Nextcloud log has the details.');
@@ -118,7 +118,7 @@ class ToolRegistry {
 			// PHP turns a numeric array key such as "123" into an int.
 			$appId = (string)$appId;
 			if (!preg_match(self::APP_ID_PATTERN, $appId)) {
-				$this->logger->warning('Ignoring tool provider with invalid app id {app}', ['app' => $appId]);
+				$this->logger->warning('Ignoring tool provider with invalid app id {appId}', ['appId' => $appId]);
 				continue;
 			}
 			if (!$this->appManager->isEnabledForUser($appId, $user)) {
@@ -131,22 +131,22 @@ class ToolRegistry {
 			try {
 				$tools = $provider->getTools($context);
 			} catch (\Throwable $e) {
-				$this->logger->error('Tool provider of app {app} failed to list its tools', ['app' => $appId, 'exception' => $e]);
+				$this->logger->error('Tool provider of app {appId} failed to list its tools', ['appId' => $appId, 'exception' => $e]);
 				continue;
 			}
 			foreach ($tools as $tool) {
 				if (!$tool instanceof ToolDefinition || !preg_match(self::TOOL_NAME_PATTERN, $tool->name)) {
-					$this->logger->warning('Ignoring an invalid tool definition from app {app}', ['app' => $appId]);
+					$this->logger->warning('Ignoring an invalid tool definition from app {appId}', ['appId' => $appId]);
 					continue;
 				}
 				$publicName = $appId . '_' . $tool->name;
 				if (!preg_match(self::PUBLIC_NAME_PATTERN, $publicName)) {
-					$this->logger->warning('Ignoring tool {tool} of app {app}: the public name is invalid or longer than 64 characters', ['tool' => $publicName, 'app' => $appId]);
+					$this->logger->warning('Ignoring tool {tool} of app {appId}: the public name is invalid or longer than 64 characters', ['tool' => $publicName, 'appId' => $appId]);
 					continue;
 				}
 				$reason = $this->schemaValidator->check(self::rootSchema($tool));
 				if ($reason !== null) {
-					$this->logger->warning('Ignoring tool {tool} of app {app}: invalid input schema: {reason}', ['tool' => $publicName, 'app' => $appId, 'reason' => $reason]);
+					$this->logger->warning('Ignoring tool {tool} of app {appId}: invalid input schema: {reason}', ['tool' => $publicName, 'appId' => $appId, 'reason' => $reason]);
 					continue;
 				}
 				// Within one app the provider's own order decides: keep the first.
@@ -216,11 +216,11 @@ class ToolRegistry {
 		try {
 			$provider = $this->container->get($class);
 		} catch (\Throwable $e) {
-			$this->logger->error('Cannot build tool provider {class} of app {app}', ['class' => $class, 'app' => $appId, 'exception' => $e]);
+			$this->logger->error('Cannot build tool provider {class} of app {appId}', ['class' => $class, 'appId' => $appId, 'exception' => $e]);
 			return null;
 		}
 		if (!$provider instanceof IToolProvider) {
-			$this->logger->warning('Tool provider {class} of app {app} does not implement IToolProvider', ['class' => $class, 'app' => $appId]);
+			$this->logger->warning('Tool provider {class} of app {appId} does not implement IToolProvider', ['class' => $class, 'appId' => $appId]);
 			return null;
 		}
 		return $provider;
