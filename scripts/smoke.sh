@@ -1022,6 +1022,23 @@ status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ACCE
 mcp_bearer "nope-$$" ping
 [ "$o_status" = "401" ] && [ "$o_challenge" = "Bearer resource_metadata=\"$PRM\", error=\"invalid_token\"" ] || fail "unknown token: $o_status '$o_challenge'"
 echo "ok   the access token signs in at the endpoint only; an unknown token gets 401 invalid_token"
+# Every provider works for a user signed in with a token, not only with an app password: some
+# apps' services take the user from the session, which a token sign-in does not set.
+# bearer_tool <token> <id> <tool> <args>: sets o_status and o_body.
+bearer_tool() {
+	o_probe "$ENDPOINT" -H 'Content-Type: application/json' -H 'Accept: application/json' -H "Authorization: Bearer $1" \
+		--data "{\"jsonrpc\":\"2.0\",\"id\":$2,\"method\":\"tools/call\",\"params\":{\"name\":\"$3\",\"arguments\":$4}}"
+}
+for call in 'files_list {"path":"/"}' 'files_search {"name":"chorus"}' 'calendar_list_calendars {}' \
+	'contacts_list_address_books {}' 'notes_list {}' 'deck_list_boards {}' 'spreed_list_conversations {}' \
+	'news_list_feeds {}' 'whiteboard_list {}' 'collectives_list_collectives {}' 'files_sharing_list_shares {}' \
+	'systemtags_list_tags {}'; do
+	name=${call%% *}
+	bearer_tool "$ACCESS" 70 "$name" "${call#* }"
+	[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.result and (.result.isError | not)' >/dev/null \
+		|| fail "$name with an OAuth token: $o_status $o_body"
+done
+echo "ok   one tool of every provider works with an OAuth token"
 
 token_request --data grant_type=refresh_token --data-urlencode "refresh_token=$REFRESH" --data-urlencode "client_id=$CLIENT_ID"
 [ "$o_status" = "200" ] || fail "refresh: $o_status $o_body"

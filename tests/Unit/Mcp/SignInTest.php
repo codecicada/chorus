@@ -19,6 +19,7 @@ use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\RedirectResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
+use OCP\ISession;
 use OCP\IUser;
 use OCP\IUserManager;
 use OCP\IUserSession;
@@ -38,6 +39,9 @@ class SignInTest extends TestCase {
 	/** @var array<string, string> */
 	private array $headers = ['Accept' => 'application/json'];
 	private IUser&MockObject $alice;
+	/** @var array<string, mixed> the request's session */
+	private array $session = [];
+	private ?SignIn $signIn = null;
 
 	protected function setUp(): void {
 		$this->alice = $this->user('alice', true);
@@ -75,7 +79,17 @@ class SignInTest extends TestCase {
 		$request->method('getHeader')->willReturnCallback(fn (string $name): string => $this->headers[$name] ?? '');
 		$request->method('getRequestUri')->willReturn('/index.php/apps/chorus/mcp');
 
-		return (new SignIn($session, $users, $apps, $config, $tokens, $urls))->signIn($request);
+		$phpSession = $this->createMock(ISession::class);
+		$phpSession->method('get')->willReturnCallback(fn (string $key) => $this->session[$key] ?? null);
+		$phpSession->method('set')->willReturnCallback(function (string $key, $value): void {
+			$this->session[$key] = $value;
+		});
+		$phpSession->method('remove')->willReturnCallback(function (string $key): void {
+			unset($this->session[$key]);
+		});
+
+		$this->signIn = new SignIn($session, $users, $apps, $config, $tokens, $urls, $phpSession);
+		return $this->signIn->signIn($request);
 	}
 
 	/** @return array<string, string> */
@@ -92,6 +106,34 @@ class SignInTest extends TestCase {
 		$this->headers['Authorization'] = 'Bearer good';
 		$this->assertSame($this->alice, $this->signIn());
 		$this->assertSame($this->alice, $this->volatile);
+	}
+
+	/**
+	 * Some apps' services (Deck's) take the user from the session's user_id, as Nextcloud's own
+	 * token login sets it. It is set for the request only: end() removes it again.
+	 */
+	public function testABearerSignInSetsTheSessionUserForTheRequestOnly(): void {
+		$this->headers['Authorization'] = 'Bearer good';
+		$this->signIn();
+		$this->assertSame(['user_id' => 'alice'], $this->session);
+
+		$this->signIn->end();
+		$this->assertSame([], $this->session);
+	}
+
+	public function testANextcloudSignInLeavesTheSessionAlone(): void {
+		$this->sessionUser = $this->alice;
+		$this->session = ['user_id' => 'alice', 'other' => 1];
+		$this->signIn();
+		$this->signIn->end();
+		$this->assertSame(['user_id' => 'alice', 'other' => 1], $this->session);
+	}
+
+	public function testARefusedTokenSetsNoSessionUser(): void {
+		$this->headers['Authorization'] = 'Bearer nope';
+		$this->signIn();
+		$this->signIn->end();
+		$this->assertSame([], $this->session);
 	}
 
 	public function testNoCredentials(): void {

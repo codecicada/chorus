@@ -37,6 +37,8 @@ class McpControllerTest extends TestCase {
 	private array $headers = [];
 	/** What SignIn answers: a user, or the response that refuses the request. */
 	private ?Response $refusal = null;
+	/** How often the controller ended the sign-in. */
+	private int $ended = 0;
 
 	protected function setUp(): void {
 		$this->tools = $this->createMock(ToolRegistry::class);
@@ -53,6 +55,9 @@ class McpControllerTest extends TestCase {
 		$appManager->method('getAppVersion')->willReturn('0.1.0');
 		$signIn = $this->createMock(SignIn::class);
 		$signIn->method('signIn')->willReturnCallback(fn (): IUser|Response => $this->refusal ?? $this->createMock(IUser::class));
+		$signIn->method('end')->willReturnCallback(function (): void {
+			$this->ended++;
+		});
 
 		return new McpController(
 			$request,
@@ -111,6 +116,24 @@ class McpControllerTest extends TestCase {
 		$this->tools->expects($this->never())->method('listTools');
 
 		$this->assertSame($this->refusal, $this->post('{"jsonrpc":"2.0","id":1,"method":"tools/list"}'));
+	}
+
+	public function testEveryRequestEndsTheSignIn(): void {
+		$this->post('{"jsonrpc":"2.0","id":1,"method":"ping"}');
+		$this->post('not json');
+		$this->headers['Origin'] = 'https://evil.example';
+		$this->post('{"jsonrpc":"2.0","id":1,"method":"ping"}');
+
+		$this->assertSame(3, $this->ended);
+	}
+
+	public function testTheSignInEndsEvenWhenAToolThrows(): void {
+		$this->tools->method('callTool')->willThrowException(new \RuntimeException('boom'));
+		try {
+			$this->post('{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"files_read","arguments":{}}}');
+		} catch (\RuntimeException) {
+		}
+		$this->assertSame(1, $this->ended);
 	}
 
 	public function testAJsonRpcRequestGetsAJsonResponse(): void {

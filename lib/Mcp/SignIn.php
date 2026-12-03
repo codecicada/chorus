@@ -19,6 +19,7 @@ use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\RedirectResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
+use OCP\ISession;
 use OCP\IUser;
 use OCP\IUserManager;
 use OCP\IUserSession;
@@ -31,11 +32,20 @@ use OCP\IUserSession;
  * this request only. Every other request gets the 401 or login redirect Nextcloud's own sign-in
  * gives, plus an OAuth challenge while OAuth is on.
  *
+ * A token sign-in also puts the user id into this request's session, as Nextcloud's own token
+ * login does: some apps' services (Deck's) take their user from the session's user_id when they
+ * are built, and would otherwise run without a user. end() removes it after the request, and a
+ * session that carries a user id without a matching login token is refused by Nextcloud anyway,
+ * so the token stays usable at the MCP endpoint only.
+ *
  * A refused token is not throttled: tokens have about 285 bits, so guessing is hopeless, and
  * Nextcloud's brute-force delay would slow every request from the address, including clients that
  * merely hold an expired token and the app-password clients behind the same address.
  */
 class SignIn {
+	/** Whether this sign-in put the user id into the session, so end() takes it out again. */
+	private bool $sessionUserSet = false;
+
 	public function __construct(
 		private IUserSession $userSession,
 		private IUserManager $userManager,
@@ -43,6 +53,7 @@ class SignIn {
 		private OAuthConfig $config,
 		private TokenService $tokens,
 		private OAuthUrls $urls,
+		private ISession $session,
 	) {
 	}
 
@@ -60,6 +71,8 @@ class SignIn {
 					$badToken = true;
 				} else {
 					$this->userSession->setVolatileActiveUser($user);
+					$this->session->set('user_id', $user->getUID());
+					$this->sessionUserSet = true;
 				}
 			}
 		}
@@ -72,6 +85,16 @@ class SignIn {
 			return new JSONResponse(['message' => 'App is not enabled'], Http::STATUS_PRECONDITION_FAILED);
 		}
 		return $user;
+	}
+
+	/**
+	 * Ends a token sign-in: the user id leaves the session, so nothing after this request sees it.
+	 */
+	public function end(): void {
+		if ($this->sessionUserSet) {
+			$this->session->remove('user_id');
+			$this->sessionUserSet = false;
+		}
 	}
 
 	private function userOfToken(string $token): ?IUser {
