@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.16.0 - 2026-12-03
+
 ### Added
 
 - Deck: `deck_assign_user` and `deck_unassign_user` assign a user to a card, or remove them, by
