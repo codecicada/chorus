@@ -14,24 +14,23 @@ use OCP\IUser;
 
 /**
  * Works out a user's effective grant on an app: the user's own grant, else the highest grant of
- * the user's groups, else the app default, else read.
+ * the user's groups, else the app default, else the fallback grant (read unless an admin chose none).
  */
 class GrantResolver {
-	public const FALLBACK = Level::Read;
-
 	/** @var array<string, array<string, Level>> user id => app id => effective grant */
 	private array $cache = [];
 
 	public function __construct(
 		private GrantStore $store,
 		private IGroupManager $groupManager,
+		private FallbackGrant $fallback,
 	) {
 	}
 
 	public function effective(IUser $user, string $appId): Level {
 		$uid = $user->getUID();
 		$this->cache[$uid] ??= $this->load($user);
-		return $this->cache[$uid][$appId] ?? self::FALLBACK;
+		return $this->cache[$uid][$appId] ?? $this->fallback->level();
 	}
 
 	/**

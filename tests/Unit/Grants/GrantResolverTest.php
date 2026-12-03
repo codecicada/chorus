@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Tests\Unit\Grants;
 
+use OCA\Chorus\Grants\FallbackGrant;
 use OCA\Chorus\Grants\Grant;
 use OCA\Chorus\Grants\GrantResolver;
 use OCA\Chorus\Grants\GrantStore;
@@ -26,6 +27,7 @@ class GrantResolverTest extends TestCase {
 	private array $grants = [];
 	/** @var list<string> */
 	private array $groups = [];
+	private Level $fallback = Level::Read;
 
 	protected function setUp(): void {
 		$this->store = $this->createMock(GrantStore::class);
@@ -40,12 +42,27 @@ class GrantResolverTest extends TestCase {
 		$this->user->method('getUID')->willReturn('alice');
 	}
 
+	private function fallbackGrant(): FallbackGrant {
+		$fallback = $this->createMock(FallbackGrant::class);
+		$fallback->method('level')->willReturnCallback(fn (): Level => $this->fallback);
+		return $fallback;
+	}
+
 	private function effective(string $appId = 'files'): Level {
-		return (new GrantResolver($this->store, $this->groupManager))->effective($this->user, $appId);
+		return (new GrantResolver($this->store, $this->groupManager, $this->fallbackGrant()))->effective($this->user, $appId);
 	}
 
 	public function testNoGrantGivesRead(): void {
 		$this->assertSame(Level::Read, $this->effective());
+	}
+
+	public function testFallbackNone(): void {
+		$this->fallback = Level::None;
+		$this->grants = [new Grant(Grant::TARGET_GROUP, 'staff', 'deck', Level::Write)];
+		$this->groups = ['staff'];
+
+		$this->assertSame(Level::None, $this->effective());
+		$this->assertSame(Level::Write, $this->effective('deck'));
 	}
 
 	public function testAppDefault(): void {
@@ -88,7 +105,7 @@ class GrantResolverTest extends TestCase {
 	public function testLoadsTheGrantsOnceForSeveralApps(): void {
 		$store = $this->createMock(GrantStore::class);
 		$store->expects($this->once())->method('forUser')->willReturn([]);
-		$resolver = new GrantResolver($store, $this->groupManager);
+		$resolver = new GrantResolver($store, $this->groupManager, $this->fallbackGrant());
 
 		$resolver->effective($this->user, 'files');
 		$resolver->effective($this->user, 'deck');

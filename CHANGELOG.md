@@ -5,6 +5,14 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- The fallback grant, for apps without any grant, is a setting: `read` as before, or `none`, so
+  Chorus can be enabled for every user and opens no app until it is granted. Set it with
+  `occ chorus:grant:fallback`, the admin API (`/api/v1/fallback`) or the settings page.
+- A `security-model` spec: Nextcloud's app enablement decides who reaches Chorus, tools act as
+  the user, credentials, and what opening Chorus to more users needs.
+
 ## 0.14.0 - 2026-12-02
 
 ### Added

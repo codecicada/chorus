@@ -111,8 +111,40 @@
 		})
 	}
 
+	/**
+	 * The fallback grant select (GrantsApiController::setFallback).
+	 */
+	function startFallback() {
+		const select = document.getElementById('chorus-fallback')
+		const message = document.getElementById('chorus-fallback-message')
+		if (select === null || message === null) {
+			return
+		}
+		const endpoint = initialState('fallbackEndpoint')
+		let current = select.value
+		select.addEventListener('change', async () => {
+			select.disabled = true
+			message.hidden = true
+			try {
+				const data = await api(endpoint, 'POST', { level: select.value })
+				current = data.level
+				select.value = current
+				message.textContent = document.getElementById('chorus-grant-list').dataset.saved
+				message.classList.remove('chorus-grant-message--error')
+			} catch (e) {
+				select.value = current
+				message.textContent = e.message
+				message.classList.add('chorus-grant-message--error')
+			} finally {
+				message.hidden = false
+				select.disabled = false
+			}
+		})
+	}
+
 	function start() {
 		startOAuth()
+		startFallback()
 		const root = document.getElementById('chorus-grants')
 		if (root === null) {
 			return

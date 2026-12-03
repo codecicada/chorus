@@ -1,0 +1,49 @@
+# security-model Specification
+
+## Purpose
+
+What Chorus guarantees about who can use it and what its tools may do, and what an admin decides
+before opening Chorus to more users. The details live in `mcp-endpoint`, `oauth`, `grants` and
+`provider-contract`; this capability states the model they implement.
+
+## Requirements
+
+### Requirement: Nextcloud decides who reaches Chorus
+
+Only users for whom Nextcloud enables the `chorus` app SHALL use the MCP endpoint. An admin SHALL choose them with Nextcloud's own app enablement (all users or chosen groups). A signed-in user without the app SHALL get HTTP 412 at the endpoint, whatever their credential.
+
+#### Scenario: User outside the enabled groups
+
+- **GIVEN** Chorus is enabled for group `chorus` only, and `bob` is not in it
+- **WHEN** `bob` POSTs `ping` with an app password
+- **THEN** the response status is 412
+
+### Requirement: Tools act as the user
+
+Every tool SHALL act as the signed-in user, with Nextcloud's own permission checks. Grants SHALL only narrow which tools a user can reach; nothing in Chorus SHALL widen what the user can do in Nextcloud. A provider that calls another app's internal classes SHALL repeat that app's permission checks.
+
+#### Scenario: Another user's file
+
+- **GIVEN** `alice` has grant `delete` on `files`, and `bob`'s file `notes.txt` is not shared with her
+- **WHEN** `alice` calls `files_read` on `notes.txt`
+- **THEN** the result is an error and holds none of `bob`'s content
+
+### Requirement: Credentials
+
+Clients SHALL sign in with a Nextcloud app password or, when an admin turned OAuth on, with a Chorus access token. Chorus SHALL never receive or store a user's login password through its own routes, and its tokens SHALL work only at the MCP endpoint.
+
+#### Scenario: A Chorus token elsewhere
+
+- **GIVEN** OAuth is on and a client holds a Chorus access token of `alice`
+- **WHEN** it sends the token to Nextcloud's WebDAV
+- **THEN** the response status is 401
+
+### Requirement: Opening Chorus to more users
+
+Enabling Chorus for more users SHALL give them nothing beyond the effective grants. With the fallback grant `none`, a user with Chorus and no grant SHALL be listed no tool, and an app a later release adds SHALL stay hidden until granted.
+
+#### Scenario: Open to everyone with fallback none
+
+- **GIVEN** the fallback grant is `none`, Chorus is enabled for all users, and only group `staff` has a grant (`read` on `files`)
+- **WHEN** `carol`, who is not in `staff`, sends `tools/list`
+- **THEN** the result holds no tool

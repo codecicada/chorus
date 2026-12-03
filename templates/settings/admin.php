@@ -22,8 +22,16 @@
 <div id="chorus-grants" class="section">
 	<h2><?php p($l->t('Grants')); ?></h2>
 	<p class="settings-hint">
-		<?php p($l->t('A grant decides which MCP tools of an app a user can reach: none, read, write or delete. A user\'s own grant wins; otherwise the highest grant of their groups; otherwise the app default; otherwise %s.', [$_['fallback']])); ?>
+		<?php p($l->t('A grant decides which MCP tools of an app a user can reach: none, read, write or delete. A user\'s own grant wins; otherwise the highest grant of their groups; otherwise the app default; otherwise the fallback grant below.')); ?>
 	</p>
+	<p class="chorus-fallback">
+		<label for="chorus-fallback"><?php p($l->t('Fallback grant, for apps without any grant')); ?></label>
+		<select id="chorus-fallback">
+			<option value="read"<?php if ($_['fallback'] === 'read') { print_unescaped(' selected'); } ?>><?php p($l->t('read: every user with Chorus can read every app')); ?></option>
+			<option value="none"<?php if ($_['fallback'] === 'none') { print_unescaped(' selected'); } ?>><?php p($l->t('none: an app shows no tools until it is granted')); ?></option>
+		</select>
+	</p>
+	<p id="chorus-fallback-message" class="chorus-grant-message" role="status" aria-live="polite" hidden></p>
 
 	<form id="chorus-grant-form" class="chorus-grant-form">
 		<label>
@@ -52,7 +60,7 @@
 	<p id="chorus-grant-message" class="chorus-grant-message" role="status" aria-live="polite" hidden></p>
 
 	<div id="chorus-grant-list" class="chorus-grant-list" aria-busy="true"
-		data-empty="<?php p($l->t('No grants. Every user gets %s on every app.', [$_['fallback']])); ?>"
+		data-empty="<?php p($l->t('No grants. Every user gets the fallback grant on every app.')); ?>"
 		data-remove="<?php p($l->t('Remove')); ?>"
 		data-user="<?php p($l->t('User')); ?>"
 		data-group="<?php p($l->t('Group')); ?>"

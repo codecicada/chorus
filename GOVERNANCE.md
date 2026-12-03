@@ -25,9 +25,10 @@ Chorus is a community project. This file says who decides what, and how.
 - **Provider pull requests** need a review from that provider's maintainer, or from a core
   maintainer when the provider has none.
 - **OpenSpec changes** are for changes to behaviour that others depend on: the provider contract
-  (`lib/Provider/`), the MCP endpoint, the tools of a provider, and the security model. The
-  behaviour is written down in [`openspec/specs/`](openspec/specs/). A pull request that changes
-  it carries an OpenSpec change in `openspec/changes/<name>/`. A maintainer writes that change
+  (`lib/Provider/`), the MCP endpoint, the tools of a provider, and the security model
+  (`openspec/specs/security-model`). The behaviour is written down in
+  [`openspec/specs/`](openspec/specs/). A pull request that changes it carries an OpenSpec
+  change in `openspec/changes/<name>/`. A maintainer writes that change
   when the author has not; see [CONTRIBUTING.md](CONTRIBUTING.md). A pull request opened by a
   provider maintainer or a contributor stays open for at least 7 days. One opened by a core
   maintainer does not have to wait. It is accepted when two core maintainers approve and no core

@@ -9,13 +9,16 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Tests\Unit\Command;
 
+use OCA\Chorus\Command\GrantFallback;
 use OCA\Chorus\Command\GrantList;
 use OCA\Chorus\Command\GrantRemove;
 use OCA\Chorus\Command\GrantSet;
+use OCA\Chorus\Grants\FallbackGrant;
 use OCA\Chorus\Grants\Grant;
 use OCA\Chorus\Grants\GrantInput;
 use OCA\Chorus\Grants\GrantStore;
 use OCA\Chorus\Grants\Level;
+use OCP\IAppConfig;
 use OCP\IGroupManager;
 use OCP\IUserManager;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -27,6 +30,8 @@ class GrantCommandsTest extends TestCase {
 	private GrantStore&MockObject $store;
 	private IUserManager&MockObject $userManager;
 	private IGroupManager&MockObject $groupManager;
+	/** @var array<string, string> app config */
+	private array $config = [];
 
 	protected function setUp(): void {
 		$this->store = $this->createMock(GrantStore::class);
@@ -34,6 +39,16 @@ class GrantCommandsTest extends TestCase {
 		$this->userManager->method('userExists')->willReturnCallback(fn (string $uid): bool => $uid === 'alice');
 		$this->groupManager = $this->createMock(IGroupManager::class);
 		$this->groupManager->method('groupExists')->willReturnCallback(fn (string $gid): bool => $gid === 'ops');
+	}
+
+	private function fallbackGrant(): FallbackGrant {
+		$appConfig = $this->createMock(IAppConfig::class);
+		$appConfig->method('getValueString')->willReturnCallback(fn (string $app, string $key, string $default): string => $this->config[$key] ?? $default);
+		$appConfig->method('setValueString')->willReturnCallback(function (string $app, string $key, string $value): bool {
+			$this->config[$key] = $value;
+			return true;
+		});
+		return new FallbackGrant($appConfig);
 	}
 
 	private function grantInput(): GrantInput {
@@ -138,7 +153,7 @@ class GrantCommandsTest extends TestCase {
 			new Grant(Grant::TARGET_DEFAULT, null, 'files', Level::Write),
 			new Grant(Grant::TARGET_GROUP, 'ops', 'files', Level::Delete),
 		]);
-		$tester = new CommandTester(new GrantList($this->store, $this->grantInput()));
+		$tester = new CommandTester(new GrantList($this->store, $this->grantInput(), $this->fallbackGrant()));
 
 		$status = $tester->execute(['app' => 'files', '--output' => 'json']);
 
@@ -153,7 +168,7 @@ class GrantCommandsTest extends TestCase {
 		$this->store->expects($this->once())->method('list')->with(null)->willReturn([
 			new Grant(Grant::TARGET_USER, 'alice', 'files', Level::None),
 		]);
-		$tester = new CommandTester(new GrantList($this->store, $this->grantInput()));
+		$tester = new CommandTester(new GrantList($this->store, $this->grantInput(), $this->fallbackGrant()));
 
 		$status = $tester->execute([]);
 
@@ -163,11 +178,41 @@ class GrantCommandsTest extends TestCase {
 
 	public function testRefusesAnInvalidAppIdInTheList(): void {
 		$this->store->expects($this->never())->method('list');
-		$tester = new CommandTester(new GrantList($this->store, $this->grantInput()));
+		$tester = new CommandTester(new GrantList($this->store, $this->grantInput(), $this->fallbackGrant()));
 
 		$status = $tester->execute(['app' => 'My-App']);
 
 		$this->assertSame(1, $status);
 		$this->assertStringContainsString('Invalid app id: My-App', $tester->getDisplay());
+	}
+
+	// spec: grants, "Fallback grant"
+
+	public function testPrintsAndSetsTheFallback(): void {
+		$tester = new CommandTester(new GrantFallback($this->fallbackGrant()));
+
+		$this->assertSame(0, $tester->execute([]));
+		$this->assertSame("read\n", $tester->getDisplay());
+		$this->assertSame(0, $tester->execute(['level' => 'none']));
+		$this->assertSame(['fallback_grant' => 'none'], $this->config);
+		$this->assertSame(0, $tester->execute([]));
+		$this->assertSame("none\n", $tester->getDisplay());
+	}
+
+	public function testADestructiveFallbackIsRefused(): void {
+		$tester = new CommandTester(new GrantFallback($this->fallbackGrant()));
+
+		$this->assertSame(1, $tester->execute(['level' => 'delete']));
+		$this->assertStringContainsString('The fallback must be none or read', $tester->getDisplay());
+		$this->assertSame([], $this->config);
+	}
+
+	public function testTheListNamesTheFallback(): void {
+		$this->config['fallback_grant'] = 'none';
+		$this->store->method('list')->willReturn([]);
+		$tester = new CommandTester(new GrantList($this->store, $this->grantInput(), $this->fallbackGrant()));
+
+		$tester->execute([]);
+		$this->assertSame("No grants. Every user gets none on every app.\n", $tester->getDisplay());
 	}
 }
