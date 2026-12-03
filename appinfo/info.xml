@@ -17,7 +17,7 @@ sign-in and the permission checks.
 
 **Status:** early development. Do not use it on a production instance yet.
     ]]></description>
-    <version>0.15.1</version>
+    <version>0.15.2</version>
     <licence>agpl</licence>
     <author homepage="https://github.com/codecicada/chorus">Chorus contributors</author>
     <namespace>Chorus</namespace>

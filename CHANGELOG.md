@@ -5,6 +5,14 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.15.2 - 2026-12-03
+
+### Fixed
+
+- With an OAuth token, every Deck tool failed: Deck's services take their user from the
+  session, which a token sign-in left empty. A token sign-in now sets the session's user for the
+  request, as Nextcloud's own token login does, and removes it afterwards.
+
 ## 0.15.1 - 2026-12-03
 
 ### Fixed
