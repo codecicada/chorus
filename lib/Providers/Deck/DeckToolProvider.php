@@ -19,6 +19,7 @@ use OCA\Chorus\Provider\ToolResult;
 use OCA\Deck\Db\Card;
 use OCA\Deck\Model\OptionalNullableValue;
 use OCA\Deck\NoPermissionException;
+use OCA\Deck\Service\AssignmentService;
 use OCA\Deck\Service\BoardService;
 use OCA\Deck\Service\CardService;
 use OCA\Deck\Service\CommentService;
@@ -31,7 +32,8 @@ use OCP\IDateTimeZone;
  * Boards and cards from the Deck app.
  *
  * Deck has no OCP API, so this calls the app's internal OCA\Deck\Service\BoardService,
- * StackService, CardService and CommentService (written against Deck 1.18.7, checked on 1.19.3). They check Deck's own board
+ * StackService, CardService, CommentService and AssignmentService (written against Deck 1.18.7,
+ * checked on 1.19.3). They check Deck's own board
  * permissions for the signed-in user. Chorus builds this provider only for users with Deck
  * enabled, so these classes are always there when it runs.
  */
@@ -44,6 +46,7 @@ class DeckToolProvider implements IToolProvider {
 		private CardService $cards,
 		private IDateTimeZone $dateTimeZone,
 		private CommentService $comments,
+		private AssignmentService $assignments,
 	) {
 	}
 
@@ -53,6 +56,7 @@ class DeckToolProvider implements IToolProvider {
 		$stackId = $id('Stack (column) id from deck_list_cards.');
 		$duedate = ['type' => 'string', 'description' => 'Due date: an ISO 8601 date or date-time, for example "2026-12-10" or "2026-12-10T17:00:00-05:00".'];
 		$object = static fn (array $properties, array $required): array => ['type' => 'object', 'properties' => $properties, 'required' => $required];
+		$userId = ['type' => 'string', 'minLength' => 1, 'maxLength' => 64, 'description' => 'Nextcloud user id, for example from a card\'s assignedUsers.'];
 
 		return [
 			new ToolDefinition('list_boards', 'List boards', 'List the user\'s Deck boards.', $object([], []), readOnly: true),
@@ -120,6 +124,18 @@ class DeckToolProvider implements IToolProvider {
 				$object(['cardId' => $cardId, 'commentId' => $id('Comment id from deck_list_comments.')], ['cardId', 'commentId']),
 				destructive: true,
 			),
+			new ToolDefinition(
+				'assign_user', 'Assign a user to a card',
+				'Assign a user to a card. The user must be able to reach the board; Deck notifies them. Assigning someone already assigned changes nothing.',
+				$object(['cardId' => $cardId, 'userId' => $userId], ['cardId', 'userId']),
+				idempotent: true,
+			),
+			new ToolDefinition(
+				'unassign_user', 'Remove a user from a card',
+				'Remove a user\'s assignment from a card. Removing someone not assigned changes nothing.',
+				$object(['cardId' => $cardId, 'userId' => $userId], ['cardId', 'userId']),
+				idempotent: true,
+			),
 		];
 	}
 
@@ -131,7 +147,7 @@ class DeckToolProvider implements IToolProvider {
 			'list_cards' => ['board', self::int($arguments, 'boardId')],
 			'create_card' => ['stack', self::int($arguments, 'stackId')],
 			'update_card', 'move_card', 'delete_card' => ['card', self::int($arguments, 'id')],
-			'list_comments', 'add_comment', 'update_comment', 'delete_comment' => ['card', self::int($arguments, 'cardId')],
+			'list_comments', 'add_comment', 'update_comment', 'delete_comment', 'assign_user', 'unassign_user' => ['card', self::int($arguments, 'cardId')],
 			default => ['board', 0],
 		};
 		try {
@@ -146,6 +162,8 @@ class DeckToolProvider implements IToolProvider {
 				'add_comment' => $this->addComment($id, $arguments, $zone),
 				'update_comment' => $this->updateComment($id, self::int($arguments, 'commentId'), $arguments, $zone),
 				'delete_comment' => $this->deleteComment($id, self::int($arguments, 'commentId')),
+				'assign_user' => $this->assign($id, self::userId($arguments), true, $zone),
+				'unassign_user' => $this->assign($id, self::userId($arguments), false, $zone),
 				default => throw new InvalidToolArgumentException('Unknown tool: ' . $name),
 			};
 		} catch (DoesNotExistException) {
@@ -264,6 +282,35 @@ class DeckToolProvider implements IToolProvider {
 		return ToolResult::data(['deleted' => $id]);
 	}
 
+	/**
+	 * Assigns or removes a user. Idempotent: a user already in the wanted state leaves the card as it
+	 * is, instead of Deck's "already assigned" or "no assignment" error.
+	 */
+	private function assign(int $cardId, string $userId, bool $assign, \DateTimeZone $zone): ToolResult {
+		$card = $this->cards->find($cardId);
+		$assigned = in_array($userId, self::fields($card, $zone)['assignedUsers'], true);
+		if ($assign === $assigned) {
+			return $this->cardResult($cardId, $zone, $card);
+		}
+		if ($assign) {
+			$this->assignments->assignUser($cardId, $userId);
+		} else {
+			$this->assignments->unassignUser($cardId, $userId);
+		}
+		return $this->cardResult($cardId, $zone);
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private static function userId(array $arguments): string {
+		$userId = self::string($arguments, 'userId');
+		if ($userId === null || trim($userId) === '') {
+			throw new InvalidToolArgumentException($userId === null ? 'Missing required argument: userId' : 'userId must not be empty');
+		}
+		return $userId;
+	}
+
 	private function listComments(int $cardId, mixed $limit, \DateTimeZone $zone): ToolResult {
 		if (!is_int($limit) || $limit < 1 || $limit > 200) {
 			throw new InvalidToolArgumentException('limit must be an integer from 1 to 200');
@@ -345,19 +392,30 @@ class DeckToolProvider implements IToolProvider {
 		];
 	}
 
-	private function cardResult(int $id, \DateTimeZone $zone): ToolResult {
-		return ToolResult::data(self::fields($this->cards->find($id), $zone));
+	private function cardResult(int $id, \DateTimeZone $zone, ?Card $card = null): ToolResult {
+		return ToolResult::data(self::fields($card ?? $this->cards->find($id), $zone));
 	}
 
 	/**
-	 * @return array{id: int, stackId: int, title: string, description: ?string, duedate: ?string, done: bool, archived: bool, labels: list<string>}
+	 * @return array{id: int, stackId: int, title: string, description: ?string, duedate: ?string, done: bool, archived: bool, labels: list<string>, assignedUsers: list<string>}
 	 */
 	private static function fields(Card $card, \DateTimeZone $zone): array {
+		$json = $card->jsonSerialize();
 		$labels = [];
-		foreach ((array)($card->jsonSerialize()['labels'] ?? []) as $label) {
+		foreach ((array)($json['labels'] ?? []) as $label) {
 			$label = $label instanceof \JsonSerializable ? $label->jsonSerialize() : $label;
 			if (is_array($label) && is_string($label['title'] ?? null)) {
 				$labels[] = $label['title'];
+			}
+		}
+		// Users only: Deck also assigns groups (type 1) and teams (type 7), which these tools do not.
+		$assignedUsers = [];
+		foreach ((array)($json['assignedUsers'] ?? []) as $assignment) {
+			$assignment = $assignment instanceof \JsonSerializable ? $assignment->jsonSerialize() : $assignment;
+			$participant = is_array($assignment) ? ($assignment['participant'] ?? null) : null;
+			$participant = $participant instanceof \JsonSerializable ? $participant->jsonSerialize() : $participant;
+			if (is_array($assignment) && (int)($assignment['type'] ?? -1) === 0 && is_array($participant) && is_string($participant['uid'] ?? null)) {
+				$assignedUsers[] = $participant['uid'];
 			}
 		}
 		$description = $card->getDescription();
@@ -370,6 +428,7 @@ class DeckToolProvider implements IToolProvider {
 			'done' => $card->getDone() !== null,
 			'archived' => $card->getArchived(),
 			'labels' => $labels,
+			'assignedUsers' => $assignedUsers,
 		];
 	}
 
