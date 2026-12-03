@@ -58,6 +58,11 @@ jobs:
         with:
           # Build from the pull request's head commit, not the merge commit.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Check appinfo/info.xml against the app store schema
+        run: |
+          command -v xmllint >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q libxml2-utils; }
+          curl -fsSL --retry 3 https://apps.nextcloud.com/schema/apps/info.xsd -o "$RUNNER_TEMP/info.xsd"
+          xmllint --noout --schema "$RUNNER_TEMP/info.xsd" appinfo/info.xml
       - name: Build the package
         run: ./scripts/package.sh HEAD
       - name: Install the package and run the smoke test

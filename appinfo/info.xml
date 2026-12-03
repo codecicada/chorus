@@ -7,7 +7,6 @@
       xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
     <id>chorus</id>
     <name>Chorus</name>
-    <namespace>Chorus</namespace>
     <summary>Let AI agents use your Nextcloud apps through the Model Context Protocol (MCP)</summary>
     <description><![CDATA[
 Chorus turns your Nextcloud into an MCP server. Claude, ChatGPT and other MCP clients can then
@@ -21,10 +20,11 @@ sign-in and the permission checks.
     <version>0.15.0</version>
     <licence>agpl</licence>
     <author homepage="https://github.com/codecicada/chorus">Chorus contributors</author>
-    <bugs>https://github.com/codecicada/chorus/issues</bugs>
-    <repository>https://github.com/codecicada/chorus</repository>
+    <namespace>Chorus</namespace>
     <category>integration</category>
     <category>tools</category>
+    <bugs>https://github.com/codecicada/chorus/issues</bugs>
+    <repository>https://github.com/codecicada/chorus</repository>
 
     <dependencies>
         <php min-version="8.2"/>
