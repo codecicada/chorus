@@ -7,10 +7,10 @@ See [GOVERNANCE.md](GOVERNANCE.md) for what each role means.
 | Name | GitHub |
 |---|---|
 | Yannick Lescure | [@yannicklescure](https://github.com/yannicklescure) |
+| Georges Chami | [@gchami](https://github.com/gchami) |
 
-Chorus is looking for a second core maintainer. Until then, the no-self-merge rule in
-GOVERNANCE.md does not apply yet, and the one core maintainer may approve an OpenSpec change or a
-change to GOVERNANCE.md alone.
+With two core maintainers, the rules in GOVERNANCE.md apply in full: nobody merges their own pull
+request, and an OpenSpec change or a change to GOVERNANCE.md needs both core maintainers.
 
 ## Provider maintainers
 
