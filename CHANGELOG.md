@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.15.0 - 2026-12-02
+
 ### Added
 
 - The fallback grant, for apps without any grant, is a setting: `read` as before, or `none`, so
