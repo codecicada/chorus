@@ -5,6 +5,12 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Deck: `deck_assign_user` and `deck_unassign_user` assign a user to a card, or remove them, by
+  card id and user id, through Deck's own checks and notifications. Both are idempotent. Every
+  card result, and `deck_list_cards`, now carries `assignedUsers`, the assigned user ids.
+
 ## 0.15.3 - 2026-12-03
 
 ### Fixed

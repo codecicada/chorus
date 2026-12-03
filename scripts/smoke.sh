@@ -566,6 +566,19 @@ tool 84 deck_delete_comment "{\"cardId\":$CARD_ID,\"commentId\":$REPLY_ID}" \
 tool 85 deck_list_comments "{\"cardId\":$CARD_ID}" | jq -e --argjson a "$COMMENT_ID" '.structuredContent.items | map(.id) == [$a]' >/dev/null \
 	|| fail "a deleted comment must not be listed"
 echo "ok   deck comments: add, reply, list, update, delete"
+tool 86 deck_assign_user "{\"cardId\":$CARD_ID,\"userId\":\"$NC_USER\"}" | jq -e --arg u "$NC_USER" '.structuredContent.assignedUsers == [$u]' >/dev/null \
+	|| fail "deck_assign_user must assign the user"
+tool 87 deck_assign_user "{\"cardId\":$CARD_ID,\"userId\":\"$NC_USER\"}" | jq -e --arg u "$NC_USER" '(.isError | not) and .structuredContent.assignedUsers == [$u]' >/dev/null \
+	|| fail "deck_assign_user again must return the card unchanged"
+tool 88 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -e --argjson c "$CARD_ID" --arg u "$NC_USER" '[.structuredContent.items[].cards[] | select(.id == $c)][0].assignedUsers == [$u]' >/dev/null \
+	|| fail "deck_list_cards must show the assigned user"
+tool 89 deck_assign_user "{\"cardId\":$CARD_ID,\"userId\":\"$SMOKE_USER\"}" | jq -e '.isError == true and .content[0].text == "The user is not part of the board"' >/dev/null \
+	|| fail "deck_assign_user must refuse a user who cannot reach the board"
+tool 78 deck_unassign_user "{\"cardId\":$CARD_ID,\"userId\":\"$NC_USER\"}" | jq -e '.structuredContent.assignedUsers == []' >/dev/null \
+	|| fail "deck_unassign_user must remove the user"
+tool 79 deck_unassign_user "{\"cardId\":$CARD_ID,\"userId\":\"$NC_USER\"}" | jq -e '(.isError | not) and .structuredContent.assignedUsers == []' >/dev/null \
+	|| fail "deck_unassign_user again must return the card unchanged"
+echo "ok   deck_assign_user and deck_unassign_user, idempotent; a user off the board is refused"
 
 tool 77 deck_delete_card "{\"id\":$CARD_ID}" | jq -e --argjson c "$CARD_ID" '.structuredContent.deleted == $c' >/dev/null || fail "deck_delete_card"
 tool 78 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -e '[.structuredContent.items[].cards[]] == []' >/dev/null \

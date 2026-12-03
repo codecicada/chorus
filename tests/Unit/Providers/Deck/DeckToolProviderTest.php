@@ -16,7 +16,9 @@ use OCA\Chorus\Provider\ToolContext;
 use OCA\Chorus\Providers\Deck\DeckToolProvider;
 use OCA\Chorus\Tools\SchemaValidator;
 use OCA\Deck\Db\Card;
+use OCA\Deck\BadRequestException;
 use OCA\Deck\NoPermissionException;
+use OCA\Deck\Service\AssignmentService;
 use OCA\Deck\Service\BoardService;
 use OCA\Deck\Service\CardService;
 use OCA\Deck\Service\CommentService;
@@ -34,6 +36,7 @@ class DeckToolProviderTest extends TestCase {
 	private StackService&MockObject $stacks;
 	private CardService&MockObject $cards;
 	private CommentService&MockObject $comments;
+	private AssignmentService&MockObject $assignments;
 	private DeckToolProvider $provider;
 	private ToolContext $context;
 	private string $userZone = 'UTC';
@@ -43,12 +46,13 @@ class DeckToolProviderTest extends TestCase {
 		$this->stacks = $this->createMock(StackService::class);
 		$this->cards = $this->createMock(CardService::class);
 		$this->comments = $this->createMock(CommentService::class);
+		$this->assignments = $this->createMock(AssignmentService::class);
 		$user = $this->createMock(IUser::class);
 		$user->method('getUID')->willReturn('alice');
 		$this->context = new ToolContext($user);
 		$zone = $this->createMock(IDateTimeZone::class);
 		$zone->method('getTimeZone')->willReturnCallback(fn ($timestamp, ?string $userId): \DateTimeZone => new \DateTimeZone($userId === 'alice' ? $this->userZone : 'UTC'));
-		$this->provider = new DeckToolProvider($this->boards, $this->stacks, $this->cards, $zone, $this->comments);
+		$this->provider = new DeckToolProvider($this->boards, $this->stacks, $this->cards, $zone, $this->comments, $this->assignments);
 	}
 
 	/**
@@ -66,7 +70,7 @@ class DeckToolProviderTest extends TestCase {
 		};
 	}
 
-	private function card(int $id, string $title, int $stackId = 10, ?string $description = null, ?string $duedate = null, ?string $done = null, bool $archived = false, array $labels = [], ?string $startdate = null, ?string $color = null): Card&MockObject {
+	private function card(int $id, string $title, int $stackId = 10, ?string $description = null, ?string $duedate = null, ?string $done = null, bool $archived = false, array $labels = [], ?string $startdate = null, ?string $color = null, array $assigned = []): Card&MockObject {
 		$card = $this->createMock(Card::class);
 		$card->method('getId')->willReturn($id);
 		$card->method('getTitle')->willReturn($title);
@@ -80,7 +84,9 @@ class DeckToolProviderTest extends TestCase {
 		$card->method('getColor')->willReturn($color);
 		$card->method('getDone')->willReturn($done === null ? null : new DateTimeImmutable($done));
 		$card->method('getArchived')->willReturn($archived);
-		$card->method('jsonSerialize')->willReturn(['id' => $id, 'labels' => array_map(fn (string $t): \JsonSerializable => $this->json(['title' => $t]), $labels)]);
+		// As Deck serializes them: an assignment with its participant, type 0 a user, 1 a group.
+		$assignedUsers = array_map(fn (array $a): \JsonSerializable => $this->json(['participant' => $this->json(['uid' => $a[0], 'displayname' => ucfirst($a[0]), 'type' => $a[1]]), 'cardId' => $id, 'type' => $a[1]]), $assigned);
+		$card->method('jsonSerialize')->willReturn(['id' => $id, 'labels' => array_map(fn (string $t): \JsonSerializable => $this->json(['title' => $t]), $labels), 'assignedUsers' => $assignedUsers]);
 		return $card;
 	}
 
@@ -128,6 +134,8 @@ class DeckToolProviderTest extends TestCase {
 			'add_comment' => [false, false],
 			'update_comment' => [false, true],
 			'delete_comment' => [false, true],
+			'assign_user' => [false, false],
+			'unassign_user' => [false, false],
 		], $hints);
 	}
 
@@ -138,7 +146,7 @@ class DeckToolProviderTest extends TestCase {
 				$allowed[] = $tool->name;
 			}
 		}
-		$this->assertSame(['list_boards', 'list_cards', 'create_card', 'move_card', 'list_comments', 'add_comment'], $allowed);
+		$this->assertSame(['list_boards', 'list_cards', 'create_card', 'move_card', 'list_comments', 'add_comment', 'assign_user', 'unassign_user'], $allowed);
 	}
 
 	public function testListBoardsSkipsDeletedBoards(): void {
@@ -161,7 +169,7 @@ class DeckToolProviderTest extends TestCase {
 		$this->assertSame(['To do', 'Done'], array_column($items, 'title'));
 		$this->assertSame([[
 			'id' => 5, 'stackId' => 10, 'title' => 'Write spec', 'description' => 'draft',
-			'duedate' => '2026-12-10T00:00:00+00:00', 'done' => false, 'archived' => false, 'labels' => ['Work'],
+			'duedate' => '2026-12-10T00:00:00+00:00', 'done' => false, 'archived' => false, 'labels' => ['Work'], 'assignedUsers' => [],
 		]], $items[0]['cards']);
 		$this->assertSame([], $items[1]['cards']);
 	}
@@ -346,5 +354,65 @@ class DeckToolProviderTest extends TestCase {
 	public function testDeleteMapsNoPermission(): void {
 		$this->cards->method('delete')->willThrowException(new NoPermissionException('Permission denied'));
 		$this->assertRefused('Not permitted: card 5', 'delete_card', ['id' => 5]);
+	}
+
+	// Requirement: Assign users to a card
+
+	public function testAssignmentToolsAreIdempotent(): void {
+		$idempotent = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if (in_array($tool->name, ['assign_user', 'unassign_user'], true)) {
+				$idempotent[$tool->name] = $tool->idempotent;
+			}
+		}
+		$this->assertSame(['assign_user' => true, 'unassign_user' => true], $idempotent);
+	}
+
+	public function testCardsCarryTheirAssignedUsersOnly(): void {
+		$this->cards->method('find')->with(7)->willReturn($this->card(7, 'Write spec', assigned: [['alice', 0], ['staff', 1], ['bob', 0]]));
+		$this->assignments->expects($this->never())->method('assignUser');
+
+		// alice is already assigned: the card comes back unchanged, without asking Deck.
+		$result = $this->call('assign_user', ['cardId' => 7, 'userId' => 'alice'])['structuredContent'];
+		$this->assertSame(['alice', 'bob'], $result['assignedUsers']);
+	}
+
+	public function testAssignAUser(): void {
+		$before = $this->card(7, 'Write spec');
+		$after = $this->card(7, 'Write spec', assigned: [['bob', 0]]);
+		$this->cards->method('find')->with(7)->willReturnOnConsecutiveCalls($before, $after);
+		$this->assignments->expects($this->once())->method('assignUser')->with(7, 'bob');
+
+		$this->assertSame(['bob'], $this->call('assign_user', ['cardId' => 7, 'userId' => 'bob'])['structuredContent']['assignedUsers']);
+	}
+
+	public function testUnassignAUser(): void {
+		$before = $this->card(7, 'Write spec', assigned: [['bob', 0]]);
+		$after = $this->card(7, 'Write spec');
+		$this->cards->method('find')->with(7)->willReturnOnConsecutiveCalls($before, $after);
+		$this->assignments->expects($this->once())->method('unassignUser')->with(7, 'bob');
+
+		$this->assertSame([], $this->call('unassign_user', ['cardId' => 7, 'userId' => 'bob'])['structuredContent']['assignedUsers']);
+	}
+
+	public function testUnassignAnAbsentUserReturnsTheCard(): void {
+		$this->cards->method('find')->with(7)->willReturn($this->card(7, 'Write spec', assigned: [['alice', 0]]));
+		$this->assignments->expects($this->never())->method('unassignUser');
+
+		$this->assertSame(['alice'], $this->call('unassign_user', ['cardId' => 7, 'userId' => 'bob'])['structuredContent']['assignedUsers']);
+	}
+
+	public function testDecksRefusalReachesTheClient(): void {
+		$this->cards->method('find')->with(7)->willReturn($this->card(7, 'Write spec'));
+		$this->assignments->method('assignUser')->willThrowException(new BadRequestException('The user is not part of the board'));
+
+		$this->assertRefused('The user is not part of the board', 'assign_user', ['cardId' => 7, 'userId' => 'mallory']);
+	}
+
+	public function testAssignOnAnUnknownCard(): void {
+		$this->cards->method('find')->willThrowException(new NoPermissionException('Permission denied'));
+
+		$this->assertRefused('Not permitted: card 999999', 'assign_user', ['cardId' => 999999, 'userId' => 'bob']);
+		$this->assertRefused('Missing required argument: userId', 'assign_user', ['cardId' => 7]);
 	}
 }
