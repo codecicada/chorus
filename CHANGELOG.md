@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.15.3 - 2026-12-03
+
 ### Fixed
 
 - Log messages about a provider name its app: a failing tool was logged as
