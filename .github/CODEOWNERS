@@ -4,20 +4,20 @@
 # Core maintainers own everything by default. Each provider folder names its own maintainers.
 # Keep this file in step with MAINTAINERS.md.
 
-*                       @yannicklescure
+*                       @yannicklescure @gchami
 
 # The provider contract: changes need an OpenSpec change (see GOVERNANCE.md).
-/lib/Provider/          @yannicklescure
+/lib/Provider/          @yannicklescure @gchami
 
 # Providers
-/lib/Providers/Files/   @yannicklescure
-/lib/Providers/Calendar/ @yannicklescure
-/lib/Providers/Contacts/ @yannicklescure
-/lib/Providers/Notes/   @yannicklescure
-/lib/Providers/Deck/    @yannicklescure
-/lib/Providers/Talk/    @yannicklescure
-/lib/Providers/News/    @yannicklescure
-/lib/Providers/Whiteboard/ @yannicklescure
-/lib/Providers/Collectives/ @yannicklescure
-/lib/Providers/Shares/   @yannicklescure
-/lib/Providers/SystemTags/ @yannicklescure
+/lib/Providers/Files/   @yannicklescure @gchami
+/lib/Providers/Calendar/ @yannicklescure @gchami
+/lib/Providers/Contacts/ @yannicklescure @gchami
+/lib/Providers/Notes/   @yannicklescure @gchami
+/lib/Providers/Deck/    @yannicklescure @gchami
+/lib/Providers/Talk/    @yannicklescure @gchami
+/lib/Providers/News/    @yannicklescure @gchami
+/lib/Providers/Whiteboard/ @yannicklescure @gchami
+/lib/Providers/Collectives/ @yannicklescure @gchami
+/lib/Providers/Shares/   @yannicklescure @gchami
+/lib/Providers/SystemTags/ @yannicklescure @gchami
