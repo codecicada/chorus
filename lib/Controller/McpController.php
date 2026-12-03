@@ -22,6 +22,7 @@ use OCP\AppFramework\Http\Attribute\PublicPage;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
+use OCP\IUser;
 use OCP\Security\ITrustedDomainHelper;
 
 /**
@@ -49,7 +50,15 @@ class McpController extends Controller {
 		if ($user instanceof Response) {
 			return $user;
 		}
+		try {
+			return $this->serve($user);
+		} finally {
+			// A token sign-in holds the user in this request's session; it must not outlive the request.
+			$this->signIn->end();
+		}
+	}
 
+	private function serve(IUser $user): Response {
 		// The MCP spec requires an Origin check against DNS rebinding. It runs after sign-in, so an
 		// unauthenticated request gets 401 whatever its Origin.
 		$origin = $this->request->getHeader('Origin');
