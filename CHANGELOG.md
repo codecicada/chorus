@@ -5,6 +5,20 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.17.1 - 2026-12-05
+
+### Security
+
+- OAuth: a client's redirect URI is accepted only in a plain form that browsers and Chorus read
+  the same way. A URI with a backslash or user info in its authority could make the consent
+  page name a different host than the one the browser was sent to with the code
+  ([GHSA-3w5r-hrmh-gvhm](https://github.com/codecicada/chorus/security/advisories/GHSA-3w5r-hrmh-gvhm)).
+  Authorization requests check stored redirect URIs against the same rules.
+- Shares: a reshare made or changed with `files_sharing_share` or `files_sharing_update_share`
+  now keeps the "download disabled" and "hide download" restrictions of the share it comes from,
+  as in Nextcloud's own sharing API
+  ([GHSA-4w84-pxgq-m2j6](https://github.com/codecicada/chorus/security/advisories/GHSA-4w84-pxgq-m2j6)).
+
 ## 0.17.0 - 2026-12-05
 
 ### Added
