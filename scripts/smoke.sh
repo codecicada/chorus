@@ -182,6 +182,8 @@ cleanup() {
 		"$NC_URL/remote.php/dav/files/$NC_USER/$BOARD" 2>/dev/null || true
 	[ -z "${NEWS_FEED_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/index.php/apps/news/api/v1-3/feeds/$NEWS_FEED_ID" 2>/dev/null || true
+	[ -z "${NEWS_FOLDER:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+		"$NC_URL/index.php/apps/news/api/v1-3/folders/$NEWS_FOLDER" 2>/dev/null || true
 	[ -z "${NEWS_FILE:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/remote.php/dav/files/$NC_USER/$NEWS_FILE" 2>/dev/null || true
 	# Put allow_local_remote_servers back as the News checks found it.
@@ -655,9 +657,10 @@ tool 101 spreed_send_message "{\"token\":\"$TALK_TOKEN\",\"message\":\"Hi\"}" \
 echo "ok   spreed tools refuse an unknown token and a read-only conversation"
 
 # --- News provider (spec: news-provider) ------------------------------------------------------
-occ chorus:grant:set news write --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set news"
-# The tools do not subscribe, so the check subscribes over News's API to a two-item feed that this
-# Nextcloud serves itself, from a public share link. Nextcloud refuses to fetch local addresses
+# delete, for news_delete_feed and news_delete_folder.
+occ chorus:grant:set news delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set news"
+# news_add_feed subscribes to a two-item feed that this Nextcloud serves itself, from a public
+# share link. Nextcloud refuses to fetch local addresses
 # unless allow_local_remote_servers is set; the cleanup trap puts it back.
 NEWS_LOCAL=$(occ config:system:get allow_local_remote_servers 2>/dev/null) || NEWS_LOCAL=unset
 occ config:system:set allow_local_remote_servers --value true --type boolean >/dev/null \
@@ -673,10 +676,13 @@ printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
 NEWS_SHARE=$(curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json' \
 	--data "path=/$NEWS_FILE" --data shareType=3 "$NC_URL/ocs/v2.php/apps/files_sharing/api/v1/shares" | jq -r '.ocs.data.token // empty')
 [ -n "$NEWS_SHARE" ] || fail "could not share the smoke feed by link"
-NEWS_FEED_ID=$(curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'Content-Type: application/json' \
-	--data "{\"url\":\"http://localhost/s/$NEWS_SHARE/download\"}" "$NC_URL/index.php/apps/news/api/v1-3/feeds" \
-	| jq -r '.feeds[0].id // empty')
-[ -n "$NEWS_FEED_ID" ] || fail "could not subscribe to the smoke feed over News's API"
+NEWS_URL="http://localhost/s/$NEWS_SHARE/download"
+ADDED=$(tool 109 news_add_feed "{\"url\":\"$NEWS_URL\"}")
+NEWS_FEED_ID=$(printf '%s' "$ADDED" | jq -r '.structuredContent.id // empty')
+[ -n "$NEWS_FEED_ID" ] || fail "news_add_feed: $ADDED"
+printf '%s' "$ADDED" | jq -e '.structuredContent | .title == "Chorus smoke feed" and .folderId == null and .unread == 2' >/dev/null \
+	|| fail "news_add_feed must return the feed with its two unread items: $ADDED"
+echo "ok   news_add_feed"
 
 tool 110 news_list_feeds '{}' \
 	| jq -e --argjson f "$NEWS_FEED_ID" '.structuredContent | (.feeds | map(select(.id == $f and .title == "Chorus smoke feed" and .unread == 2)) | length == 1) and (.newestItemId | type == "number")' >/dev/null \
@@ -719,6 +725,48 @@ tool 124 news_mark_read "{\"itemIds\":[$NEWER,999999]}" \
 	| jq -e '.isError == true and .content[0].text == "Not found: item 999999"' >/dev/null \
 	|| fail "an unknown item must give Not found"
 echo "ok   news tools refuse an unknown item"
+
+tool 125 news_add_feed "{\"url\":\"$NEWS_URL\"}" \
+	| jq -e --arg u "$NEWS_URL" '.isError == true and .content[0].text == "Feed already exists: \($u)"' >/dev/null \
+	|| fail "news_add_feed must refuse a feed the user has"
+tool 125 news_add_feed '{"url":"http://localhost/status.php"}' \
+	| jq -e '.isError == true and .content[0].text == "No feed found at http://localhost/status.php"' >/dev/null \
+	|| fail "news_add_feed must refuse an address without a feed"
+echo "ok   news_add_feed refuses a feed the user has and an address without a feed"
+
+NEWS_FOLDER=$(tool 126 news_create_folder '{"name":"Chorus smoke"}' | jq -r '.structuredContent.id // empty')
+[ -n "$NEWS_FOLDER" ] || fail "news_create_folder"
+tool 126 news_rename_folder "{\"folderId\":$NEWS_FOLDER,\"name\":\"Chorus smoke folder\"}" \
+	| jq -e '.structuredContent.name == "Chorus smoke folder"' >/dev/null || fail "news_rename_folder"
+tool 127 news_move_feed "{\"feedId\":$NEWS_FEED_ID,\"folderId\":$NEWS_FOLDER}" \
+	| jq -e --argjson f "$NEWS_FOLDER" '.structuredContent.folderId == $f' >/dev/null || fail "news_move_feed into the folder"
+tool 127 news_list_feeds '{}' \
+	| jq -e --argjson f "$NEWS_FOLDER" --argjson d "$NEWS_FEED_ID" '.structuredContent | (.folders | map(select(.id == $f and .name == "Chorus smoke folder")) | length == 1) and (.feeds | map(select(.id == $d)) | .[0].folderId == $f)' >/dev/null \
+	|| fail "news_list_feeds must list the renamed folder and the moved feed"
+tool 127 news_move_feed "{\"feedId\":$NEWS_FEED_ID,\"folderId\":null}" \
+	| jq -e '.structuredContent.folderId == null' >/dev/null || fail "news_move_feed out of the folder"
+tool 128 news_rename_feed "{\"feedId\":$NEWS_FEED_ID,\"title\":\"Chorus smoke renamed\"}" \
+	| jq -e '.structuredContent.title == "Chorus smoke renamed"' >/dev/null || fail "news_rename_feed"
+tool 128 news_move_feed "{\"feedId\":$NEWS_FEED_ID,\"folderId\":999999}" \
+	| jq -e '.isError == true and .content[0].text == "Not found: folder 999999"' >/dev/null \
+	|| fail "news_move_feed must refuse an unknown folder"
+echo "ok   news_create_folder, news_rename_folder, news_move_feed, news_rename_feed"
+
+# A second subscription to the same file, in the folder: deleting the folder takes the feed along.
+NEWS_SECOND=$(tool 129 news_add_feed "{\"url\":\"$NEWS_URL?second\",\"folderId\":$NEWS_FOLDER}" | jq -r '.structuredContent.id // empty')
+[ -n "$NEWS_SECOND" ] || fail "news_add_feed into a folder"
+tool 129 news_delete_folder "{\"folderId\":$NEWS_FOLDER}" | jq -e --argjson f "$NEWS_FOLDER" '.structuredContent.deleted == $f' >/dev/null \
+	|| fail "news_delete_folder"
+tool 129 news_list_feeds '{}' \
+	| jq -e --argjson f "$NEWS_FOLDER" --argjson s "$NEWS_SECOND" '.structuredContent | (.folders | map(.id) | index($f) == null) and (.feeds | map(.id) | index($s) == null)' >/dev/null \
+	|| fail "news_delete_folder must delete the folder and its feed"
+NEWS_FOLDER=
+tool 129 news_delete_feed "{\"feedId\":$NEWS_FEED_ID}" | jq -e --argjson d "$NEWS_FEED_ID" '.structuredContent.deleted == $d' >/dev/null \
+	|| fail "news_delete_feed"
+tool 129 news_list_items '{"unreadOnly":false}' | jq -e --argjson d "$NEWS_FEED_ID" '.structuredContent.items | map(select(.feedId == $d)) == []' >/dev/null \
+	|| fail "news_delete_feed must delete the feed's items"
+NEWS_FEED_ID=
+echo "ok   news_delete_folder takes its feeds along; news_delete_feed its items"
 
 # --- Whiteboard provider (spec: whiteboard-provider) ------------------------------------------
 occ chorus:grant:set whiteboard write --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set whiteboard"

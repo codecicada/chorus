@@ -24,7 +24,7 @@ foreach (['Exceptions/RoomNotFoundException', 'Exceptions/ParticipantNotFoundExc
 	require_once __DIR__ . '/stubs/OCA/Talk/' . $stub . '.php';
 }
 // Stubs of the News app; the News provider mocks them. Exceptions first: later stubs throw them.
-foreach (['Service/Exceptions/ServiceException', 'Service/Exceptions/ServiceNotFoundException', 'Db/ListType', 'Db/Item', 'Db/Feed', 'Db/Folder', 'Service/ItemServiceV2', 'Service/FeedServiceV2', 'Service/FolderServiceV2'] as $stub) {
+foreach (['Service/Exceptions/ServiceException', 'Service/Exceptions/ServiceNotFoundException', 'Service/Exceptions/ServiceConflictException', 'Db/ListType', 'Db/Item', 'Db/Feed', 'Db/Folder', 'Service/ItemServiceV2', 'Service/FeedServiceV2', 'Service/FolderServiceV2'] as $stub) {
 	require_once __DIR__ . '/stubs/OCA/News/' . $stub . '.php';
 }
 // Stubs of the Collectives app; the Collectives provider mocks them. Exceptions first.

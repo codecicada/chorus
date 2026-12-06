@@ -18,6 +18,7 @@ use OCA\News\Db\Feed;
 use OCA\News\Db\Folder;
 use OCA\News\Db\Item;
 use OCA\News\Db\ListType;
+use OCA\News\Service\Exceptions\ServiceConflictException;
 use OCA\News\Service\Exceptions\ServiceNotFoundException;
 use OCA\News\Service\FeedServiceV2;
 use OCA\News\Service\FolderServiceV2;
@@ -108,7 +109,7 @@ class NewsToolProviderTest extends TestCase {
 		}
 	}
 
-	public function testPublishesSixToolsWithHonestHints(): void {
+	public function testPublishesThirteenToolsWithHonestHints(): void {
 		$hints = [];
 		foreach ($this->provider->getTools($this->context) as $tool) {
 			$hints[$tool->name] = [$tool->readOnly, $tool->destructive, $tool->idempotent];
@@ -120,12 +121,19 @@ class NewsToolProviderTest extends TestCase {
 			'mark_read' => [false, false, true],
 			'mark_unread' => [false, false, true],
 			'set_starred' => [false, false, true],
+			'add_feed' => [false, false, false],
+			'rename_feed' => [false, false, true],
+			'move_feed' => [false, false, true],
+			'delete_feed' => [false, true, false],
+			'create_folder' => [false, false, false],
+			'rename_folder' => [false, false, true],
+			'delete_folder' => [false, true, false],
 		], $hints);
 	}
 
-	public function testAWriteGrantAllowsEveryTool(): void {
+	public function testAWriteGrantAllowsEveryToolButTheDeletes(): void {
 		foreach ($this->provider->getTools($this->context) as $tool) {
-			$this->assertTrue(Level::Write->allows(Level::forTool($tool)), $tool->name);
+			$this->assertSame(!in_array($tool->name, ['delete_feed', 'delete_folder'], true), Level::Write->allows(Level::forTool($tool)), $tool->name);
 		}
 	}
 
@@ -258,5 +266,125 @@ class NewsToolProviderTest extends TestCase {
 		$this->items->expects($this->exactly(2))->method('star')->willReturnCallback(fn (string $user, int $id, bool $starred): Item => $this->item($id, starred: $starred));
 		$this->assertSame(['marked' => 2], $this->call('set_starred', ['itemIds' => [1, 2], 'starred' => true])['structuredContent']);
 		$this->assertRefused('Missing required argument: starred', 'set_starred', ['itemIds' => [1]]);
+	}
+
+	/**
+	 * The feeds findAllForUser returns, by id, so a tool's result is the feed as list_feeds lists it.
+	 */
+	private function userFeeds(Feed ...$feeds): void {
+		$this->feeds->method('findAllForUser')->with('alice')->willReturn($feeds);
+	}
+
+	public function testAddAFeedAsNewsApiDoes(): void {
+		$created = $this->feed(7, 'Chorus smoke feed');
+		$this->feeds->expects($this->once())->method('purgeDeleted')->with('alice', $this->greaterThan(time() - 700));
+		$this->feeds->expects($this->once())->method('create')->with('alice', 'https://example.com/rss', null)->willReturn($created);
+		$this->feeds->expects($this->once())->method('fetch')->with($created)->willReturn($created);
+		$this->userFeeds($this->feed(1, 'Other'), $this->feed(7, 'Chorus smoke feed', unread: 2));
+		$this->assertSame(
+			['id' => 7, 'title' => 'Chorus smoke feed', 'url' => 'https://example.com/feed7', 'link' => 'https://example.com/', 'folderId' => null, 'unread' => 2, 'lastUpdateError' => null],
+			$this->call('add_feed', ['url' => 'https://example.com/rss'])['structuredContent'],
+		);
+	}
+
+	public function testAddAFeedIntoAFolder(): void {
+		$created = $this->feed(7, 'Feed', 3);
+		$this->folders->expects($this->once())->method('find')->with('alice', 3)->willReturn($this->folder(3, 'Tech'));
+		$this->feeds->expects($this->once())->method('create')->with('alice', 'http://example.com/rss', 3)->willReturn($created);
+		$this->feeds->method('fetch')->willReturn($created);
+		$this->userFeeds($this->feed(7, 'Feed', 3));
+		$this->assertSame(3, $this->call('add_feed', ['url' => 'http://example.com/rss', 'folderId' => 3])['structuredContent']['folderId']);
+	}
+
+	public function testAddAFeedTheUserHas(): void {
+		$this->feeds->method('create')->willThrowException(new ServiceConflictException('Feed with this URL exists'));
+		$this->assertRefused('Feed already exists: https://example.com/rss', 'add_feed', ['url' => 'https://example.com/rss']);
+	}
+
+	public function testAddAnAddressWithoutAFeed(): void {
+		$this->feeds->method('create')->willThrowException(new ServiceNotFoundException('Failed to fetch feed'));
+		$this->assertRefused('No feed found at https://example.com/', 'add_feed', ['url' => 'https://example.com/']);
+	}
+
+	public function testAddOnlyHttpAddresses(): void {
+		$this->feeds->expects($this->never())->method('create');
+		foreach (['file:///etc/passwd', 'ftp://example.com/rss', 'example.com/rss'] as $url) {
+			$this->assertRefused('url must be an http or https URL', 'add_feed', ['url' => $url]);
+		}
+	}
+
+	public function testAnUnknownFolderAddsAndMovesNothing(): void {
+		$this->folders->method('find')->willThrowException(new ServiceNotFoundException('nope'));
+		$this->feeds->expects($this->never())->method('create');
+		$this->feeds->expects($this->never())->method('update');
+		$this->assertRefused('Not found: folder 999999', 'add_feed', ['url' => 'https://example.com/rss', 'folderId' => 999999]);
+		$this->assertRefused('Not found: folder 999999', 'move_feed', ['feedId' => 7, 'folderId' => 999999]);
+	}
+
+	public function testRenameAFeed(): void {
+		$feed = $this->feed(7, 'Old');
+		$feed->expects($this->once())->method('setTitle')->with('New')->willReturnSelf();
+		$this->feeds->method('find')->with('alice', 7)->willReturn($feed);
+		$this->feeds->expects($this->once())->method('update')->with('alice', $feed)->willReturn($feed);
+		$this->userFeeds($this->feed(7, 'New'));
+		$this->assertSame('New', $this->call('rename_feed', ['feedId' => 7, 'title' => ' New '])['structuredContent']['title']);
+	}
+
+	public function testMoveAFeedIntoAndOutOfAFolder(): void {
+		$feed = $this->feed(7, 'Feed');
+		$moves = [];
+		$feed->method('setFolderId')->willReturnCallback(function (?int $id) use ($feed, &$moves): Feed {
+			$moves[] = $id;
+			return $feed;
+		});
+		$this->folders->method('find')->with('alice', 3)->willReturn($this->folder(3, 'Tech'));
+		$this->feeds->method('find')->with('alice', 7)->willReturn($feed);
+		$this->feeds->expects($this->exactly(2))->method('update')->willReturn($feed);
+		$this->userFeeds($this->feed(7, 'Feed'));
+		$this->call('move_feed', ['feedId' => 7, 'folderId' => 3]);
+		$this->call('move_feed', ['feedId' => 7, 'folderId' => null]);
+		$this->assertSame([3, null], $moves);
+	}
+
+	public function testMoveNeedsAFolderOrNull(): void {
+		$this->assertRefused('Missing required argument: folderId', 'move_feed', ['feedId' => 7]);
+	}
+
+	public function testUnknownFeed(): void {
+		$this->feeds->method('find')->willThrowException(new ServiceNotFoundException('nope'));
+		$this->feeds->method('delete')->willThrowException(new ServiceNotFoundException('nope'));
+		$this->assertRefused('Not found: feed 999999', 'rename_feed', ['feedId' => 999999, 'title' => 'New']);
+		$this->assertRefused('Not found: feed 999999', 'move_feed', ['feedId' => 999999, 'folderId' => null]);
+		$this->assertRefused('Not found: feed 999999', 'delete_feed', ['feedId' => 999999]);
+	}
+
+	public function testEmptyTitlesAndNames(): void {
+		$this->feeds->expects($this->never())->method('update');
+		$this->folders->expects($this->never())->method('create');
+		$this->folders->expects($this->never())->method('rename');
+		$this->assertRefused('title must not be empty', 'rename_feed', ['feedId' => 7, 'title' => '  ']);
+		$this->assertRefused('name must not be empty', 'create_folder', ['name' => ' ']);
+		$this->assertRefused('name must not be empty', 'rename_folder', ['folderId' => 3, 'name' => '']);
+	}
+
+	public function testCreateAndRenameAFolder(): void {
+		$this->folders->expects($this->once())->method('create')->with('alice', 'Tech')->willReturn($this->folder(3, 'Tech'));
+		$this->folders->expects($this->once())->method('rename')->with('alice', 3, 'Technology')->willReturn($this->folder(3, 'Technology'));
+		$this->assertSame(['id' => 3, 'name' => 'Tech'], $this->call('create_folder', ['name' => 'Tech'])['structuredContent']);
+		$this->assertSame(['id' => 3, 'name' => 'Technology'], $this->call('rename_folder', ['folderId' => 3, 'name' => 'Technology'])['structuredContent']);
+	}
+
+	public function testDeleteAFeedAndAFolder(): void {
+		$this->feeds->expects($this->once())->method('delete')->with('alice', 7);
+		$this->folders->expects($this->once())->method('delete')->with('alice', 3);
+		$this->assertSame(['deleted' => 7], $this->call('delete_feed', ['feedId' => 7])['structuredContent']);
+		$this->assertSame(['deleted' => 3], $this->call('delete_folder', ['folderId' => 3])['structuredContent']);
+	}
+
+	public function testUnknownFolder(): void {
+		$this->folders->method('rename')->willThrowException(new ServiceNotFoundException('nope'));
+		$this->folders->method('delete')->willThrowException(new ServiceNotFoundException('nope'));
+		$this->assertRefused('Not found: folder 999999', 'rename_folder', ['folderId' => 999999, 'name' => 'X']);
+		$this->assertRefused('Not found: folder 999999', 'delete_folder', ['folderId' => 999999]);
 	}
 }

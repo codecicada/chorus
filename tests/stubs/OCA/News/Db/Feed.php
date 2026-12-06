@@ -41,4 +41,12 @@ class Feed {
 	public function getLastUpdateError(): ?string {
 		return null;
 	}
+
+	public function setFolderId(?int $folderId): Feed {
+		return $this;
+	}
+
+	public function setTitle(string $title): Feed {
+		return $this;
+	}
 }
