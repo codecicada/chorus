@@ -207,7 +207,14 @@ class ToolRegistry {
 		if ($this->registrations === null) {
 			$event = new RegisterToolProvidersEvent();
 			$this->eventDispatcher->dispatchTyped($event);
-			$this->registrations = $event->getProviders() + $this->bundled->all();
+			$registered = $event->getProviders();
+			$bundled = $this->bundled->all();
+			foreach (array_intersect_key($registered, $bundled) as $appId => $class) {
+				if ($class !== $bundled[$appId]) {
+					$this->logger->debug('Tool provider {class} of app {appId} replaces the bundled provider {bundled}', ['class' => $class, 'appId' => $appId, 'bundled' => $bundled[$appId]]);
+				}
+			}
+			$this->registrations = $registered + $bundled;
 		}
 		return $this->registrations;
 	}
