@@ -68,12 +68,26 @@ class ClientRegistration {
 		return $client;
 	}
 
+	/**
+	 * Browsers parse a redirect URI with the WHATWG URL rules, not with parse_url(). The two agree
+	 * only on plain URIs, so anything else is refused: the host Chorus checks and shows on the
+	 * consent page must be the host the browser goes to.
+	 */
 	public static function isAllowedRedirectUri(string $uri): bool {
-		if (strlen($uri) > self::MAX_URI_LENGTH || str_contains($uri, '#')) {
+		// RFC 3986 characters only, without '#': no backslash, space, control or non-ASCII character.
+		if (strlen($uri) > self::MAX_URI_LENGTH || preg_match('~^[A-Za-z0-9\-._\~:/?\[\]@!$&\'()*+,;=%]+$~D', $uri) !== 1) {
 			return false;
 		}
 		$parts = parse_url($uri);
-		if ($parts === false || !isset($parts['scheme'], $parts['host'])) {
+		if ($parts === false || !isset($parts['scheme'], $parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
+			return false;
+		}
+		// The authority must be exactly the host and port, and the host a plain name or IP address.
+		$authority = $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+		if (preg_match('~^[A-Za-z][A-Za-z0-9+.\-]*://([^/?]*)~', $uri, $m) !== 1 || strcasecmp($m[1], $authority) !== 0) {
+			return false;
+		}
+		if (preg_match('~^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?)*)$~D', $parts['host']) !== 1) {
 			return false;
 		}
 		$scheme = strtolower($parts['scheme']);
