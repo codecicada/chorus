@@ -25,6 +25,7 @@ use OCA\News\Service\FolderServiceV2;
 use OCA\News\Service\ItemServiceV2;
 use OCP\IDateTimeZone;
 use OCP\IUser;
+use OCP\Security\IRemoteHostValidator;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -32,6 +33,8 @@ class NewsToolProviderTest extends TestCase {
 	private ItemServiceV2&MockObject $items;
 	private FeedServiceV2&MockObject $feeds;
 	private FolderServiceV2&MockObject $folders;
+	/** @var list<string> hosts the validator was asked about */
+	private array $checkedHosts = [];
 	private NewsToolProvider $provider;
 	private ToolContext $context;
 	private string $userZone = 'UTC';
@@ -45,7 +48,12 @@ class NewsToolProviderTest extends TestCase {
 		$user = $this->createMock(IUser::class);
 		$user->method('getUID')->willReturn('alice');
 		$this->context = new ToolContext($user);
-		$this->provider = new NewsToolProvider($this->items, $this->feeds, $this->folders, $zone);
+		$remoteHosts = $this->createMock(IRemoteHostValidator::class);
+		$remoteHosts->method('isValid')->willReturnCallback(function (string $host): bool {
+			$this->checkedHosts[] = $host;
+			return !in_array($host, ['localhost', '127.0.0.1', '::1', '10.0.0.5'], true);
+		});
+		$this->provider = new NewsToolProvider($this->items, $this->feeds, $this->folders, $zone, $remoteHosts);
 	}
 
 	private function item(int $id, string $title = 'Item', ?string $body = null, int $feedId = 1, bool $unread = true, bool $starred = false, ?int $pubDate = 1796119200): Item&MockObject {
@@ -304,6 +312,23 @@ class NewsToolProviderTest extends TestCase {
 	public function testAddAnAddressWithoutAFeed(): void {
 		$this->feeds->method('create')->willThrowException(new ServiceNotFoundException('Failed to fetch feed'));
 		$this->assertRefused('No feed found at https://example.com/', 'add_feed', ['url' => 'https://example.com/']);
+	}
+
+	public function testAddRefusesLocalHostsBeforeCallingNews(): void {
+		$this->feeds->expects($this->never())->method('purgeDeleted');
+		$this->feeds->expects($this->never())->method('create');
+		$this->folders->expects($this->never())->method('find');
+		foreach (['http://127.0.0.1/', 'https://localhost:8080/rss', 'http://[::1]/feed', 'http://user@10.0.0.5/rss'] as $url) {
+			$this->assertRefused('No feed found at ' . $url, 'add_feed', ['url' => $url, 'folderId' => 3]);
+		}
+		$this->assertSame(['127.0.0.1', 'localhost', '::1', '10.0.0.5'], $this->checkedHosts);
+	}
+
+	public function testAddChecksTheHostOfTheAddress(): void {
+		$this->feeds->method('create')->willReturn($this->feed(7, 'Feed'));
+		$this->userFeeds($this->feed(7, 'Feed'));
+		$this->call('add_feed', ['url' => 'https://Example.com:8443/rss?q=1']);
+		$this->assertSame(['Example.com'], $this->checkedHosts);
 	}
 
 	public function testAddOnlyHttpAddresses(): void {
