@@ -104,6 +104,29 @@ class ToolRegistryTest extends TestCase {
 		$this->assertSame(['demo_echo'], array_column($this->registry()->listTools($this->user), 'name'));
 	}
 
+	public function testLogsAtDebugLevelWhenTheAppsOwnProviderReplacesTheBundledOne(): void {
+		$this->providers = ['Bundled\\DemoProvider' => new FakeProvider()];
+		$this->bundled = ['demo' => 'Bundled\\DemoProvider'];
+		$this->logger->expects($this->once())->method('debug')
+			->with($this->stringContains('replaces the bundled provider'), [
+				'class' => FakeProvider::class,
+				'appId' => 'demo',
+				'bundled' => 'Bundled\\DemoProvider',
+			]);
+		$this->logger->expects($this->never())->method('warning');
+
+		$registry = $this->registry();
+		$registry->listTools($this->user);
+		$registry->listTools($this->user);
+	}
+
+	public function testDoesNotLogAReplacementWhenNoBundledProviderOverlaps(): void {
+		$this->bundled = ['other' => FakeProvider::class];
+		$this->logger->expects($this->never())->method('debug');
+
+		$this->registry()->listTools($this->user);
+	}
+
 	public function testAppIdsListsAppsWithAProviderSortedAndValidOnly(): void {
 		$this->registered = ['zeta' => FakeProvider::class, 'demo' => FakeProvider::class, 'Bad-App' => FakeProvider::class];
 		$registry = $this->registry();
