@@ -18,6 +18,7 @@ use OCA\News\Db\Feed;
 use OCA\News\Db\Folder;
 use OCA\News\Db\Item;
 use OCA\News\Db\ListType;
+use OCA\News\Service\Exceptions\ServiceConflictException;
 use OCA\News\Service\Exceptions\ServiceNotFoundException;
 use OCA\News\Service\FeedServiceV2;
 use OCA\News\Service\FolderServiceV2;
@@ -25,13 +26,17 @@ use OCA\News\Service\ItemServiceV2;
 use OCP\IDateTimeZone;
 
 /**
- * Feeds and items from the News app.
+ * Feeds and items from the News app, and the user's feeds and folders themselves.
  *
  * News has no OCP API, so this calls the app's internal OCA\News\Service\ItemServiceV2,
  * FeedServiceV2 and FolderServiceV2 (written against News 29.0.0). They take the user id and
  * find only that user's feeds, folders and items, as News's own API controllers rely on. Chorus
  * builds this provider only for users with News enabled, so these classes are always there when
  * it runs.
+ *
+ * News's API takes a folder id on subscribe and move without checking whose folder it is; this
+ * provider checks it. Deleting a feed deletes its items, and deleting a folder its feeds, through
+ * News's database (ON DELETE CASCADE).
  */
 class NewsToolProvider implements IToolProvider {
 	private const EXCERPT_LENGTH = 300;
@@ -49,6 +54,7 @@ class NewsToolProvider implements IToolProvider {
 		$id = static fn (string $what): array => ['type' => 'integer', 'minimum' => 1, 'description' => $what];
 		$itemIds = ['type' => 'array', 'items' => ['type' => 'integer', 'minimum' => 1], 'minItems' => 1, 'maxItems' => 200, 'description' => 'Item ids from news_list_items.'];
 		$object = static fn (array $properties, array $required): array => ['type' => 'object', 'properties' => $properties, 'required' => $required];
+		$text = static fn (string $what): array => ['type' => 'string', 'minLength' => 1, 'maxLength' => 255, 'description' => $what];
 
 		return [
 			new ToolDefinition(
@@ -97,6 +103,48 @@ class NewsToolProvider implements IToolProvider {
 				$object(['itemIds' => $itemIds, 'starred' => ['type' => 'boolean', 'description' => 'true to star, false to unstar.']], ['itemIds', 'starred']),
 				idempotent: true,
 			),
+			new ToolDefinition(
+				'add_feed', 'Add a feed',
+				'Subscribe to a feed by its address (RSS or Atom; a web page that links to its feed also works) and load its items. Returns the feed as news_list_feeds lists it.',
+				$object([
+					'url' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 2048, 'description' => 'The feed\'s http or https address.'],
+					'folderId' => $id('Put the feed in this folder, from news_list_feeds. Default: no folder.'),
+				], ['url']),
+			),
+			new ToolDefinition(
+				'rename_feed', 'Rename a feed', 'Give a feed another title.',
+				$object(['feedId' => $id('A feed id from news_list_feeds.'), 'title' => $text('The new title.')], ['feedId', 'title']),
+				idempotent: true,
+			),
+			new ToolDefinition(
+				'move_feed', 'Move a feed', 'Move a feed into a folder, or out of its folder with folderId null.',
+				$object([
+					'feedId' => $id('A feed id from news_list_feeds.'),
+					'folderId' => ['type' => ['integer', 'null'], 'minimum' => 1, 'description' => 'A folder id from news_list_feeds, or null for no folder.'],
+				], ['feedId', 'folderId']),
+				idempotent: true,
+			),
+			new ToolDefinition(
+				'delete_feed', 'Delete a feed',
+				'Unsubscribe from a feed and delete it with all its items, starred ones too. This cannot be undone.',
+				$object(['feedId' => $id('A feed id from news_list_feeds.')], ['feedId']),
+				destructive: true,
+			),
+			new ToolDefinition(
+				'create_folder', 'Create a folder', 'Create a folder for feeds.',
+				$object(['name' => $text('The folder\'s name.')], ['name']),
+			),
+			new ToolDefinition(
+				'rename_folder', 'Rename a folder', 'Give a folder another name.',
+				$object(['folderId' => $id('A folder id from news_list_feeds.'), 'name' => $text('The new name.')], ['folderId', 'name']),
+				idempotent: true,
+			),
+			new ToolDefinition(
+				'delete_folder', 'Delete a folder',
+				'Delete a folder with every feed in it and all their items, starred ones too. Move feeds out first to keep them. This cannot be undone.',
+				$object(['folderId' => $id('A folder id from news_list_feeds.')], ['folderId']),
+				destructive: true,
+			),
 		];
 	}
 
@@ -111,22 +159,21 @@ class NewsToolProvider implements IToolProvider {
 			'mark_read' => $this->markRead($userId, $arguments),
 			'mark_unread' => $this->changeItems($userId, $arguments, fn (int $id) => $this->items->read($userId, $id, false)),
 			'set_starred' => $this->setStarred($userId, $arguments),
+			'add_feed' => $this->addFeed($userId, $arguments),
+			'rename_feed' => $this->renameFeed($userId, $arguments),
+			'move_feed' => $this->moveFeed($userId, $arguments),
+			'delete_feed' => $this->deleteFeed($userId, self::int($arguments, 'feedId')),
+			'create_folder' => ToolResult::data(self::folderFields($this->folders->create($userId, self::name($arguments, 'name')))),
+			'rename_folder' => $this->renameFolder($userId, $arguments),
+			'delete_folder' => $this->deleteFolder($userId, self::int($arguments, 'folderId')),
 			default => throw new InvalidToolArgumentException('Unknown tool: ' . $name),
 		};
 	}
 
 	private function listFeeds(string $userId): ToolResult {
 		return ToolResult::data([
-			'folders' => array_map(static fn (Folder $folder): array => ['id' => $folder->getId(), 'name' => $folder->getName()], $this->folders->findAllForUser($userId)),
-			'feeds' => array_map(static fn (Feed $feed): array => [
-				'id' => $feed->getId(),
-				'title' => (string)$feed->getTitle(),
-				'url' => $feed->getUrl(),
-				'link' => $feed->getLink(),
-				'folderId' => $feed->getFolderId() ?: null,
-				'unread' => $feed->getUnreadCount(),
-				'lastUpdateError' => $feed->getLastUpdateError() ?: null,
-			], $this->feeds->findAllForUser($userId)),
+			'folders' => array_map(self::folderFields(...), $this->folders->findAllForUser($userId)),
+			'feeds' => array_map(self::feedFields(...), $this->feeds->findAllForUser($userId)),
 			'newestItemId' => $this->newest($userId),
 		]);
 	}
@@ -209,6 +256,123 @@ class NewsToolProvider implements IToolProvider {
 	}
 
 	/**
+	 * Subscribes as News's API does: purge feeds deleted in the web interface more than 10 minutes
+	 * ago (a pending one would block the address), create the feed, then fetch its items.
+	 *
+	 * @param array<string, mixed> $arguments
+	 */
+	private function addFeed(string $userId, array $arguments): ToolResult {
+		$url = $arguments['url'] ?? null;
+		if (!is_string($url)) {
+			throw new InvalidToolArgumentException($url === null ? 'Missing required argument: url' : 'url must be a string');
+		}
+		$url = trim($url);
+		if (!preg_match('#^https?://[^/\s]#i', $url)) {
+			throw new InvalidToolArgumentException('url must be an http or https URL');
+		}
+		$folderId = isset($arguments['folderId']) ? $this->folderOf($userId, self::int($arguments, 'folderId')) : null;
+
+		$this->feeds->purgeDeleted($userId, time() - 600);
+		try {
+			$feed = $this->feeds->create($userId, $url, $folderId);
+		} catch (ServiceConflictException) {
+			throw new InvalidToolArgumentException('Feed already exists: ' . $url);
+		} catch (ServiceNotFoundException) {
+			throw new InvalidToolArgumentException('No feed found at ' . $url);
+		}
+		$this->feeds->fetch($feed);
+		return $this->feedResult($userId, $feed->getId());
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private function renameFeed(string $userId, array $arguments): ToolResult {
+		$feedId = self::int($arguments, 'feedId');
+		$title = self::name($arguments, 'title');
+		$feed = $this->findFeed($userId, $feedId);
+		$this->feeds->update($userId, $feed->setTitle($title));
+		return $this->feedResult($userId, $feedId);
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private function moveFeed(string $userId, array $arguments): ToolResult {
+		$feedId = self::int($arguments, 'feedId');
+		if (!array_key_exists('folderId', $arguments)) {
+			throw new InvalidToolArgumentException('Missing required argument: folderId');
+		}
+		$folderId = $arguments['folderId'] === null ? null : $this->folderOf($userId, self::int($arguments, 'folderId'));
+		$feed = $this->findFeed($userId, $feedId);
+		$this->feeds->update($userId, $feed->setFolderId($folderId));
+		return $this->feedResult($userId, $feedId);
+	}
+
+	private function deleteFeed(string $userId, int $feedId): ToolResult {
+		try {
+			$this->feeds->delete($userId, $feedId);
+		} catch (ServiceNotFoundException) {
+			throw new InvalidToolArgumentException('Not found: feed ' . $feedId);
+		}
+		return ToolResult::data(['deleted' => $feedId]);
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private function renameFolder(string $userId, array $arguments): ToolResult {
+		$folderId = self::int($arguments, 'folderId');
+		$name = self::name($arguments, 'name');
+		try {
+			return ToolResult::data(self::folderFields($this->folders->rename($userId, $folderId, $name)));
+		} catch (ServiceNotFoundException) {
+			throw new InvalidToolArgumentException('Not found: folder ' . $folderId);
+		}
+	}
+
+	private function deleteFolder(string $userId, int $folderId): ToolResult {
+		try {
+			$this->folders->delete($userId, $folderId);
+		} catch (ServiceNotFoundException) {
+			throw new InvalidToolArgumentException('Not found: folder ' . $folderId);
+		}
+		return ToolResult::data(['deleted' => $folderId]);
+	}
+
+	/**
+	 * The folder id, once it is known to be one of the user's folders.
+	 */
+	private function folderOf(string $userId, int $folderId): int {
+		try {
+			$this->folders->find($userId, $folderId);
+		} catch (ServiceNotFoundException) {
+			throw new InvalidToolArgumentException('Not found: folder ' . $folderId);
+		}
+		return $folderId;
+	}
+
+	private function findFeed(string $userId, int $feedId): Feed {
+		try {
+			return $this->feeds->find($userId, $feedId);
+		} catch (ServiceNotFoundException) {
+			throw new InvalidToolArgumentException('Not found: feed ' . $feedId);
+		}
+	}
+
+	/**
+	 * The feed as news_list_feeds lists it: only News's list query counts unread items.
+	 */
+	private function feedResult(string $userId, int $feedId): ToolResult {
+		foreach ($this->feeds->findAllForUser($userId) as $feed) {
+			if ($feed->getId() === $feedId) {
+				return ToolResult::data(self::feedFields($feed));
+			}
+		}
+		throw new InvalidToolArgumentException('Not found: feed ' . $feedId);
+	}
+
+	/**
 	 * Applies $change to every item of itemIds, after checking that every one is the user's, so an
 	 * unknown id changes nothing.
 	 *
@@ -243,6 +407,28 @@ class NewsToolProvider implements IToolProvider {
 		} catch (ServiceNotFoundException) {
 			return null;
 		}
+	}
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	private static function feedFields(Feed $feed): array {
+		return [
+			'id' => $feed->getId(),
+			'title' => (string)$feed->getTitle(),
+			'url' => $feed->getUrl(),
+			'link' => $feed->getLink(),
+			'folderId' => $feed->getFolderId() ?: null,
+			'unread' => $feed->getUnreadCount(),
+			'lastUpdateError' => $feed->getLastUpdateError() ?: null,
+		];
+	}
+
+	/**
+	 * @return array{id: int, name: string}
+	 */
+	private static function folderFields(Folder $folder): array {
+		return ['id' => $folder->getId(), 'name' => $folder->getName()];
 	}
 
 	/**
@@ -284,6 +470,23 @@ class NewsToolProvider implements IToolProvider {
 		$value = $arguments[$key] ?? null;
 		if (!is_int($value) || $value < 1) {
 			throw new InvalidToolArgumentException($value === null ? 'Missing required argument: ' . $key : $key . ' must be a positive integer');
+		}
+		return $value;
+	}
+
+	/**
+	 * A required title or name, trimmed.
+	 *
+	 * @param array<string, mixed> $arguments
+	 */
+	private static function name(array $arguments, string $key): string {
+		$value = $arguments[$key] ?? null;
+		if (!is_string($value)) {
+			throw new InvalidToolArgumentException($value === null ? 'Missing required argument: ' . $key : $key . ' must be a string');
+		}
+		$value = trim($value);
+		if ($value === '') {
+			throw new InvalidToolArgumentException($key . ' must not be empty');
 		}
 		return $value;
 	}

@@ -5,6 +5,14 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- News: manage feeds and folders. `news_add_feed` subscribes to a feed by its address, optionally
+  into a folder, loads its items and returns the feed, or says it already exists or that no feed
+  was found. It, `news_rename_feed`, `news_move_feed` (into a folder or out of it),
+  `news_create_folder` and `news_rename_folder` need `write`. `news_delete_feed` (with its items)
+  and `news_delete_folder` (with its feeds and their items) are destructive and need `delete`.
+
 ## 0.16.0 - 2026-12-03
 
 ### Added
