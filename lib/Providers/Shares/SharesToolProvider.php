@@ -20,6 +20,8 @@ use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\Files\Node;
 use OCP\Files\NotFoundException;
+use OCP\Files\Storage\ISharedStorage;
+use OCP\Files\Storage\IStorage;
 use OCP\IConfig;
 use OCP\IDateTimeZone;
 use OCP\IURLGenerator;
@@ -62,7 +64,9 @@ class SharesToolProvider implements IToolProvider {
 		IShare::TYPE_DECK => 'deck',
 	];
 
-	private const CREATABLE = ['user' => IShare::TYPE_USER, 'group' => IShare::TYPE_GROUP];
+	/** Files_Sharing's internal federated storage class, named as a string: no public API exposes it. */
+	private const FEDERATED_STORAGE = 'OCA\Files_Sharing\External\Storage';
+	private const CREATABLE =['user' => IShare::TYPE_USER, 'group' => IShare::TYPE_GROUP];
 
 	private \DateTimeZone $zone;
 
@@ -194,6 +198,7 @@ class SharesToolProvider implements IToolProvider {
 		if (isset($arguments['note'])) {
 			$share->setNote(self::string($arguments, 'note'));
 		}
+		$this->inheritAttributes($share, $home, (int)$node->getId(), $userId);
 
 		// As ShareAPIController: hold a shared lock on the node while the share is created.
 		try {
@@ -226,8 +231,62 @@ class SharesToolProvider implements IToolProvider {
 		if (isset($arguments['note'])) {
 			$share->setNote(self::string($arguments, 'note'));
 		}
+		$this->inheritAttributes($share, $this->rootFolder->getUserFolder($share->getSharedBy()), $share->getNodeId(), $share->getSharedBy());
 		$updated = $this->nextcloud(fn () => $this->shares->updateShare($share));
 		return ToolResult::data($this->fields($updated, $home, false) ?? ['id' => $updated->getFullId()]);
+	}
+
+	/**
+	 * As ShareAPIController::checkInheritedAttributes, which only the OCS API runs: IManager's
+	 * createShare and updateShare skip it. A reshare keeps the "download disabled" and "hide
+	 * download" restrictions of the share the sharer received the node through, so Chorus never
+	 * widens what the original owner allowed. The sharer's own copy of the node allows download.
+	 */
+	private function inheritAttributes(IShare $share, Folder $sharerFolder, int $nodeId, string $sharer): void {
+		$canDownload = false;
+		$hideDownload = true;
+		$chosen = $share->getHideDownload();
+		foreach ($sharerFolder->getById($nodeId) as $node) {
+			if ($node->getOwner()?->getUID() === $sharer) {
+				$canDownload = true;
+				$hideDownload = $chosen;
+				break;
+			}
+			$storage = $node->getStorage();
+			if ($storage->instanceOfStorage(ISharedStorage::class)) {
+				$parent = self::sharedStorage($storage)->getShare();
+				$hideDownload = $parent->getHideDownload() || $chosen;
+				$canDownload = $canDownload || $parent->getAttributes()?->getAttribute('permissions', 'download') !== false;
+			} elseif ($storage->instanceOfStorage(self::FEDERATED_STORAGE)) {
+				// As Nextcloud: a federated share is expected to allow download.
+				$canDownload = true;
+				$hideDownload = $chosen;
+			}
+		}
+
+		if (!$canDownload) {
+			$share->setHideDownload(true);
+			$attributes = $share->getAttributes() ?? $share->newAttributes();
+			$attributes->setAttribute('permissions', 'download', false);
+			$share->setAttributes($attributes);
+		} else {
+			$share->setHideDownload($hideDownload);
+		}
+	}
+
+	/**
+	 * The shared storage inside a node's storage wrappers. No public API unwraps a storage, so this
+	 * calls OC\Files\Storage\Wrapper\Wrapper::getInstanceOfStorage, as ShareAPIController does.
+	 */
+	private static function sharedStorage(IStorage $storage): ISharedStorage {
+		if ($storage instanceof ISharedStorage) {
+			return $storage;
+		}
+		$inner = method_exists($storage, 'getInstanceOfStorage') ? $storage->getInstanceOfStorage(ISharedStorage::class) : null;
+		if (!$inner instanceof ISharedStorage) {
+			throw new \RuntimeException('A shared storage that cannot be unwrapped');
+		}
+		return $inner;
 	}
 
 	/**
