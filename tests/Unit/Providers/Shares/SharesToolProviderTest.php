@@ -20,6 +20,7 @@ use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\Files\Node;
 use OCP\Files\NotFoundException;
+use OCP\Files\Storage\ISharedStorage;
 use OCP\IConfig;
 use OCP\IDateTimeZone;
 use OCP\IURLGenerator;
@@ -28,6 +29,7 @@ use OCP\Lock\ILockingProvider;
 use OCP\Share\Exceptions\AlreadySharedException;
 use OCP\Share\Exceptions\GenericShareException;
 use OCP\Share\Exceptions\ShareNotFound;
+use OCP\Share\IAttributes;
 use OCP\Share\IManager;
 use OCP\Share\IShare;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -44,12 +46,15 @@ class SharesToolProviderTest extends TestCase {
 	private array $nodes = [];
 	/** @var list<string> */
 	private array $locks = [];
+	/** @var array<int, list<Node>> what alice's folder finds by file id */
+	private array $byId = [];
 
 	protected function setUp(): void {
 		$this->manager = $this->createMock(IManager::class);
 		$this->manager->method('shareProviderExists')->willReturnCallback(static fn (int $type): bool => in_array($type, [IShare::TYPE_USER, IShare::TYPE_GROUP, IShare::TYPE_LINK], true));
 		$this->home = $this->createMock(Folder::class);
 		$this->home->method('get')->willReturnCallback(fn (string $path): Node => $this->nodes[$path] ?? throw new NotFoundException($path));
+		$this->home->method('getById')->willReturnCallback(fn (int $id): array => $this->byId[$id] ?? []);
 		$this->home->method('getRelativePath')->willReturnCallback(static fn (string $path): ?string => str_starts_with($path, '/alice/files/') ? substr($path, strlen('/alice/files')) : null);
 		$root = $this->createMock(IRootFolder::class);
 		$root->method('getUserFolder')->with('alice')->willReturn($this->home);
@@ -69,6 +74,7 @@ class SharesToolProviderTest extends TestCase {
 		$node = $this->createMock($folder ? Folder::class : File::class);
 		$node->method('getPath')->willReturn('/alice/files/' . $path);
 		$node->method('getName')->willReturn(basename($path));
+		$node->method('getId')->willReturn(crc32($path));
 		$node->method('lock')->willReturnCallback(function (int $type) use ($path): void {
 			$this->locks[] = 'lock:' . $path . ':' . $type;
 		});
@@ -105,7 +111,7 @@ class SharesToolProviderTest extends TestCase {
 	 */
 	private function blank(\stdClass $made): IShare&MockObject {
 		$share = $this->createMock(IShare::class);
-		foreach (['setNode' => 'node', 'setShareType' => 'shareType', 'setSharedWith' => 'sharedWith', 'setSharedBy' => 'sharedBy', 'setPermissions' => 'permissions', 'setExpirationDate' => 'expiration', 'setNote' => 'note'] as $setter => $field) {
+		foreach (['setNode' => 'node', 'setShareType' => 'shareType', 'setSharedWith' => 'sharedWith', 'setSharedBy' => 'sharedBy', 'setPermissions' => 'permissions', 'setExpirationDate' => 'expiration', 'setNote' => 'note', 'setHideDownload' => 'hideDownload'] as $setter => $field) {
 			$share->method($setter)->willReturnCallback(function ($value) use ($made, $field, $share): IShare {
 				$made->$field = $value;
 				return $share;
@@ -113,7 +119,83 @@ class SharesToolProviderTest extends TestCase {
 		}
 		$share->method('getPermissions')->willReturnCallback(static fn () => $made->permissions ?? null);
 		$share->method('getNode')->willReturnCallback(static fn () => $made->node);
+		$attributes = $this->createMock(IAttributes::class);
+		$attributes->method('setAttribute')->willReturnCallback(function (string $scope, string $key, mixed $value) use ($made, $attributes): IAttributes {
+			$made->attributes[$scope . '.' . $key] = $value;
+			return $attributes;
+		});
+		$share->method('newAttributes')->willReturn($attributes);
 		return $share;
+	}
+
+	/**
+	 * Alice's copy of `$path` lives in a share she received; that share's attributes are given.
+	 *
+	 * @param array<string, mixed> $parentAttributes for example ['permissions.download' => false]
+	 */
+	private function receivedThroughShare(string $path, array $parentAttributes, bool $parentHidesDownload = false): void {
+		$node = $this->nodes[$path] ?? $this->node($path);
+		$carol = $this->createMock(IUser::class);
+		$carol->method('getUID')->willReturn('carol');
+		$node->method('getOwner')->willReturn($carol);
+		$parent = $this->createMock(IShare::class);
+		$parent->method('getHideDownload')->willReturn($parentHidesDownload);
+		$attributes = $this->createMock(IAttributes::class);
+		$attributes->method('getAttribute')->willReturnCallback(static fn (string $scope, string $key): mixed => $parentAttributes[$scope . '.' . $key] ?? null);
+		$parent->method('getAttributes')->willReturn($attributes);
+		$storage = $this->createMock(ISharedStorage::class);
+		$storage->method('instanceOfStorage')->willReturnCallback(static fn (string $class): bool => $class === ISharedStorage::class);
+		$storage->method('getShare')->willReturn($parent);
+		$node->method('getStorage')->willReturn($storage);
+		$this->byId[$node->getId()] = [$node];
+	}
+
+	public function testAReshareKeepsDownloadDisabled(): void {
+		$this->receivedThroughShare('Theirs', ['permissions.download' => false]);
+		$made = new \stdClass();
+		$this->manager->method('newShare')->willReturnCallback(fn (): IShare => $this->blank($made));
+		$this->manager->expects($this->once())->method('createShare')->willReturnCallback(fn (IShare $share): IShare => $this->share(62, IShare::TYPE_USER, 'Theirs', 'dave', 1));
+		$this->call('share', ['path' => 'Theirs', 'shareType' => 'user', 'shareWith' => 'dave', 'permissions' => ['read']]);
+		$this->assertTrue($made->hideDownload);
+		$this->assertSame(['permissions.download' => false], $made->attributes);
+	}
+
+	public function testAReshareKeepsHideDownloadButMayDownload(): void {
+		$this->receivedThroughShare('Theirs', [], true);
+		$made = new \stdClass();
+		$this->manager->method('newShare')->willReturnCallback(fn (): IShare => $this->blank($made));
+		$this->manager->method('createShare')->willReturnCallback(fn (IShare $share): IShare => $this->share(63, IShare::TYPE_USER, 'Theirs', 'dave', 1));
+		$this->call('share', ['path' => 'Theirs', 'shareType' => 'user', 'shareWith' => 'dave', 'permissions' => ['read']]);
+		$this->assertTrue($made->hideDownload);
+		$this->assertObjectNotHasProperty('attributes', $made);
+	}
+
+	public function testTheOwnersShareAllowsDownload(): void {
+		$plans = $this->node('Plans');
+		$alice = $this->createMock(IUser::class);
+		$alice->method('getUID')->willReturn('alice');
+		$plans->method('getOwner')->willReturn($alice);
+		$this->byId[$plans->getId()] = [$plans];
+		$made = new \stdClass();
+		$this->manager->method('newShare')->willReturnCallback(fn (): IShare => $this->blank($made));
+		$this->manager->method('createShare')->willReturnCallback(fn (IShare $share): IShare => $this->share(64, IShare::TYPE_USER, 'Plans', 'bob', 1));
+		$this->call('share', ['path' => 'Plans', 'shareType' => 'user', 'shareWith' => 'bob', 'permissions' => ['read']]);
+		$this->assertFalse($made->hideDownload);
+		$this->assertObjectNotHasProperty('attributes', $made);
+	}
+
+	public function testUpdatingAReshareKeepsDownloadDisabled(): void {
+		$this->receivedThroughShare('Theirs', ['permissions.download' => false]);
+		$share = $this->share(65, IShare::TYPE_USER, 'Theirs', 'dave', 1);
+		$share->method('getNodeId')->willReturn(crc32('Theirs'));
+		$this->manager->method('getShareById')->with('ocinternal:65')->willReturn($share);
+		$attributes = $this->createMock(IAttributes::class);
+		$attributes->expects($this->once())->method('setAttribute')->with('permissions', 'download', false)->willReturnSelf();
+		$share->method('newAttributes')->willReturn($attributes);
+		$share->expects($this->once())->method('setHideDownload')->with(true);
+		$share->expects($this->once())->method('setAttributes')->with($attributes);
+		$this->manager->expects($this->once())->method('updateShare')->with($share)->willReturn($share);
+		$this->call('update_share', ['id' => 'ocinternal:65', 'permissions' => ['read', 'share']]);
 	}
 
 	/**
