@@ -22,6 +22,7 @@ use OCA\Collectives\Service\NotFoundException;
 use OCA\Collectives\Service\NotPermittedException;
 use OCA\Collectives\Service\PageService;
 use OCP\Files\File;
+use OCP\Files\GenericFileException;
 use OCP\IDateTimeZone;
 
 /**
@@ -149,7 +150,32 @@ class CollectivesToolProvider implements IToolProvider {
 			throw new InvalidToolArgumentException('Page too large to read: ' . $pageId);
 		}
 		$page = $this->page(fn () => $this->pages->find($collectiveId, $pageId, $userId), $pageId);
-		return ToolResult::data(self::fields($page, $zone) + ['etag' => $file->getEtag(), 'content' => $file->getContent()]);
+		$content = self::boundedContent($file);
+		if ($content === null) {
+			throw new InvalidToolArgumentException('Page too large to read: ' . $pageId);
+		}
+		return ToolResult::data(self::fields($page, $zone) + ['etag' => $file->getEtag(), 'content' => $content]);
+	}
+
+	/**
+	 * The file's content, or null if it is larger than MAX_BYTES. It reads through a stream and
+	 * stops one byte past the cap, so a stale size in the file cache cannot make it load a larger
+	 * file whole.
+	 */
+	private static function boundedContent(File $file): ?string {
+		$handle = $file->fopen('rb');
+		if ($handle === false) {
+			throw new GenericFileException('Cannot open the page file');
+		}
+		try {
+			$content = stream_get_contents($handle, self::MAX_BYTES + 1);
+		} finally {
+			fclose($handle);
+		}
+		if ($content === false) {
+			throw new GenericFileException('Cannot read the page file');
+		}
+		return strlen($content) > self::MAX_BYTES ? null : $content;
 	}
 
 	/**

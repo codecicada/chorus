@@ -65,12 +65,17 @@ class WhiteboardToolProviderTest extends TestCase {
 		$this->provider = new WhiteboardToolProvider($root, $time, $random, $zone);
 	}
 
-	private function file(string $path, string $content, string $etag = 'e1', int $mtime = self::NOW - 3600): File&MockObject {
+	private function file(string $path, string $content, string $etag = 'e1', int $mtime = self::NOW - 3600, ?int $cachedSize = null): File&MockObject {
 		$file = $this->createMock(File::class);
-		$file->method('getContent')->willReturn($content);
+		$file->method('fopen')->with('rb')->willReturnCallback(static function () use ($content) {
+			$stream = fopen('php://memory', 'r+b');
+			fwrite($stream, $content);
+			rewind($stream);
+			return $stream;
+		});
 		$file->method('getEtag')->willReturn($etag);
 		$file->method('getMTime')->willReturn($mtime);
-		$file->method('getSize')->willReturn(strlen($content));
+		$file->method('getSize')->willReturn($cachedSize ?? strlen($content));
 		$file->method('getMimetype')->willReturn(self::MIME);
 		$file->method('getPath')->willReturn('/alice/files/' . $path);
 		$file->method('putContent')->willReturnCallback(function (string $data) use ($path): void {
@@ -197,6 +202,19 @@ class WhiteboardToolProviderTest extends TestCase {
 		$this->assertRefused('Not found: /missing.whiteboard', 'read', ['path' => 'missing.whiteboard']);
 		$this->assertRefused('Not a readable board: /broken.whiteboard', 'read', ['path' => 'broken.whiteboard']);
 		$this->assertRefused('path must not contain ".."', 'read', ['path' => '../x.whiteboard']);
+	}
+
+	public function testABoardTooLargeByItsCachedSizeIsNotOpened(): void {
+		$file = $this->file('big.whiteboard', $this->board(), 'e1', self::NOW - 3600, 10 * 1024 * 1024 + 1);
+		$file->expects($this->never())->method('fopen');
+		$this->assertRefused('Board too large to read: /big.whiteboard', 'read', ['path' => 'big.whiteboard']);
+	}
+
+	public function testABoardLargerThanItsStaleCachedSizeIsRefused(): void {
+		$this->file('big.whiteboard', '{"elements":[],"pad":"' . str_repeat('a', 10 * 1024 * 1024) . '"}', 'e1', self::NOW - 3600, 100);
+		$this->assertRefused('Board too large to read: /big.whiteboard', 'read', ['path' => 'big.whiteboard']);
+		$this->assertRefused('Board too large to read: /big.whiteboard', 'add_elements', ['path' => 'big.whiteboard', 'etag' => 'e1', 'elements' => [['type' => 'text', 'x' => 0, 'y' => 0, 'text' => 'x']]]);
+		$this->assertSame([], $this->written);
 	}
 
 	public function testCreateABoardWithALabelledShapeAndAnArrow(): void {

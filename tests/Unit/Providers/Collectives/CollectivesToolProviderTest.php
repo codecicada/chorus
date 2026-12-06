@@ -75,11 +75,16 @@ class CollectivesToolProviderTest extends TestCase {
 		return $page;
 	}
 
-	private function file(string $content, string $etag): File&MockObject {
+	private function file(string $content, string $etag, ?int $cachedSize = null): File&MockObject {
 		$file = $this->createMock(File::class);
-		$file->method('getContent')->willReturn($content);
+		$file->method('fopen')->with('rb')->willReturnCallback(static function () use ($content) {
+			$stream = fopen('php://memory', 'r+b');
+			fwrite($stream, $content);
+			rewind($stream);
+			return $stream;
+		});
 		$file->method('getEtag')->willReturn($etag);
-		$file->method('getSize')->willReturn(strlen($content));
+		$file->method('getSize')->willReturn($cachedSize ?? strlen($content));
 		$file->method('putContent')->willReturnCallback(function (string $data): void {
 			$this->writes[] = 'putContent:' . $data;
 		});
@@ -168,6 +173,27 @@ class CollectivesToolProviderTest extends TestCase {
 		$this->pages->method('find')->with(3, 90, 'alice')->willReturn($this->page(90, 'Onboarding'));
 		$result = $this->call('read_page', ['collectiveId' => 3, 'pageId' => 90])['structuredContent'];
 		$this->assertSame(['Onboarding', 'e1', "# Onboarding\n\nWelcome"], [$result['title'], $result['etag'], $result['content']]);
+	}
+
+	public function testAPageTooLargeByItsCachedSizeIsNotOpened(): void {
+		$file = $this->file('small', 'e1', 2 * 1024 * 1024 + 1);
+		$file->expects($this->never())->method('fopen');
+		$this->pages->method('getPageFile')->willReturn($file);
+		$this->pages->method('find')->willReturn($this->page(90, 'Onboarding'));
+		$this->assertRefused('Page too large to read: 90', 'read_page', ['collectiveId' => 3, 'pageId' => 90]);
+	}
+
+	public function testAPageLargerThanItsStaleCachedSizeIsRefused(): void {
+		$this->pages->method('getPageFile')->willReturn($this->file(str_repeat('a', 2 * 1024 * 1024 + 1), 'e1', 12));
+		$this->pages->method('find')->willReturn($this->page(90, 'Onboarding'));
+		$this->assertRefused('Page too large to read: 90', 'read_page', ['collectiveId' => 3, 'pageId' => 90]);
+	}
+
+	public function testAPageOfExactlyTheCapReads(): void {
+		$content = str_repeat('a', 2 * 1024 * 1024);
+		$this->pages->method('getPageFile')->willReturn($this->file($content, 'e1', 12));
+		$this->pages->method('find')->willReturn($this->page(90, 'Onboarding'));
+		$this->assertSame($content, $this->call('read_page', ['collectiveId' => 3, 'pageId' => 90])['structuredContent']['content']);
 	}
 
 	public function testUnknownCollectiveOrPage(): void {

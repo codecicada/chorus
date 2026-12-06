@@ -17,6 +17,7 @@ use OCA\Chorus\Provider\ToolResult;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\File;
 use OCP\Files\Folder;
+use OCP\Files\GenericFileException;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
 use OCP\Files\NotPermittedException;
@@ -202,11 +203,36 @@ class WhiteboardToolProvider implements IToolProvider {
 		if ($file->getSize() > self::MAX_BYTES) {
 			throw new InvalidToolArgumentException('Board too large to read: /' . $path);
 		}
+		$content = self::boundedContent($file);
+		if ($content === null) {
+			throw new InvalidToolArgumentException('Board too large to read: /' . $path);
+		}
 		try {
-			return Board::parse($file->getContent());
+			return Board::parse($content);
 		} catch (\UnexpectedValueException) {
 			throw new InvalidToolArgumentException('Not a readable board: /' . $path);
 		}
+	}
+
+	/**
+	 * The file's content, or null if it is larger than MAX_BYTES. It reads through a stream and
+	 * stops one byte past the cap, so a stale size in the file cache cannot make it load a larger
+	 * file whole.
+	 */
+	private static function boundedContent(File $file): ?string {
+		$handle = $file->fopen('rb');
+		if ($handle === false) {
+			throw new GenericFileException('Cannot open the board file');
+		}
+		try {
+			$content = stream_get_contents($handle, self::MAX_BYTES + 1);
+		} finally {
+			fclose($handle);
+		}
+		if ($content === false) {
+			throw new GenericFileException('Cannot read the board file');
+		}
+		return strlen($content) > self::MAX_BYTES ? null : $content;
 	}
 
 	/**
