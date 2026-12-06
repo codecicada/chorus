@@ -18,6 +18,7 @@ use OCA\Chorus\Tools\SchemaValidator;
 use OCA\Deck\Db\Card;
 use OCA\Deck\BadRequestException;
 use OCA\Deck\NoPermissionException;
+use OCA\Deck\NotFoundException;
 use OCA\Deck\Service\AssignmentService;
 use OCA\Deck\Service\BoardService;
 use OCA\Deck\Service\CardService;
@@ -370,26 +371,32 @@ class DeckToolProviderTest extends TestCase {
 
 	public function testCardsCarryTheirAssignedUsersOnly(): void {
 		$this->cards->method('find')->with(7)->willReturn($this->card(7, 'Write spec', assigned: [['alice', 0], ['staff', 1], ['bob', 0]]));
-		$this->assignments->expects($this->never())->method('assignUser');
+		$this->assignments->expects($this->once())->method('assignUser')->with(7, 'alice')
+			->willThrowException(new BadRequestException('The user is already assigned to the card'));
 
-		// alice is already assigned: the card comes back unchanged, without asking Deck.
+		// alice is already assigned: Deck says so after its edit check, and the card comes back unchanged.
 		$result = $this->call('assign_user', ['cardId' => 7, 'userId' => 'alice'])['structuredContent'];
 		$this->assertSame(['alice', 'bob'], $result['assignedUsers']);
 	}
 
+	public function testAssigningAnAssignedUserStillNeedsEditPermission(): void {
+		$this->cards->method('find')->with(7)->willReturn($this->card(7, 'Write spec', assigned: [['alice', 0]]));
+		$this->assignments->method('assignUser')->willThrowException(new NoPermissionException('Permission denied'));
+		$this->assignments->method('unassignUser')->willThrowException(new NoPermissionException('Permission denied'));
+
+		$this->assertRefused('Not permitted: card 7', 'assign_user', ['cardId' => 7, 'userId' => 'alice']);
+		$this->assertRefused('Not permitted: card 7', 'unassign_user', ['cardId' => 7, 'userId' => 'bob']);
+	}
+
 	public function testAssignAUser(): void {
-		$before = $this->card(7, 'Write spec');
-		$after = $this->card(7, 'Write spec', assigned: [['bob', 0]]);
-		$this->cards->method('find')->with(7)->willReturnOnConsecutiveCalls($before, $after);
+		$this->cards->method('find')->with(7)->willReturn($this->card(7, 'Write spec', assigned: [['bob', 0]]));
 		$this->assignments->expects($this->once())->method('assignUser')->with(7, 'bob');
 
 		$this->assertSame(['bob'], $this->call('assign_user', ['cardId' => 7, 'userId' => 'bob'])['structuredContent']['assignedUsers']);
 	}
 
 	public function testUnassignAUser(): void {
-		$before = $this->card(7, 'Write spec', assigned: [['bob', 0]]);
-		$after = $this->card(7, 'Write spec');
-		$this->cards->method('find')->with(7)->willReturnOnConsecutiveCalls($before, $after);
+		$this->cards->method('find')->with(7)->willReturn($this->card(7, 'Write spec'));
 		$this->assignments->expects($this->once())->method('unassignUser')->with(7, 'bob');
 
 		$this->assertSame([], $this->call('unassign_user', ['cardId' => 7, 'userId' => 'bob'])['structuredContent']['assignedUsers']);
@@ -397,7 +404,8 @@ class DeckToolProviderTest extends TestCase {
 
 	public function testUnassignAnAbsentUserReturnsTheCard(): void {
 		$this->cards->method('find')->with(7)->willReturn($this->card(7, 'Write spec', assigned: [['alice', 0]]));
-		$this->assignments->expects($this->never())->method('unassignUser');
+		$this->assignments->expects($this->once())->method('unassignUser')->with(7, 'bob')
+			->willThrowException(new NotFoundException('No assignment for bobfound.'));
 
 		$this->assertSame(['alice'], $this->call('unassign_user', ['cardId' => 7, 'userId' => 'bob'])['structuredContent']['assignedUsers']);
 	}
@@ -409,8 +417,16 @@ class DeckToolProviderTest extends TestCase {
 		$this->assertRefused('The user is not part of the board', 'assign_user', ['cardId' => 7, 'userId' => 'mallory']);
 	}
 
+	public function testARefusalThatLeavesTheUserElsewhereReachesTheClient(): void {
+		// Deck's "no assignment" kind of error, but the card still holds bob: not the idempotent case.
+		$this->cards->method('find')->with(7)->willReturn($this->card(7, 'Write spec', assigned: [['bob', 0]]));
+		$this->assignments->method('unassignUser')->willThrowException(new NotFoundException('Assignment not found'));
+
+		$this->assertRefused('Assignment not found', 'unassign_user', ['cardId' => 7, 'userId' => 'bob']);
+	}
+
 	public function testAssignOnAnUnknownCard(): void {
-		$this->cards->method('find')->willThrowException(new NoPermissionException('Permission denied'));
+		$this->assignments->method('assignUser')->willThrowException(new NoPermissionException('Permission denied'));
 
 		$this->assertRefused('Not permitted: card 999999', 'assign_user', ['cardId' => 999999, 'userId' => 'bob']);
 		$this->assertRefused('Missing required argument: userId', 'assign_user', ['cardId' => 7]);

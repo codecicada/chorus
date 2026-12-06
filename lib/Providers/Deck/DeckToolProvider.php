@@ -16,9 +16,11 @@ use OCA\Chorus\Provider\IToolProvider;
 use OCA\Chorus\Provider\ToolContext;
 use OCA\Chorus\Provider\ToolDefinition;
 use OCA\Chorus\Provider\ToolResult;
+use OCA\Deck\BadRequestException;
 use OCA\Deck\Db\Card;
 use OCA\Deck\Model\OptionalNullableValue;
 use OCA\Deck\NoPermissionException;
+use OCA\Deck\NotFoundException;
 use OCA\Deck\Service\AssignmentService;
 use OCA\Deck\Service\BoardService;
 use OCA\Deck\Service\CardService;
@@ -285,17 +287,27 @@ class DeckToolProvider implements IToolProvider {
 	/**
 	 * Assigns or removes a user. Idempotent: a user already in the wanted state leaves the card as it
 	 * is, instead of Deck's "already assigned" or "no assignment" error.
+	 *
+	 * Deck is always asked, so its edit check runs first: a member who may only read the board is
+	 * refused even when the user is already in the wanted state. Deck's AssignmentService refuses
+	 * an existing assignment with a BadRequestException and a missing one with a
+	 * NotFoundException, both after that check; the card then shows whether the user is already
+	 * where the call wants them.
 	 */
 	private function assign(int $cardId, string $userId, bool $assign, \DateTimeZone $zone): ToolResult {
-		$card = $this->cards->find($cardId);
-		$assigned = in_array($userId, self::fields($card, $zone)['assignedUsers'], true);
-		if ($assign === $assigned) {
-			return $this->cardResult($cardId, $zone, $card);
-		}
-		if ($assign) {
-			$this->assignments->assignUser($cardId, $userId);
-		} else {
-			$this->assignments->unassignUser($cardId, $userId);
+		try {
+			if ($assign) {
+				$this->assignments->assignUser($cardId, $userId);
+			} else {
+				$this->assignments->unassignUser($cardId, $userId);
+			}
+		} catch (BadRequestException|NotFoundException $e) {
+			$card = self::fields($this->cards->find($cardId), $zone);
+			$expected = $assign ? $e instanceof BadRequestException : $e instanceof NotFoundException;
+			if (!$expected || in_array($userId, $card['assignedUsers'], true) !== $assign) {
+				throw $e;
+			}
+			return ToolResult::data($card);
 		}
 		return $this->cardResult($cardId, $zone);
 	}
@@ -392,8 +404,8 @@ class DeckToolProvider implements IToolProvider {
 		];
 	}
 
-	private function cardResult(int $id, \DateTimeZone $zone, ?Card $card = null): ToolResult {
-		return ToolResult::data(self::fields($card ?? $this->cards->find($id), $zone));
+	private function cardResult(int $id, \DateTimeZone $zone): ToolResult {
+		return ToolResult::data(self::fields($this->cards->find($id), $zone));
 	}
 
 	/**
