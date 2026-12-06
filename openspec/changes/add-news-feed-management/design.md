@@ -20,6 +20,8 @@ The seam is `NewsToolProvider`, which already holds News's internal `FeedService
 
 ## Decision
 
+Seam: `NewsToolProvider` in `lib/Providers/News/`, which already holds both services.
+
 1. **News's services, News's API's steps** ("Add a feed"). `add_feed` purges, creates and fetches,
    as News's API does, so the new feed has its items at once.
 2. **Chorus checks the folder** ("Unknown folder"). `add_feed` and `move_feed` find the folder
