@@ -5,6 +5,34 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.17.2 - 2026-12-06
+
+### Security
+
+- The MCP endpoint is rate-limited: 600 requests a minute per signed-in user, and 600 a minute
+  per client address for requests that sign in with a Chorus access token or not at all. Over the
+  limit, Nextcloud answers 429. Admins can change the limit with `ratelimit_overwrite`.
+- `files_read`, `notes_read`, `collectives_read_page` and `whiteboard_read` enforce their size
+  limits on the bytes they read, so a file whose cached size is out of date can no longer get
+  past them.
+- `news_add_feed` refuses an address whose host Nextcloud does not allow for remote requests,
+  such as a local address, before it calls News.
+- Calendar: an event or task `id` of `.`, `..` or with a `/` gives `Not found` before any CalDAV
+  request, so it can never name the calendar or the calendar home.
+- Deck: `deck_assign_user` and `deck_unassign_user` always go through Deck's edit check. A
+  read-only board member got success for a user already in the asked state.
+
+### Fixed
+
+- Talk: `spreed_send_message` refuses a `replyTo` that Talk itself does not allow a reply to,
+  such as a message by a deleted user, with `Not found: message <id>`.
+- `calendar_list_tasks` reads open tasks page by page instead of all at once, up to 5000 per
+  calendar.
+
+### Changed
+
+- Chorus logs at debug level when an app's own tool provider replaces the one Chorus bundles.
+
 ## 0.17.1 - 2026-12-05
 
 ### Security
