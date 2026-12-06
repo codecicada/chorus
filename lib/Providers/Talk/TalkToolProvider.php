@@ -232,7 +232,10 @@ class TalkToolProvider implements IToolProvider {
 				$parent = $this->chat->getComment($room, (string)$replyTo);
 			} catch (NotFoundException) {
 			}
-			if ($parent === null || !self::isChatMessage($parent)) {
+			// As Talk's ChatController: the parent is parsed by Chat\MessageParser and must pass
+			// Model\Message::isReplyable(), which also refuses messages by deleted users and
+			// other non-replyable actors.
+			if ($parent === null || !self::isChatMessage($parent) || !$this->parse($room, $participant, $parent)->isReplyable()) {
 				throw new InvalidToolArgumentException('Not found: message ' . $replyTo);
 			}
 		}
