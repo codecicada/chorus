@@ -24,6 +24,7 @@ use OCA\News\Service\FeedServiceV2;
 use OCA\News\Service\FolderServiceV2;
 use OCA\News\Service\ItemServiceV2;
 use OCP\IDateTimeZone;
+use OCP\Security\IRemoteHostValidator;
 
 /**
  * Feeds and items from the News app, and the user's feeds and folders themselves.
@@ -37,6 +38,12 @@ use OCP\IDateTimeZone;
  * News's API takes a folder id on subscribe and move without checking whose folder it is; this
  * provider checks it. Deleting a feed deletes its items, and deleting a folder its feeds, through
  * News's database (ON DELETE CASCADE).
+ *
+ * News fetches feeds through Nextcloud's HTTP client, which refuses local hosts unless the admin
+ * sets allow_local_remote_servers. news_add_feed also checks the address's host with
+ * IRemoteHostValidator before it calls News, so a local host is refused without News being asked
+ * to fetch it. This checks the host as written; DNS answers and redirects are left to that
+ * client.
  */
 class NewsToolProvider implements IToolProvider {
 	private const EXCERPT_LENGTH = 300;
@@ -47,6 +54,7 @@ class NewsToolProvider implements IToolProvider {
 		private FeedServiceV2 $feeds,
 		private FolderServiceV2 $folders,
 		private IDateTimeZone $dateTimeZone,
+		private IRemoteHostValidator $remoteHosts,
 	) {
 	}
 
@@ -270,6 +278,10 @@ class NewsToolProvider implements IToolProvider {
 		if (!preg_match('#^https?://[^/\s]#i', $url)) {
 			throw new InvalidToolArgumentException('url must be an http or https URL');
 		}
+		$host = self::host($url);
+		if ($host === null || !$this->remoteHosts->isValid($host)) {
+			throw new InvalidToolArgumentException('No feed found at ' . $url);
+		}
 		$folderId = isset($arguments['folderId']) ? $this->folderOf($userId, self::int($arguments, 'folderId')) : null;
 
 		$this->feeds->purgeDeleted($userId, time() - 600);
@@ -461,6 +473,21 @@ class NewsToolProvider implements IToolProvider {
 	private static function text(string $html): string {
 		$text = html_entity_decode(strip_tags((string)preg_replace(self::BLOCK_TAGS, ' ', $html)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 		return trim((string)preg_replace('/\s+/u', ' ', $text));
+	}
+
+	/**
+	 * The host of an http(s) URL, without the brackets around an IPv6 address, or null when PHP
+	 * finds no host in it.
+	 */
+	private static function host(string $url): ?string {
+		$host = parse_url($url, PHP_URL_HOST);
+		if (!is_string($host)) {
+			return null;
+		}
+		if (str_starts_with($host, '[') && str_ends_with($host, ']')) {
+			$host = substr($host, 1, -1);
+		}
+		return $host === '' ? null : $host;
 	}
 
 	/**
