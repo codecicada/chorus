@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.17.0 - 2026-12-05
+
 ### Added
 
 - News: manage feeds and folders. `news_add_feed` subscribes to a feed by its address, optionally
