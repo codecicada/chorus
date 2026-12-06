@@ -21,6 +21,7 @@ use OCP\Files\GenericFileException;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
 use OCP\Files\NotPermittedException;
+use OCP\Files\Storage\ISharedStorage;
 use OCP\IDateTimeZone;
 use OCP\Security\ISecureRandom;
 
@@ -200,6 +201,7 @@ class WhiteboardToolProvider implements IToolProvider {
 	}
 
 	private function board(File $file, string $path): Board {
+		self::assertCanSeeContent($file);
 		if ($file->getSize() > self::MAX_BYTES) {
 			throw new InvalidToolArgumentException('Board too large to read: /' . $path);
 		}
@@ -211,6 +213,24 @@ class WhiteboardToolProvider implements IToolProvider {
 			return Board::parse($content);
 		} catch (\UnexpectedValueException) {
 			throw new InvalidToolArgumentException('Not a readable board: /' . $path);
+		}
+	}
+
+	/**
+	 * Refuses a board in a share whose content the user may not see: download disabled, with the
+	 * admin setting shareapi_allow_view_without_download off. Nextcloud enforces this in WebDAV
+	 * (OCA\DAV\DAV\ViewOnlyPlugin), not in the file API, so the provider checks it itself.
+	 *
+	 * @throws NotPermittedException
+	 */
+	private static function assertCanSeeContent(File $file): void {
+		$storage = $file->getStorage();
+		if (!$storage->instanceOfStorage(ISharedStorage::class)) {
+			return;
+		}
+		/** @var ISharedStorage $storage */
+		if (!$storage->getShare()->canSeeContent()) {
+			throw new NotPermittedException('Download of ' . $file->getPath() . ' is disabled');
 		}
 	}
 

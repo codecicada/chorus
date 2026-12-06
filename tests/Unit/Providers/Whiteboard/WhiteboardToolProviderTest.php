@@ -19,9 +19,12 @@ use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
+use OCP\Files\Storage\ISharedStorage;
+use OCP\Files\Storage\IStorage;
 use OCP\IDateTimeZone;
 use OCP\IUser;
 use OCP\Security\ISecureRandom;
+use OCP\Share\IShare;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -65,8 +68,26 @@ class WhiteboardToolProviderTest extends TestCase {
 		$this->provider = new WhiteboardToolProvider($root, $time, $random, $zone);
 	}
 
-	private function file(string $path, string $content, string $etag = 'e1', int $mtime = self::NOW - 3600, ?int $cachedSize = null): File&MockObject {
+	/**
+	 * A storage for a mocked file: a plain one, or a share whose content the user can or cannot see.
+	 */
+	private function storage(?bool $canSeeContent = null): IStorage {
+		if ($canSeeContent === null) {
+			$storage = $this->createMock(IStorage::class);
+			$storage->method('instanceOfStorage')->willReturn(false);
+			return $storage;
+		}
+		$share = $this->createMock(IShare::class);
+		$share->method('canSeeContent')->willReturn($canSeeContent);
+		$storage = $this->createMock(ISharedStorage::class);
+		$storage->method('instanceOfStorage')->willReturnCallback(static fn (string $class): bool => $class === ISharedStorage::class);
+		$storage->method('getShare')->willReturn($share);
+		return $storage;
+	}
+
+	private function file(string $path, string $content, string $etag = 'e1', int $mtime = self::NOW - 3600, ?int $cachedSize = null, ?bool $canSeeContent = null): File&MockObject {
 		$file = $this->createMock(File::class);
+		$file->method('getStorage')->willReturn($this->storage($canSeeContent));
 		$file->method('fopen')->with('rb')->willReturnCallback(static function () use ($content) {
 			$stream = fopen('php://memory', 'r+b');
 			fwrite($stream, $content);
@@ -173,6 +194,22 @@ class WhiteboardToolProviderTest extends TestCase {
 			['path' => 'Plans/sprint.whiteboard', 'size' => strlen($this->board()), 'modified' => date('c', self::NOW - 60)],
 			['path' => 'old.whiteboard', 'size' => 0, 'modified' => date('c', self::NOW - 7200)],
 		]], $this->call('list')['structuredContent']);
+	}
+
+	public function testABoardInAShareWhoseContentTheUserMayNotSeeIsRefused(): void {
+		$file = $this->file('Shared/plan.whiteboard', $this->board(), canSeeContent: false);
+		$file->expects($this->never())->method('fopen');
+		$file->expects($this->never())->method('putContent');
+		$this->assertRefused('Not permitted: /Shared/plan.whiteboard', 'read', ['path' => 'Shared/plan.whiteboard']);
+		$this->assertRefused('Not permitted: /Shared/plan.whiteboard', 'add_elements', [
+			'path' => 'Shared/plan.whiteboard', 'etag' => 'e1', 'force' => true,
+			'elements' => [['type' => 'rectangle', 'x' => 0, 'y' => 0, 'width' => 10, 'height' => 10]],
+		]);
+	}
+
+	public function testABoardInAShareWhoseContentTheUserMaySeeIsRead(): void {
+		$this->file('Shared/plan.whiteboard', $this->board(), canSeeContent: true);
+		$this->assertCount(5, $this->call('read', ['path' => 'Shared/plan.whiteboard'])['structuredContent']['elements']);
 	}
 
 	public function testReadFoldsLabelsAndNamesArrowEnds(): void {

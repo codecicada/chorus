@@ -22,6 +22,7 @@ use OCP\Files\IRootFolder;
 use OCP\Files\Node;
 use OCP\Files\NotFoundException;
 use OCP\Files\NotPermittedException;
+use OCP\Files\Storage\ISharedStorage;
 use OCP\IDateTimeZone;
 use OCP\IUserManager;
 
@@ -177,6 +178,7 @@ class FilesToolProvider implements IToolProvider {
 		if (!$file instanceof File) {
 			return ToolResult::error('Not a file: /' . $path);
 		}
+		self::assertCanSeeContent($file);
 		if ($file->getSize() > self::MAX_READ_BYTES) {
 			return ToolResult::error(sprintf('The file has %d bytes. This tool reads at most %d bytes.', $file->getSize(), self::MAX_READ_BYTES));
 		}
@@ -188,6 +190,24 @@ class FilesToolProvider implements IToolProvider {
 			return ToolResult::error('Not a UTF-8 text file: /' . $path);
 		}
 		return ToolResult::text($content);
+	}
+
+	/**
+	 * Refuses a file in a share whose content the user may not see: download disabled, with the
+	 * admin setting shareapi_allow_view_without_download off. Nextcloud enforces this in WebDAV
+	 * (OCA\DAV\DAV\ViewOnlyPlugin), not in the file API, so the provider checks it itself.
+	 *
+	 * @throws NotPermittedException
+	 */
+	private static function assertCanSeeContent(File $file): void {
+		$storage = $file->getStorage();
+		if (!$storage->instanceOfStorage(ISharedStorage::class)) {
+			return;
+		}
+		/** @var ISharedStorage $storage */
+		if (!$storage->getShare()->canSeeContent()) {
+			throw new NotPermittedException('Download of ' . $file->getPath() . ' is disabled');
+		}
 	}
 
 	/**

@@ -19,7 +19,10 @@ use OCA\Notes\Service\NoteDoesNotExistException;
 use OCA\Notes\Service\NoteNotWritableException;
 use OCA\Notes\Service\NotesService;
 use OCP\Files\File;
+use OCP\Files\Storage\ISharedStorage;
+use OCP\Files\Storage\IStorage;
 use OCP\IUser;
+use OCP\Share\IShare;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -36,7 +39,24 @@ class NotesToolProviderTest extends TestCase {
 		$this->provider = new NotesToolProvider($this->service);
 	}
 
-	private function note(int $id, string $title, string $category = '', string $content = '', int $modified = 1764600000, bool $readOnly = false, int $size = 10, ?string $stored = null): Note&MockObject {
+	/**
+	 * A storage for a mocked file: a plain one, or a share whose content the user can or cannot see.
+	 */
+	private function storage(?bool $canSeeContent = null): IStorage {
+		if ($canSeeContent === null) {
+			$storage = $this->createMock(IStorage::class);
+			$storage->method('instanceOfStorage')->willReturn(false);
+			return $storage;
+		}
+		$share = $this->createMock(IShare::class);
+		$share->method('canSeeContent')->willReturn($canSeeContent);
+		$storage = $this->createMock(ISharedStorage::class);
+		$storage->method('instanceOfStorage')->willReturnCallback(static fn (string $class): bool => $class === ISharedStorage::class);
+		$storage->method('getShare')->willReturn($share);
+		return $storage;
+	}
+
+	private function note(int $id, string $title, string $category = '', string $content = '', int $modified = 1764600000, bool $readOnly = false, int $size = 10, ?string $stored = null, ?bool $canSeeContent = null): Note&MockObject {
 		$note = $this->createMock(Note::class);
 		$note->method('getId')->willReturn($id);
 		$note->method('getTitle')->willReturn($title);
@@ -47,6 +67,7 @@ class NotesToolProviderTest extends TestCase {
 		$note->method('getReadOnly')->willReturn($readOnly);
 		$file = $this->createMock(File::class);
 		$file->method('getSize')->willReturn($size);
+		$file->method('getStorage')->willReturn($this->storage($canSeeContent));
 		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => self::stream($stored ?? $content));
 		$note->method('getFile')->willReturn($file);
 		return $note;
@@ -149,6 +170,21 @@ class NotesToolProviderTest extends TestCase {
 		});
 		$this->assertRefused('Not found: note 999999', 'read', ['id' => 999999]);
 		$this->assertRefused('The note has 2000000 bytes. This tool reads at most 1048576 bytes.', 'read', ['id' => 8]);
+	}
+
+	public function testANoteInAShareWhoseContentTheUserMayNotSeeIsRefused(): void {
+		$note = $this->note(9, 'Secret', content: 'hidden', canSeeContent: false);
+		$note->expects($this->never())->method('getContent');
+		$note->expects($this->never())->method('setTitleCategory');
+		$note->getFile()->expects($this->never())->method('fopen');
+		$this->service->method('get')->with('alice', 9)->willReturn($note);
+		$this->assertRefused('Not permitted: note 9', 'read', ['id' => 9]);
+		$this->assertRefused('Not permitted: note 9', 'update', ['id' => 9, 'title' => 'Renamed']);
+	}
+
+	public function testANoteInAShareWhoseContentTheUserMaySeeIsRead(): void {
+		$this->service->method('get')->with('alice', 9)->willReturn($this->note(9, 'Shared', content: 'visible', canSeeContent: true));
+		$this->assertSame('visible', $this->call('read', ['id' => 9])['structuredContent']['content']);
 	}
 
 	public function testReadRefusesALargeNoteWhoseCachedSizeIsStale(): void {
