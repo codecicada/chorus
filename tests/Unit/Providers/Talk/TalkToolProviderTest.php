@@ -105,10 +105,10 @@ class TalkToolProviderTest extends TestCase {
 	 *
 	 * @param array<string, array<string, mixed>> $parameters
 	 */
-	private function comment(int $id, string $text = 'Hello', string $author = 'alice', string $verb = ChatManager::VERB_MESSAGE, int $parent = 0, string $created = '2026-12-01T11:00:00+00:00', string $type = 'comment', bool $visible = true, ?string $expires = null, array $parameters = []): IComment&MockObject {
+	private function comment(int $id, string $text = 'Hello', string $author = 'alice', string $verb = ChatManager::VERB_MESSAGE, int $parent = 0, string $created = '2026-12-01T11:00:00+00:00', string $type = 'comment', bool $visible = true, ?string $expires = null, array $parameters = [], string $actorType = Attendee::ACTOR_USERS, bool $replyable = true): IComment&MockObject {
 		$comment = $this->createMock(IComment::class);
 		$comment->method('getId')->willReturn((string)$id);
-		$comment->method('getActorType')->willReturn(Attendee::ACTOR_USERS);
+		$comment->method('getActorType')->willReturn($actorType);
 		$comment->method('getActorId')->willReturn($author);
 		$comment->method('getVerb')->willReturn($verb);
 		$comment->method('getParentId')->willReturn((string)$parent);
@@ -120,9 +120,10 @@ class TalkToolProviderTest extends TestCase {
 		$message->method('getMessageType')->willReturn($type);
 		$message->method('getVisibility')->willReturn($visible);
 		$message->method('getExpirationDateTime')->willReturn($expires === null ? null : new \DateTime($expires));
-		$message->method('getActorType')->willReturn(Attendee::ACTOR_USERS);
+		$message->method('getActorType')->willReturn($actorType);
 		$message->method('getActorId')->willReturn($author);
 		$message->method('getActorDisplayName')->willReturn(ucfirst($author));
+		$message->method('isReplyable')->willReturn($replyable);
 		$this->messages[(string)$id] = $message;
 		return $comment;
 	}
@@ -311,6 +312,14 @@ class TalkToolProviderTest extends TestCase {
 		$this->chat->expects($this->never())->method('sendMessage');
 		$this->assertRefused('Not found: message 7', 'send_message', ['token' => 'abc', 'message' => 'Done', 'replyTo' => 7]);
 		$this->assertRefused('Not found: message 8', 'send_message', ['token' => 'abc', 'message' => 'Done', 'replyTo' => 8]);
+	}
+
+	public function testReplyToAMessageTalkWouldNotLetYouReplyTo(): void {
+		$this->open($this->room());
+		// Talk keeps the verb of a deleted user's message but no longer lets anyone reply to it.
+		$this->chat->method('getComment')->willReturn($this->comment(7, 'Old news', 'deleted_users', actorType: 'deleted_users', replyable: false));
+		$this->chat->expects($this->never())->method('sendMessage');
+		$this->assertRefused('Not found: message 7', 'send_message', ['token' => 'abc', 'message' => 'Done', 'replyTo' => 7]);
 	}
 
 	public function testSendRefusesAnEmptyOrTooLongMessage(): void {

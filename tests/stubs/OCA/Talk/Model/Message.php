@@ -51,4 +51,8 @@ class Message {
 	public function getActorDisplayName(): string {
 		return '';
 	}
+
+	public function isReplyable(): bool {
+		return true;
+	}
 }
