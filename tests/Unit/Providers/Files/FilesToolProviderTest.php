@@ -19,7 +19,10 @@ use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
 use OCP\Files\NotPermittedException;
+use OCP\Files\Storage\ISharedStorage;
+use OCP\Files\Storage\IStorage;
 use OCP\IUser;
+use OCP\Share\IShare;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -80,7 +83,7 @@ class FilesToolProviderTest extends TestCase {
 	}
 
 	public function testNormalizesSlashesAndDots(): void {
-		$file = $this->createMock(File::class);
+		$file = $this->fileMock();
 		$file->method('getSize')->willReturn(2);
 		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => self::stream('hi'));
 		$this->home->expects($this->once())->method('get')->with('Documents/a.md')->willReturn($file);
@@ -90,8 +93,29 @@ class FilesToolProviderTest extends TestCase {
 		$this->assertSame('hi', $result->toArray()['content'][0]['text']);
 	}
 
+	public function testReadRefusesAShareWhoseContentTheUserMayNotSee(): void {
+		$file = $this->fileMock(canSeeContent: false);
+		$file->method('getSize')->willReturn(2);
+		$file->expects($this->never())->method('fopen');
+		$this->home->method('get')->with('Shared/secret.md')->willReturn($file);
+
+		$result = $this->provider->callTool('read', ['path' => 'Shared/secret.md'], $this->context);
+
+		$this->assertTrue($result->isError());
+		$this->assertSame('Not permitted: /Shared/secret.md', $result->toArray()['content'][0]['text']);
+	}
+
+	public function testReadsAShareWhoseContentTheUserMaySee(): void {
+		$file = $this->fileMock(canSeeContent: true);
+		$file->method('getSize')->willReturn(2);
+		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => self::stream('hi'));
+		$this->home->method('get')->willReturn($file);
+
+		$this->assertSame('hi', $this->provider->callTool('read', ['path' => 'Shared/a.md'], $this->context)->toArray()['content'][0]['text']);
+	}
+
 	public function testReadRefusesLargeFiles(): void {
-		$file = $this->createMock(File::class);
+		$file = $this->fileMock();
 		$file->method('getSize')->willReturn(FilesToolProvider::MAX_READ_BYTES + 1);
 		$file->expects($this->never())->method('fopen');
 		$this->home->method('get')->willReturn($file);
@@ -100,12 +124,35 @@ class FilesToolProviderTest extends TestCase {
 	}
 
 	public function testReadRefusesBinaryContent(): void {
-		$file = $this->createMock(File::class);
+		$file = $this->fileMock();
 		$file->method('getSize')->willReturn(2);
 		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => self::stream("\xff\xfe"));
 		$this->home->method('get')->willReturn($file);
 
 		$this->assertTrue($this->provider->callTool('read', ['path' => 'a.bin'], $this->context)->isError());
+	}
+
+	private function fileMock(?bool $canSeeContent = null): File&MockObject {
+		$file = $this->createMock(File::class);
+		$file->method('getStorage')->willReturn($this->storage($canSeeContent));
+		return $file;
+	}
+
+	/**
+	 * A storage for a mocked file: a plain one, or a share whose content the user can or cannot see.
+	 */
+	private function storage(?bool $canSeeContent = null): IStorage {
+		if ($canSeeContent === null) {
+			$storage = $this->createMock(IStorage::class);
+			$storage->method('instanceOfStorage')->willReturn(false);
+			return $storage;
+		}
+		$share = $this->createMock(IShare::class);
+		$share->method('canSeeContent')->willReturn($canSeeContent);
+		$storage = $this->createMock(ISharedStorage::class);
+		$storage->method('instanceOfStorage')->willReturnCallback(static fn (string $class): bool => $class === ISharedStorage::class);
+		$storage->method('getShare')->willReturn($share);
+		return $storage;
 	}
 
 	/** @return resource */
@@ -117,7 +164,7 @@ class FilesToolProviderTest extends TestCase {
 	}
 
 	public function testReadRefusesALargeFileWhoseCachedSizeIsStale(): void {
-		$file = $this->createMock(File::class);
+		$file = $this->fileMock();
 		$file->method('getSize')->willReturn(2);
 		$file->expects($this->never())->method('getContent');
 		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => self::stream(str_repeat('a', FilesToolProvider::MAX_READ_BYTES + 5)));
@@ -132,7 +179,7 @@ class FilesToolProviderTest extends TestCase {
 	public function testReadStopsAtTheLimitWhenTheStreamReportsNoSize(): void {
 		UnsizedStream::register();
 		UnsizedStream::$served = 0;
-		$file = $this->createMock(File::class);
+		$file = $this->fileMock();
 		$file->method('getSize')->willReturn(2);
 		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => fopen('chorus-unsized://' . (FilesToolProvider::MAX_READ_BYTES + 70000), 'rb'));
 		$this->home->method('get')->willReturn($file);
@@ -144,7 +191,7 @@ class FilesToolProviderTest extends TestCase {
 	}
 
 	public function testReadsAFileOfExactlyTheLimit(): void {
-		$file = $this->createMock(File::class);
+		$file = $this->fileMock();
 		$file->method('getSize')->willReturn(FilesToolProvider::MAX_READ_BYTES);
 		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => self::stream(str_repeat('a', FilesToolProvider::MAX_READ_BYTES)));
 		$this->home->method('get')->willReturn($file);
@@ -165,7 +212,7 @@ class FilesToolProviderTest extends TestCase {
 	}
 
 	public function testWriteReplacesAnExistingFile(): void {
-		$file = $this->createMock(File::class);
+		$file = $this->fileMock();
 		$file->expects($this->once())->method('putContent')->with('new');
 		$this->home->method('nodeExists')->willReturn(true);
 		$this->home->method('get')->willReturn($file);
@@ -222,7 +269,7 @@ class FilesToolProviderTest extends TestCase {
 	#[DataProvider('creatingTools')]
 	public function testCreateRefusesAParentThatIsAFile(string $tool, array $extra, string $creator): void {
 		$this->home->method('nodeExists')->willReturn(false);
-		$this->home->method('get')->with('notes.md')->willReturn($this->createMock(File::class));
+		$this->home->method('get')->with('notes.md')->willReturn($this->fileMock());
 		$this->home->expects($this->never())->method($creator);
 
 		$result = $this->provider->callTool($tool, ['path' => 'notes.md/a'] + $extra, $this->context);
@@ -249,7 +296,7 @@ class FilesToolProviderTest extends TestCase {
 	public function testCreateNamesAFileHigherUp(string $tool, array $extra, string $creator): void {
 		$this->home->method('nodeExists')->willReturn(false);
 		$this->home->method('get')->willReturnCallback(fn (string $p) => match ($p) {
-			'notes.md' => $this->createMock(File::class),
+			'notes.md' => $this->fileMock(),
 			default => throw new NotFoundException(),
 		});
 		$this->home->expects($this->never())->method($creator);
@@ -289,7 +336,7 @@ class FilesToolProviderTest extends TestCase {
 	// Exact error texts (change fix-files-error-messages).
 
 	public function testErrorTextForAFileTooLargeDoesNotNameTheTool(): void {
-		$file = $this->createMock(File::class);
+		$file = $this->fileMock();
 		$file->method('getSize')->willReturn(FilesToolProvider::MAX_READ_BYTES + 1);
 		$file->expects($this->never())->method('fopen');
 		$this->home->method('get')->willReturn($file);
@@ -337,7 +384,7 @@ class FilesToolProviderTest extends TestCase {
 	 * Requirement: files_list, scenario "List a folder".
 	 */
 	public function testListReturnsThePathAndTheItems(): void {
-		$file = $this->createMock(File::class);
+		$file = $this->fileMock();
 		$file->method('getName')->willReturn('a.md');
 		$file->method('getSize')->willReturn(12);
 		$file->method('getMimetype')->willReturn('text/markdown');
@@ -381,7 +428,7 @@ class FilesToolProviderTest extends TestCase {
 	 * Requirement: files_list, scenario "List a file".
 	 */
 	public function testListOfAFileIsNotAFolder(): void {
-		$this->home->method('get')->with('a.md')->willReturn($this->createMock(File::class));
+		$this->home->method('get')->with('a.md')->willReturn($this->fileMock());
 
 		$this->assertSame('Not a folder: /a.md', $this->errorText($this->provider->callTool('list', ['path' => 'a.md'], $this->context)));
 	}
@@ -424,7 +471,7 @@ class FilesToolProviderTest extends TestCase {
 	 * Requirement: Missing and forbidden paths are tool errors.
 	 */
 	public function testNotPermittedBecomesAToolError(): void {
-		$file = $this->createMock(File::class);
+		$file = $this->fileMock();
 		$file->method('delete')->willThrowException(new NotPermittedException());
 		$this->home->method('get')->with('Shared/locked.txt')->willReturn($file);
 
@@ -445,7 +492,7 @@ class FilesToolProviderTest extends TestCase {
 	 * Requirement: files_read reads UTF-8 text of at most 1 MiB, scenario "Binary content".
 	 */
 	public function testBinaryContentErrorText(): void {
-		$file = $this->createMock(File::class);
+		$file = $this->fileMock();
 		$file->method('getSize')->willReturn(2);
 		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => self::stream("\xff\xfe"));
 		$this->home->method('get')->with('a.bin')->willReturn($file);

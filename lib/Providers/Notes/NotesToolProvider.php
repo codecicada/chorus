@@ -20,6 +20,7 @@ use OCA\Notes\Service\NoteNotWritableException;
 use OCA\Notes\Service\NotesService;
 use OCP\Files\File;
 use OCP\Files\NotPermittedException;
+use OCP\Files\Storage\ISharedStorage;
 
 /**
  * Notes from the Notes app.
@@ -114,6 +115,7 @@ class NotesToolProvider implements IToolProvider {
 
 	private function read(string $userId, int $id): ToolResult {
 		$note = $this->get($userId, $id);
+		self::assertCanSeeContent($note, $id);
 		$file = $note->getFile();
 		$size = $file->getSize();
 		if ($size <= self::MAX_READ_BYTES) {
@@ -198,6 +200,9 @@ class NotesToolProvider implements IToolProvider {
 			throw new InvalidToolArgumentException('title must not be empty');
 		}
 		$note = $this->writableNote($userId, $id);
+		// The result holds the note's content, so a note the user may not see is refused before
+		// anything is written.
+		self::assertCanSeeContent($note, $id);
 		return $this->write($userId, $id, function () use ($note, $title, $content, $category, $favorite): int {
 			if ($title !== null || $category !== null) {
 				$note->setTitleCategory($title ?? $note->getTitle(), $category);
@@ -237,6 +242,23 @@ class NotesToolProvider implements IToolProvider {
 			throw $id === null ? new InvalidToolArgumentException('Cannot create a note here') : self::readOnly($id);
 		}
 		return ToolResult::data(self::fields($this->get($userId, $id), withContent: true));
+	}
+
+	/**
+	 * Refuses a note in a share whose content the user may not see: download disabled, with the
+	 * admin setting shareapi_allow_view_without_download off. Nextcloud enforces this in WebDAV
+	 * (OCA\DAV\DAV\ViewOnlyPlugin), not in the file API the Notes app reads through, so the
+	 * provider checks it itself.
+	 */
+	private static function assertCanSeeContent(Note $note, int $id): void {
+		$storage = $note->getFile()->getStorage();
+		if (!$storage->instanceOfStorage(ISharedStorage::class)) {
+			return;
+		}
+		/** @var ISharedStorage $storage */
+		if (!$storage->getShare()->canSeeContent()) {
+			throw new InvalidToolArgumentException('Not permitted: note ' . $id);
+		}
 	}
 
 	private function writableNote(string $userId, int $id): Note {
