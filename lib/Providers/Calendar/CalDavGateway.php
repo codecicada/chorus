@@ -31,6 +31,16 @@ class CalDavGateway {
 	public const PRECONDITION_FAILED = 412;
 
 	/**
+	 * Whether $name is one path segment: one calendar in the home, or one object in a calendar.
+	 *
+	 * rawurlencode() keeps "." and "..", and Sabre resolves them as dot segments, so an object
+	 * named so would be the calendar or the calendar home. A "/" would reach into another path.
+	 */
+	public static function isPathSegment(string $name): bool {
+		return $name !== '' && $name !== '.' && $name !== '..' && !str_contains($name, '/');
+	}
+
+	/**
 	 * @return array{data: string, etag: string}|int the object, or the HTTP status of the failure
 	 */
 	public function get(string $userId, string $calendarUri, string $objectUri): array|int {
@@ -63,6 +73,9 @@ class CalDavGateway {
 	 * @param array<string, string> $headers
 	 */
 	private function request(string $userId, string $method, string $calendarUri, string $objectUri, ?string $body = null, array $headers = []): Response {
+		if (!self::isPathSegment($calendarUri) || !self::isPathSegment($objectUri)) {
+			return new Response(self::NOT_FOUND);
+		}
 		$server = (new EmbeddedCalDavServer(false))->getServer();
 		$auth = $server->getPlugin('auth');
 		if ($auth instanceof CustomPrincipalPlugin) {
@@ -73,6 +86,8 @@ class CalDavGateway {
 		$schedule = $server->getPlugin('caldav-schedule');
 		if ($schedule instanceof SchedulePlugin) {
 			// As CalendarImpl::createFromString() does: the scheduling plugin needs the object's path.
+			// It compares it with Request::getPath(), which is URL-decoded, so this path stays decoded;
+			// The isPathSegment() check above keeps it on the same object as the encoded request path.
 			$schedule->setPathOfCalendarObjectChange('calendars/' . $userId . '/' . $calendarUri . '/' . $objectUri);
 		}
 		$request = new Request($method, $server->getBaseUri() . $path, $headers, $body);

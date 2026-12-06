@@ -36,6 +36,10 @@ use Sabre\VObject\Reader;
 class CalendarToolProvider implements IToolProvider {
 	public const DEFAULT_LIMIT = 50;
 	public const MAX_LIMIT = 200;
+	/** Tasks read per calendar in one search while listing open tasks. */
+	public const TASK_PAGE = 200;
+	/** Offset at which listing open tasks stops reading, so at most this many tasks per calendar. */
+	public const TASK_SCAN_MAX = 5000;
 
 	private const EVENT_TEXTS = ['summary', 'location', 'description'];
 	private const EVENT_TIMES = ['start', 'end'];
@@ -195,10 +199,54 @@ class CalendarToolProvider implements IToolProvider {
 		$query = $this->query($call, 'VTODO');
 		if ($includeCompleted) {
 			$query->setLimit($limit);
+			return ToolResult::list(self::firstTasks($this->tasksOf($this->calendarManager->searchForPrincipal($query), $mapper, true), $limit));
 		}
 
+		// The search cannot leave completed tasks out, so read the tasks a page at a time and keep
+		// only the first $limit open ones. The limit and offset apply to each calendar, so the next
+		// page asks only the calendars that filled this one. Reading stops after TASK_SCAN_MAX tasks
+		// per calendar.
 		$tasks = [];
-		foreach ($this->calendarManager->searchForPrincipal($query) as $result) {
+		$seen = [];
+		for ($offset = 0; $offset < self::TASK_SCAN_MAX; $offset += self::TASK_PAGE) {
+			$query->setLimit(self::TASK_PAGE);
+			$query->setOffset($offset);
+			$rows = [];
+			$page = [];
+			foreach ($this->calendarManager->searchForPrincipal($query) as $result) {
+				$calendarUri = is_array($result) ? ($result['calendar-uri'] ?? null) : null;
+				if (!is_string($calendarUri)) {
+					continue;
+				}
+				$rows[$calendarUri] = ($rows[$calendarUri] ?? 0) + 1;
+				// A calendar that pages badly must not give the same task twice.
+				$id = $result['uri'] ?? null;
+				$key = $calendarUri . '/' . (is_string($id) ? $id : '');
+				if (!isset($seen[$key])) {
+					$seen[$key] = true;
+					$page[] = $result;
+				}
+			}
+			$tasks = self::firstTasks([...$tasks, ...$this->tasksOf($page, $mapper, false)], $limit);
+			$more = array_keys(array_filter($rows, static fn (int $count): bool => $count >= self::TASK_PAGE));
+			if ($more === []) {
+				break;
+			}
+			$query = $this->query($call, 'VTODO', array_map('strval', $more));
+		}
+		return ToolResult::list($tasks);
+	}
+
+	/**
+	 * @param array<array-key, mixed> $results results of IManager::searchForPrincipal()
+	 * @return list<array<string, mixed>>
+	 */
+	private function tasksOf(array $results, ComponentMapper $mapper, bool $includeCompleted): array {
+		$tasks = [];
+		foreach ($results as $result) {
+			if (!is_array($result)) {
+				continue;
+			}
 			foreach (self::objectsOf($result, 'VTODO') as [$calendarUri, $id, $data]) {
 				$component = ComponentMapper::fromSearch('VTODO', $data);
 				if ($includeCompleted || !ComponentMapper::isCompleted($component)) {
@@ -206,8 +254,27 @@ class CalendarToolProvider implements IToolProvider {
 				}
 			}
 		}
-		usort($tasks, static fn (array $a, array $b): int => [$a['due'] === null, self::sortKey($a['due']), (string)$a['summary']] <=> [$b['due'] === null, self::sortKey($b['due']), (string)$b['summary']]);
-		return ToolResult::list(array_slice($tasks, 0, $limit));
+		return $tasks;
+	}
+
+	/**
+	 * The first $limit tasks by due date (tasks without one last), then by summary.
+	 *
+	 * @param list<array<string, mixed>> $tasks
+	 * @return list<array<string, mixed>>
+	 */
+	private static function firstTasks(array $tasks, int $limit): array {
+		usort($tasks, static fn (array $a, array $b): int => self::taskKey($a) <=> self::taskKey($b));
+		return array_slice($tasks, 0, $limit);
+	}
+
+	/**
+	 * @param array<string, mixed> $task
+	 * @return array{bool, int, string}
+	 */
+	private static function taskKey(array $task): array {
+		$due = is_string($task['due'] ?? null) ? $task['due'] : null;
+		return [$due === null, self::sortKey($due), (string)($task['summary'] ?? '')];
 	}
 
 	private function create(CalendarCall $call, ComponentMapper $mapper, string $type): ToolResult {
@@ -276,6 +343,10 @@ class CalendarToolProvider implements IToolProvider {
 	 */
 	private function load(string $userId, string $calendarUri, string $id, string $type): array {
 		$notFound = new InvalidToolArgumentException('Not found: ' . self::noun($type) . ' ' . $id);
+		if (!CalDavGateway::isPathSegment($id)) {
+			// Such an id would name the calendar, the calendar home or no object at all.
+			throw $notFound;
+		}
 		$object = $this->gateway->get($userId, $calendarUri, $id);
 		if ($object === CalDavGateway::NOT_FOUND) {
 			throw $notFound;
@@ -307,11 +378,20 @@ class CalendarToolProvider implements IToolProvider {
 		});
 	}
 
-	private function query(CalendarCall $call, string $type): \OCP\Calendar\ICalendarQuery {
+	/**
+	 * @param list<string>|null $calendarUris the calendars to search, in place of the `calendar` argument
+	 */
+	private function query(CalendarCall $call, string $type, ?array $calendarUris = null): \OCP\Calendar\ICalendarQuery {
 		$query = $this->calendarManager->newQuery(self::principal($call->userId));
-		$calendarUri = $call->string('calendar');
-		if ($calendarUri !== null) {
-			$query->addSearchCalendar($this->calendar($call->userId, $calendarUri)->getUri());
+		if ($calendarUris !== null) {
+			foreach ($calendarUris as $calendarUri) {
+				$query->addSearchCalendar($calendarUri);
+			}
+		} else {
+			$calendarUri = $call->string('calendar');
+			if ($calendarUri !== null) {
+				$query->addSearchCalendar($this->calendar($call->userId, $calendarUri)->getUri());
+			}
 		}
 		$pattern = $call->string('query');
 		if ($pattern !== null && $pattern !== '') {
