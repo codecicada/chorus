@@ -199,6 +199,104 @@ class CalendarToolProviderTest extends TestCase {
 		$this->assertSame(1, $items[0]['priority']);
 	}
 
+	public function testListTasksReadsOpenTasksAPageAtATime(): void {
+		$offsets = [];
+		$this->query->expects($this->exactly(3))->method('setLimit')->with(CalendarToolProvider::TASK_PAGE);
+		$this->query->method('setOffset')->willReturnCallback(function (int $offset) use (&$offsets): void {
+			$offsets[] = $offset;
+		});
+		$task = static fn (int $n, bool $done): array => ['calendar-uri' => 'personal', 'uri' => 't' . $n . '.ics', 'type' => 'VTODO', 'objects' => [
+			['SUMMARY' => ['Task ' . $n, []], 'DUE' => [new DateTimeImmutable('2026-12-01 00:00', new DateTimeZone('UTC')), []]] + ($done ? ['STATUS' => ['COMPLETED', []]] : []),
+		]];
+		// Two full pages of completed tasks, then a short page with the one open task.
+		$this->manager->method('searchForPrincipal')->willReturnCallback(function () use (&$offsets, $task): array {
+			$offset = end($offsets);
+			$count = $offset < 2 * CalendarToolProvider::TASK_PAGE ? CalendarToolProvider::TASK_PAGE : 1;
+			return array_map(static fn (int $n): array => $task($offset + $n, $count === CalendarToolProvider::TASK_PAGE), range(0, $count - 1));
+		});
+		$items = $this->call('list_tasks', ['limit' => 1])['structuredContent']['items'];
+		$this->assertSame([0, CalendarToolProvider::TASK_PAGE, 2 * CalendarToolProvider::TASK_PAGE], $offsets);
+		$this->assertSame(['Task 400'], array_column($items, 'summary'));
+	}
+
+	public function testListTasksKeepsTheFirstOpenTasksByDueDateAcrossPages(): void {
+		$offsets = [];
+		$this->query->method('setOffset')->willReturnCallback(function (int $offset) use (&$offsets): void {
+			$offsets[] = $offset;
+		});
+		$utc = new DateTimeZone('UTC');
+		$this->manager->method('searchForPrincipal')->willReturnCallback(function () use (&$offsets, $utc): array {
+			if (end($offsets) > 0) {
+				// The soonest task comes on the last page.
+				return [['calendar-uri' => 'personal', 'uri' => 'soon.ics', 'type' => 'VTODO', 'objects' => [['SUMMARY' => ['Soon', []], 'DUE' => [new DateTimeImmutable('2026-12-01', $utc), []]]]]];
+			}
+			return array_map(static fn (int $n): array => ['calendar-uri' => 'personal', 'uri' => 'l' . $n . '.ics', 'type' => 'VTODO', 'objects' => [
+				['SUMMARY' => ['Later ' . $n, []], 'DUE' => [new DateTimeImmutable('2027-01-01', $utc), []]],
+			]], range(1, CalendarToolProvider::TASK_PAGE));
+		});
+		$items = $this->call('list_tasks', ['limit' => 2])['structuredContent']['items'];
+		$this->assertSame([0, CalendarToolProvider::TASK_PAGE], $offsets);
+		$this->assertSame(['Soon', 'Later 1'], array_column($items, 'summary'));
+	}
+
+	public function testListTasksReadsTheNextPageOnlyFromCalendarsThatFilledThisOne(): void {
+		$offsets = [];
+		$searched = [];
+		$this->query->method('setOffset')->willReturnCallback(function (int $offset) use (&$offsets): void {
+			$offsets[] = $offset;
+		});
+		$this->query->method('addSearchCalendar')->willReturnCallback(function (string $uri) use (&$searched): void {
+			$searched[] = $uri;
+		});
+		$task = static fn (string $calendar, int $n): array => ['calendar-uri' => $calendar, 'uri' => $calendar . $n . '.ics', 'type' => 'VTODO', 'objects' => [['SUMMARY' => [$calendar . ' ' . $n, []]]]];
+		$this->manager->method('searchForPrincipal')->willReturnCallback(function () use (&$offsets, $task): array {
+			if (end($offsets) > 0) {
+				return [$task('personal', CalendarToolProvider::TASK_PAGE)];
+			}
+			return [...array_map(static fn (int $n): array => $task('personal', $n), range(0, CalendarToolProvider::TASK_PAGE - 1)), $task('team', 0)];
+		});
+		$items = $this->call('list_tasks', ['limit' => CalendarToolProvider::MAX_LIMIT])['structuredContent']['items'];
+		$this->assertSame([0, CalendarToolProvider::TASK_PAGE], $offsets);
+		$this->assertSame(['personal'], $searched);
+		$this->assertCount(CalendarToolProvider::MAX_LIMIT, $items);
+		$this->assertContains('personal 200', array_column($items, 'summary'));
+	}
+
+	public function testListTasksStopsReadingAtTheScanBound(): void {
+		$offsets = [];
+		$this->query->method('setOffset')->willReturnCallback(function (int $offset) use (&$offsets): void {
+			$offsets[] = $offset;
+		});
+		// A calendar that ignores the offset would otherwise be read forever, and give its tasks again.
+		$this->manager->method('searchForPrincipal')->willReturn(array_map(
+			static fn (int $n): array => ['calendar-uri' => 'personal', 'uri' => 't' . $n . '.ics', 'type' => 'VTODO', 'objects' => [['SUMMARY' => ['Task ' . $n, []]]]],
+			range(1, CalendarToolProvider::TASK_PAGE),
+		));
+		$this->assertCount(CalendarToolProvider::DEFAULT_LIMIT, array_unique(array_column($this->call('list_tasks')['structuredContent']['items'], 'id')));
+		$this->assertCount(intdiv(CalendarToolProvider::TASK_SCAN_MAX, CalendarToolProvider::TASK_PAGE), $offsets);
+	}
+
+	public function testUnsafeIdsAreNotFoundWithoutACalDavCall(): void {
+		$this->gateway->expects($this->never())->method('get');
+		$this->gateway->expects($this->never())->method('put');
+		$this->gateway->expects($this->never())->method('delete');
+		foreach (['.', '..', 'a/b.ics', '../personal', '/'] as $id) {
+			$this->assertRefused('Not found: event ' . $id, 'delete_event', ['calendar' => 'personal', 'id' => $id]);
+			$this->assertRefused('Not found: event ' . $id, 'update_event', ['calendar' => 'personal', 'id' => $id, 'summary' => 'x']);
+			$this->assertRefused('Not found: task ' . $id, 'delete_task', ['calendar' => 'personal', 'id' => $id]);
+			$this->assertRefused('Not found: task ' . $id, 'update_task', ['calendar' => 'personal', 'id' => $id, 'completed' => true]);
+		}
+	}
+
+	public function testObjectNames(): void {
+		$this->assertTrue(CalDavGateway::isPathSegment('e1.ics'));
+		$this->assertTrue(CalDavGateway::isPathSegment('...'));
+		$this->assertTrue(CalDavGateway::isPathSegment('a b+c@d.ics'));
+		foreach (['', '.', '..', 'a/b', '/'] as $unsafe) {
+			$this->assertFalse(CalDavGateway::isPathSegment($unsafe), $unsafe);
+		}
+	}
+
 	public function testListTasksWithCompleted(): void {
 		$this->manager->method('searchForPrincipal')->willReturn([
 			['calendar-uri' => 'personal', 'uri' => 'old.ics', 'type' => 'VTODO', 'objects' => [['SUMMARY' => ['Old chore', []], 'STATUS' => ['COMPLETED', []]]]],
