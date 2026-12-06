@@ -18,6 +18,7 @@ use OCA\Notes\Service\Note;
 use OCA\Notes\Service\NoteDoesNotExistException;
 use OCA\Notes\Service\NoteNotWritableException;
 use OCA\Notes\Service\NotesService;
+use OCP\Files\File;
 use OCP\Files\NotPermittedException;
 
 /**
@@ -113,11 +114,48 @@ class NotesToolProvider implements IToolProvider {
 
 	private function read(string $userId, int $id): ToolResult {
 		$note = $this->get($userId, $id);
-		$size = $note->getFile()->getSize();
+		$file = $note->getFile();
+		$size = $file->getSize();
+		if ($size <= self::MAX_READ_BYTES) {
+			// The cached size can be stale, for example on external storage. Measure the file
+			// through a stream before Note::getContent() loads all of it. Note::getContent() still
+			// gives the text, so the Notes app's own fix-ups (encoding, byte order marks) apply.
+			$size = self::sizeIfLarger($file, self::MAX_READ_BYTES) ?? $size;
+		}
 		if ($size > self::MAX_READ_BYTES) {
 			return ToolResult::error('The note has ' . $size . ' bytes. This tool reads at most ' . self::MAX_READ_BYTES . ' bytes.');
 		}
 		return ToolResult::data(self::fields($note, withContent: true));
+	}
+
+	/**
+	 * Returns the file's size when it is larger than $max, or null when it is not. Reads at most
+	 * $max + 1 bytes and keeps none of them. A stream that reports no larger size gives the bytes
+	 * read, $max + 1.
+	 *
+	 * @throws NotPermittedException
+	 */
+	private static function sizeIfLarger(File $file, int $max): ?int {
+		$handle = $file->fopen('rb');
+		if ($handle === false) {
+			// Note::getContent() opens the file again and reports the failure.
+			return null;
+		}
+		try {
+			$read = 0;
+			while ($read <= $max && ($chunk = fread($handle, min(65536, $max + 1 - $read))) !== false && $chunk !== '') {
+				$read += strlen($chunk);
+			}
+			if ($read <= $max) {
+				return null;
+			}
+			// Some storage streams report no size, or a stale one. Reading on to count the rest
+			// would have no bound, so the bytes read stand in for the size.
+			$stat = fstat($handle);
+			return max(is_array($stat) ? (int)$stat['size'] : 0, $read);
+		} finally {
+			fclose($handle);
+		}
 	}
 
 	/**

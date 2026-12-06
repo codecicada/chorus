@@ -36,7 +36,7 @@ class NotesToolProviderTest extends TestCase {
 		$this->provider = new NotesToolProvider($this->service);
 	}
 
-	private function note(int $id, string $title, string $category = '', string $content = '', int $modified = 1764600000, bool $readOnly = false, int $size = 10): Note&MockObject {
+	private function note(int $id, string $title, string $category = '', string $content = '', int $modified = 1764600000, bool $readOnly = false, int $size = 10, ?string $stored = null): Note&MockObject {
 		$note = $this->createMock(Note::class);
 		$note->method('getId')->willReturn($id);
 		$note->method('getTitle')->willReturn($title);
@@ -47,8 +47,17 @@ class NotesToolProviderTest extends TestCase {
 		$note->method('getReadOnly')->willReturn($readOnly);
 		$file = $this->createMock(File::class);
 		$file->method('getSize')->willReturn($size);
+		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => self::stream($stored ?? $content));
 		$note->method('getFile')->willReturn($file);
 		return $note;
+	}
+
+	/** @return resource */
+	private static function stream(string $content) {
+		$handle = fopen('php://memory', 'r+b');
+		fwrite($handle, $content);
+		rewind($handle);
+		return $handle;
 	}
 
 	/**
@@ -133,12 +142,26 @@ class NotesToolProviderTest extends TestCase {
 	public function testReadRefusals(): void {
 		$big = $this->note(8, 'Big', size: 2000000);
 		$big->expects($this->never())->method('getContent');
+		$big->getFile()->expects($this->never())->method('fopen');
 		$this->service->method('get')->willReturnCallback(fn (string $uid, int $id): Note => match ($id) {
 			8 => $big,
 			default => throw new NoteDoesNotExistException(),
 		});
 		$this->assertRefused('Not found: note 999999', 'read', ['id' => 999999]);
 		$this->assertRefused('The note has 2000000 bytes. This tool reads at most 1048576 bytes.', 'read', ['id' => 8]);
+	}
+
+	public function testReadRefusesALargeNoteWhoseCachedSizeIsStale(): void {
+		$big = $this->note(8, 'Big', size: 10, stored: str_repeat('a', NotesToolProvider::MAX_READ_BYTES + 5));
+		$big->expects($this->never())->method('getContent');
+		$this->service->method('get')->with('alice', 8)->willReturn($big);
+		$this->assertRefused('The note has 1048581 bytes. This tool reads at most 1048576 bytes.', 'read', ['id' => 8]);
+	}
+
+	public function testReadsANoteOfExactlyTheLimit(): void {
+		$content = str_repeat('a', NotesToolProvider::MAX_READ_BYTES);
+		$this->service->method('get')->with('alice', 8)->willReturn($this->note(8, 'Full', content: $content, size: NotesToolProvider::MAX_READ_BYTES));
+		$this->assertSame($content, $this->call('read', ['id' => 8])['structuredContent']['content']);
 	}
 
 	public function testCreateANote(): void {

@@ -82,7 +82,7 @@ class FilesToolProviderTest extends TestCase {
 	public function testNormalizesSlashesAndDots(): void {
 		$file = $this->createMock(File::class);
 		$file->method('getSize')->willReturn(2);
-		$file->method('getContent')->willReturn('hi');
+		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => self::stream('hi'));
 		$this->home->expects($this->once())->method('get')->with('Documents/a.md')->willReturn($file);
 
 		$result = $this->provider->callTool('read', ['path' => '//Documents/./a.md/'], $this->context);
@@ -93,7 +93,7 @@ class FilesToolProviderTest extends TestCase {
 	public function testReadRefusesLargeFiles(): void {
 		$file = $this->createMock(File::class);
 		$file->method('getSize')->willReturn(FilesToolProvider::MAX_READ_BYTES + 1);
-		$file->expects($this->never())->method('getContent');
+		$file->expects($this->never())->method('fopen');
 		$this->home->method('get')->willReturn($file);
 
 		$this->assertTrue($this->provider->callTool('read', ['path' => 'big.bin'], $this->context)->isError());
@@ -102,10 +102,57 @@ class FilesToolProviderTest extends TestCase {
 	public function testReadRefusesBinaryContent(): void {
 		$file = $this->createMock(File::class);
 		$file->method('getSize')->willReturn(2);
-		$file->method('getContent')->willReturn("\xff\xfe");
+		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => self::stream("\xff\xfe"));
 		$this->home->method('get')->willReturn($file);
 
 		$this->assertTrue($this->provider->callTool('read', ['path' => 'a.bin'], $this->context)->isError());
+	}
+
+	/** @return resource */
+	private static function stream(string $content) {
+		$handle = fopen('php://memory', 'r+b');
+		fwrite($handle, $content);
+		rewind($handle);
+		return $handle;
+	}
+
+	public function testReadRefusesALargeFileWhoseCachedSizeIsStale(): void {
+		$file = $this->createMock(File::class);
+		$file->method('getSize')->willReturn(2);
+		$file->expects($this->never())->method('getContent');
+		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => self::stream(str_repeat('a', FilesToolProvider::MAX_READ_BYTES + 5)));
+		$this->home->method('get')->willReturn($file);
+
+		$result = $this->provider->callTool('read', ['path' => 'big.txt'], $this->context);
+
+		$this->assertTrue($result->isError());
+		$this->assertSame('The file has 1048581 bytes. This tool reads at most 1048576 bytes.', $result->toArray()['content'][0]['text']);
+	}
+
+	public function testReadStopsAtTheLimitWhenTheStreamReportsNoSize(): void {
+		UnsizedStream::register();
+		UnsizedStream::$served = 0;
+		$file = $this->createMock(File::class);
+		$file->method('getSize')->willReturn(2);
+		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => fopen('chorus-unsized://' . (FilesToolProvider::MAX_READ_BYTES + 70000), 'rb'));
+		$this->home->method('get')->willReturn($file);
+
+		$result = $this->provider->callTool('read', ['path' => 'big.txt'], $this->context);
+
+		$this->assertSame('The file has 1048577 bytes. This tool reads at most 1048576 bytes.', $result->toArray()['content'][0]['text']);
+		$this->assertLessThan(FilesToolProvider::MAX_READ_BYTES + 65536, UnsizedStream::$served);
+	}
+
+	public function testReadsAFileOfExactlyTheLimit(): void {
+		$file = $this->createMock(File::class);
+		$file->method('getSize')->willReturn(FilesToolProvider::MAX_READ_BYTES);
+		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => self::stream(str_repeat('a', FilesToolProvider::MAX_READ_BYTES)));
+		$this->home->method('get')->willReturn($file);
+
+		$result = $this->provider->callTool('read', ['path' => 'max.txt'], $this->context);
+
+		$this->assertFalse($result->isError());
+		$this->assertSame(FilesToolProvider::MAX_READ_BYTES, strlen($result->toArray()['content'][0]['text']));
 	}
 
 	public function testWriteCreatesAMissingFile(): void {
@@ -244,7 +291,7 @@ class FilesToolProviderTest extends TestCase {
 	public function testErrorTextForAFileTooLargeDoesNotNameTheTool(): void {
 		$file = $this->createMock(File::class);
 		$file->method('getSize')->willReturn(FilesToolProvider::MAX_READ_BYTES + 1);
-		$file->expects($this->never())->method('getContent');
+		$file->expects($this->never())->method('fopen');
 		$this->home->method('get')->willReturn($file);
 
 		$result = $this->provider->callTool('read', ['path' => 'big.bin'], $this->context);
@@ -400,7 +447,7 @@ class FilesToolProviderTest extends TestCase {
 	public function testBinaryContentErrorText(): void {
 		$file = $this->createMock(File::class);
 		$file->method('getSize')->willReturn(2);
-		$file->method('getContent')->willReturn("\xff\xfe");
+		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => self::stream("\xff\xfe"));
 		$this->home->method('get')->with('a.bin')->willReturn($file);
 
 		$this->assertSame('Not a UTF-8 text file: /a.bin', $this->errorText($this->provider->callTool('read', ['path' => 'a.bin'], $this->context)));

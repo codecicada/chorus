@@ -17,6 +17,7 @@ use OCA\Chorus\Provider\ToolResult;
 use OCA\Chorus\Providers\Files\Search\FileSearch;
 use OCP\Files\File;
 use OCP\Files\Folder;
+use OCP\Files\GenericFileException;
 use OCP\Files\IRootFolder;
 use OCP\Files\Node;
 use OCP\Files\NotFoundException;
@@ -179,11 +180,46 @@ class FilesToolProvider implements IToolProvider {
 		if ($file->getSize() > self::MAX_READ_BYTES) {
 			return ToolResult::error(sprintf('The file has %d bytes. This tool reads at most %d bytes.', $file->getSize(), self::MAX_READ_BYTES));
 		}
-		$content = $file->getContent();
+		$content = self::readAtMost($file, self::MAX_READ_BYTES);
+		if (is_int($content)) {
+			return ToolResult::error(sprintf('The file has %d bytes. This tool reads at most %d bytes.', $content, self::MAX_READ_BYTES));
+		}
 		if (!mb_check_encoding($content, 'UTF-8')) {
 			return ToolResult::error('Not a UTF-8 text file: /' . $path);
 		}
 		return ToolResult::text($content);
+	}
+
+	/**
+	 * Reads a file through a stream and never holds more than $max + 1 bytes of it. The cached size
+	 * can be stale, for example on external storage, so the stream has the last word.
+	 *
+	 * @return string|int the content, or the file's size in bytes when it is larger than $max. A
+	 *                    stream that reports no larger size gives the bytes read, $max + 1.
+	 * @throws NotPermittedException
+	 * @throws GenericFileException
+	 */
+	private static function readAtMost(File $file, int $max): string|int {
+		$handle = $file->fopen('rb');
+		if ($handle === false) {
+			throw new GenericFileException('Could not open ' . $file->getPath());
+		}
+		try {
+			$content = stream_get_contents($handle, $max + 1);
+			if ($content === false) {
+				throw new GenericFileException('Could not read ' . $file->getPath());
+			}
+			if (strlen($content) <= $max) {
+				return $content;
+			}
+			// Some storage streams report no size, or a stale one. Reading on to count the rest
+			// would have no bound, so the bytes read stand in for the size.
+			$stat = fstat($handle);
+			$size = is_array($stat) ? (int)$stat['size'] : 0;
+			return max($size, strlen($content));
+		} finally {
+			fclose($handle);
+		}
 	}
 
 	private function write(Folder $home, string $path, mixed $content): ToolResult {
