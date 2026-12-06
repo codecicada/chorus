@@ -47,6 +47,10 @@ final class AuthorizationRequest {
 		if (!is_string($redirectUri) || !in_array($redirectUri, $client->redirectUris, true)) {
 			throw new AuthorizationPageError('redirect_uri is not registered for this client');
 		}
+		// A client registered before the redirect URI rules were tightened may hold one they refuse.
+		if (!ClientRegistration::isAllowedRedirectUri($redirectUri)) {
+			throw new AuthorizationPageError('redirect_uri is not allowed');
+		}
 
 		$state = $params['state'] ?? null;
 		$state = is_string($state) && $state !== '' ? $state : null;

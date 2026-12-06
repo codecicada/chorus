@@ -30,6 +30,7 @@ class AuthorizationRequestTest extends TestCase {
 		$this->store = new FakeOAuthStore();
 		$this->store->addClient(new Client('desk', 'Desk', [self::CALLBACK], 1796000000));
 		$this->store->addClient(new Client('two', 'Two', ['https://a.example/cb', 'https://b.example/cb'], 1796000000));
+		$this->store->addClient(new Client('old', 'Old', ['https://evil.example\@a.example/cb'], 1796000000));
 	}
 
 	/**
@@ -82,6 +83,7 @@ class AuthorizationRequestTest extends TestCase {
 		yield 'no client' => [['client_id' => null]];
 		yield 'unregistered redirect URI' => [['redirect_uri' => 'http://127.0.0.1:33418/other']];
 		yield 'redirect URI prefix' => [['redirect_uri' => self::CALLBACK . '/x']];
+		yield 'stored redirect URI the rules now refuse' => [['client_id' => 'old', 'redirect_uri' => 'https://evil.example\@a.example/cb']];
 	}
 
 	#[DataProvider('pageErrors')]

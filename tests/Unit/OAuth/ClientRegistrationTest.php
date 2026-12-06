@@ -71,6 +71,30 @@ class ClientRegistrationTest extends TestCase {
 		yield 'not a list' => ['https://app.example/cb'];
 		yield 'not a string' => [[42]];
 		yield 'loopback lookalike' => [['http://127.0.0.1.evil.example/cb']];
+		yield 'backslash in the authority' => [['https://evil.example\@app.example/cb']];
+		yield 'backslash in the path' => [['https://app.example\cb']];
+		yield 'userinfo' => [['https://evil.example@app.example/cb']];
+		yield 'userinfo with password' => [['https://user:pw@app.example/cb']];
+		yield 'space' => [['https://app.example /cb']];
+		yield 'tab' => [["https://app.exa\tmple/cb"]];
+		yield 'newline' => [["https://app.example/cb\n"]];
+		yield 'non-ASCII host' => [['https://äpp.example/cb']];
+		yield 'percent-encoded host' => [['https://app%2eexample/cb']];
+		yield 'empty port' => [['https://app.example:/cb']];
+		yield 'one slash' => [['https:/app.example/cb']];
+	}
+
+	/** @return iterable<string, array{string}> */
+	public static function plainRedirectUris(): iterable {
+		yield 'at sign in the path' => ['https://app.example/cb/@x'];
+		yield 'port' => ['https://app.example:8443/cb'];
+		yield 'upper-case scheme and host' => ['HTTPS://App.Example/cb'];
+		yield 'percent-encoded path' => ['https://app.example/c%20b?x=%2F'];
+	}
+
+	#[DataProvider('plainRedirectUris')]
+	public function testPlainRedirectUrisStayAccepted(string $uri): void {
+		$this->assertTrue(ClientRegistration::isAllowedRedirectUri($uri));
 	}
 
 	#[DataProvider('refusedRedirectUris')]
