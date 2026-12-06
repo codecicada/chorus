@@ -5,6 +5,16 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.17.3 - 2026-12-06
+
+### Security
+
+- `files_read`, `whiteboard_read`, `whiteboard_add_elements`, `notes_read` and `notes_update`
+  refuse the content of a share with download disabled when the admin has turned off view
+  without download (`shareapi_allow_view_without_download`), as WebDAV does: `Not permitted:
+  /<path>` for files and boards, `Not permitted: note <id>` for notes. Instances that keep the
+  default setting see no change.
+
 ## 0.17.2 - 2026-12-06
 
 ### Security
