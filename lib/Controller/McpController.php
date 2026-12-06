@@ -15,10 +15,12 @@ use OCA\Chorus\Mcp\McpServer;
 use OCA\Chorus\Mcp\SignIn;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\Attribute\AnonRateLimit;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\PublicPage;
+use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
@@ -42,8 +44,16 @@ class McpController extends Controller {
 		parent::__construct(Application::APP_ID, $request);
 	}
 
+	/**
+	 * Nextcloud's rate-limit middleware runs before this controller. A request Nextcloud signed in
+	 * (app password, browser session) counts against UserRateLimit, per user. Any other request,
+	 * a Chorus access token included, since SignIn signs it in only here, counts against
+	 * AnonRateLimit, per client IP address (per subnet for IPv6). Over the limit, Nextcloud answers 429.
+	 */
 	#[PublicPage]
 	#[NoCSRFRequired]
+	#[UserRateLimit(limit: 600, period: 60)]
+	#[AnonRateLimit(limit: 600, period: 60)]
 	#[FrontpageRoute(verb: 'POST', url: '/mcp')]
 	public function handle(): Response {
 		$user = $this->signIn->signIn($this->request);
@@ -93,6 +103,8 @@ class McpController extends Controller {
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
+	#[UserRateLimit(limit: 600, period: 60)]
+	#[AnonRateLimit(limit: 600, period: 60)]
 	#[FrontpageRoute(verb: 'GET', url: '/mcp')]
 	public function stream(): Response {
 		return $this->methodNotAllowed();
@@ -103,6 +115,8 @@ class McpController extends Controller {
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
+	#[UserRateLimit(limit: 600, period: 60)]
+	#[AnonRateLimit(limit: 600, period: 60)]
 	#[FrontpageRoute(verb: 'DELETE', url: '/mcp')]
 	public function endSession(): Response {
 		return $this->methodNotAllowed();

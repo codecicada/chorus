@@ -15,8 +15,10 @@ use OCA\Chorus\Mcp\SignIn;
 use OCA\Chorus\Tools\ToolRegistry;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\Attribute\AnonRateLimit;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\PublicPage;
+use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
@@ -102,6 +104,19 @@ class McpControllerTest extends TestCase {
 			'stream' => ['GET', '/mcp'],
 			'endSession' => ['DELETE', '/mcp'],
 		], $routes);
+	}
+
+	public function testEveryMcpRouteIsRateLimitedForUsersAndAnonymousRequests(): void {
+		// A Chorus access token signs in inside the controller, after Nextcloud's rate-limit
+		// middleware, so its requests count against the anonymous limit.
+		foreach (['handle', 'stream', 'endSession'] as $method) {
+			$reflection = new \ReflectionMethod(McpController::class, $method);
+			foreach ([UserRateLimit::class, AnonRateLimit::class] as $limit) {
+				$attributes = $reflection->getAttributes($limit);
+				$this->assertCount(1, $attributes, $method . ' must carry ' . $limit);
+				$this->assertSame(['limit' => 600, 'period' => 60], $attributes[0]->getArguments(), $method);
+			}
+		}
 	}
 
 	// Requirement: Signed-in users only (SignInTest covers the decision itself)
