@@ -16,6 +16,13 @@
 		<input type="checkbox" id="chorus-oauth-enabled" class="checkbox">
 		<label for="chorus-oauth-enabled"><?php p($l->t('Allow OAuth sign-in for MCP clients')); ?></label>
 	</p>
+	<p>
+		<input type="checkbox" id="chorus-oauth-registration" class="checkbox">
+		<label for="chorus-oauth-registration"><?php p($l->t('Let any MCP client register itself')); ?></label>
+	</p>
+	<p class="settings-hint">
+		<?php p($l->t('Without registration, a client signs in only if it names itself by the URL of a metadata document. Clients that registered before keep working.')); ?>
+	</p>
 	<p id="chorus-oauth-message" class="chorus-grant-message" role="status" aria-live="polite" hidden></p>
 </div>
 

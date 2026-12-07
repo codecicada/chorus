@@ -115,22 +115,29 @@
 	}
 
 	/**
-	 * The OAuth switch (OAuthSettingsApiController).
+	 * The OAuth and registration switches (OAuthSettingsApiController).
 	 */
 	function startOAuth() {
-		const checkbox = document.getElementById('chorus-oauth-enabled')
+		const enabled = document.getElementById('chorus-oauth-enabled')
+		const registration = document.getElementById('chorus-oauth-registration')
 		const message = document.getElementById('chorus-oauth-message')
-		if (checkbox === null || message === null) {
+		if (enabled === null || registration === null || message === null) {
 			return
 		}
-		checkbox.checked = initialState('oauthEnabled') === true
+		enabled.checked = initialState('oauthEnabled') === true
+		registration.checked = initialState('oauthRegistration') === true
 		const endpoint = initialState('oauthEndpoint')
-		checkbox.addEventListener('change', async () => {
-			checkbox.disabled = true
+		const save = async (checkbox) => {
+			enabled.disabled = true
+			registration.disabled = true
 			message.hidden = true
 			try {
-				const data = await api(endpoint, 'POST', { enabled: checkbox.checked ? 'true' : 'false' })
-				checkbox.checked = data.enabled === true
+				const data = await api(endpoint, 'POST', {
+					enabled: enabled.checked ? 'true' : 'false',
+					registration: registration.checked ? 'true' : 'false',
+				})
+				enabled.checked = data.enabled === true
+				registration.checked = data.registration === true
 				message.textContent = document.getElementById('chorus-grant-list').dataset.saved
 				message.classList.remove('chorus-grant-message--error')
 			} catch (e) {
@@ -139,9 +146,12 @@
 				message.classList.add('chorus-grant-message--error')
 			} finally {
 				message.hidden = false
-				checkbox.disabled = false
+				enabled.disabled = false
+				registration.disabled = false
 			}
-		})
+		}
+		enabled.addEventListener('change', () => save(enabled))
+		registration.addEventListener('change', () => save(registration))
 	}
 
 	/**

@@ -40,6 +40,7 @@ class Admin implements ISettings {
 		$this->initialState->provideInitialState('levels', array_map(static fn (Level $level): string => $level->value, Level::cases()));
 		$this->initialState->provideInitialState('oauthEndpoint', $this->urlGenerator->linkToOCSRouteAbsolute('chorus.oAuthSettingsApi.show'));
 		$this->initialState->provideInitialState('oauthEnabled', $this->oauth->isEnabled());
+		$this->initialState->provideInitialState('oauthRegistration', $this->oauth->isRegistrationEnabled());
 		$this->initialState->provideInitialState('fallbackEndpoint', $this->urlGenerator->linkToOCSRouteAbsolute('chorus.grantsApi.fallback'));
 		$this->addAssets();
 		return new TemplateResponse(Application::APP_ID, 'settings/admin', ['fallback' => $this->fallbackGrant->level()->value], '');

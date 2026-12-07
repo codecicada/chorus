@@ -14,7 +14,7 @@ use OCA\Chorus\OAuth\AuthorizationPageError;
 use OCA\Chorus\OAuth\AuthorizationRedirectError;
 use OCA\Chorus\OAuth\AuthorizationRequest;
 use OCA\Chorus\OAuth\ClientRegistration;
-use OCA\Chorus\OAuth\IOAuthStore;
+use OCA\Chorus\OAuth\ClientResolver;
 use OCA\Chorus\OAuth\OAuthConfig;
 use OCA\Chorus\OAuth\OAuthError;
 use OCA\Chorus\OAuth\OAuthUrls;
@@ -50,7 +50,7 @@ class AuthorizationServerController extends Controller {
 
 	public function __construct(
 		IRequest $request,
-		private IOAuthStore $store,
+		private ClientResolver $clients,
 		private ClientRegistration $registration,
 		private TokenService $tokens,
 		private OAuthConfig $config,
@@ -86,7 +86,7 @@ class AuthorizationServerController extends Controller {
 		if (!$this->config->isEnabled()) {
 			return $this->notFound();
 		}
-		return new JSONResponse([
+		$metadata = [
 			'issuer' => $this->urls->issuer(),
 			'authorization_endpoint' => $this->urls->authorization(),
 			'token_endpoint' => $this->urls->token(),
@@ -97,7 +97,12 @@ class AuthorizationServerController extends Controller {
 			'token_endpoint_auth_methods_supported' => ['none'],
 			'scopes_supported' => [TokenService::SCOPE],
 			'authorization_response_iss_parameter_supported' => true,
-		]);
+			'client_id_metadata_document_supported' => true,
+		];
+		if (!$this->config->isRegistrationEnabled()) {
+			unset($metadata['registration_endpoint']);
+		}
+		return new JSONResponse($metadata);
 	}
 
 	#[PublicPage]
@@ -105,7 +110,7 @@ class AuthorizationServerController extends Controller {
 	#[AnonRateLimit(limit: 20, period: 3600)]
 	#[FrontpageRoute(verb: 'POST', url: '/oauth/register')]
 	public function register(): Response {
-		if (!$this->config->isEnabled()) {
+		if (!$this->config->isEnabled() || !$this->config->isRegistrationEnabled()) {
 			return $this->notFound();
 		}
 		try {
@@ -136,7 +141,8 @@ class AuthorizationServerController extends Controller {
 			return new RedirectResponse($this->urls->login($this->request->getRequestUri()));
 		}
 		try {
-			$request = $this->check($this->request->getParams(), $user);
+			// The one request that fetches a client's metadata document (spec: oauth, "Document fetch").
+			$request = $this->check($this->request->getParams(), $user, fetch: true);
 		} catch (AuthorizationPageError $e) {
 			return $this->errorPage($e->getMessage());
 		} catch (AuthorizationRedirectError $e) {
@@ -150,7 +156,8 @@ class AuthorizationServerController extends Controller {
 			'nonce' => $nonce,
 			'params' => [
 				'response_type' => 'code',
-				'client_id' => $request->client->clientId,
+				// A document client is checked again by its URL, from the client stored by this request.
+				'client_id' => $request->client->documentUrl ?? $request->client->clientId,
 				'redirect_uri' => $request->redirectUri,
 				'code_challenge' => $request->codeChallenge,
 				'code_challenge_method' => 'S256',
@@ -161,6 +168,8 @@ class AuthorizationServerController extends Controller {
 		$page = new TemplateResponse(Application::APP_ID, 'oauth/consent', [
 			'client' => $request->client->name,
 			'host' => $request->redirectHost(),
+			'clientHost' => $request->client->documentHost(),
+			'loopbackOnly' => $request->loopbackOnly(),
 			'user' => $user->getDisplayName(),
 			'nonce' => $nonce,
 			'action' => $this->urls->authorization(),
@@ -210,8 +219,8 @@ class AuthorizationServerController extends Controller {
 			return $this->notFound();
 		}
 		$param = fn (string $name): string => is_string($value = $this->request->getParam($name)) ? $value : '';
-		$clientId = $param('client_id');
 		try {
+			$clientId = $this->tokenClientId($param('client_id'));
 			$pair = match ($param('grant_type')) {
 				'authorization_code' => $this->exchange($clientId, $param('code'), $param('redirect_uri'), $param('code_verifier')),
 				'refresh_token' => $this->refresh($clientId, $param('refresh_token')),
@@ -222,6 +231,24 @@ class AuthorizationServerController extends Controller {
 			return $this->oauthError($e);
 		}
 		return $this->noStore(new JSONResponse($pair->toArray()));
+	}
+
+	/**
+	 * The stored id of the client a token request names. A document client is named by its URL,
+	 * never by its stored id, and is not fetched here (spec: oauth, "Document clients at the token
+	 * endpoint").
+	 *
+	 * @throws OAuthError invalid_client
+	 */
+	private function tokenClientId(string $clientId): string {
+		if ($clientId === '') {
+			return '';
+		}
+		$stored = ClientResolver::storedId($clientId);
+		if ($stored === null || (ClientResolver::isDocumentUrl($clientId) && $this->clients->find($clientId) === null)) {
+			throw new OAuthError('invalid_client', 'Unknown client');
+		}
+		return $stored;
 	}
 
 	private function exchange(string $clientId, string $code, string $redirectUri, string $verifier): TokenPair {
@@ -241,8 +268,8 @@ class AuthorizationServerController extends Controller {
 	/**
 	 * @param array<string, mixed> $params
 	 */
-	private function check(array $params, IUser $user): AuthorizationRequest {
-		return AuthorizationRequest::from($params, $this->store, $this->urls, $this->appManager->isEnabledForUser(Application::APP_ID, $user));
+	private function check(array $params, IUser $user, bool $fetch = false): AuthorizationRequest {
+		return AuthorizationRequest::from($params, $this->clients, $this->urls, $this->appManager->isEnabledForUser(Application::APP_ID, $user), $fetch ? $user : null);
 	}
 
 	private function errorPage(string $message): TemplateResponse {

@@ -176,6 +176,7 @@ cleanup() {
 	if [ -n "${OAUTH_WAS:-}" ]; then
 		occ chorus:oauth:revoke "$NC_USER" >/dev/null 2>&1 || true
 		occ config:app:delete chorus oauth_enabled >/dev/null 2>&1 || true
+		occ config:app:delete chorus oauth_registration_enabled >/dev/null 2>&1 || true
 		rm -f "${OJAR:-}" "${SJAR:-}"
 	fi
 	[ -z "${SEARCH_DIR:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
@@ -1330,6 +1331,59 @@ clients_api "$NC_USER" "$NC_PASSWORD" GET
 printf '%s' "$o_body" | jq -e --arg g "$GRANT" '[.ocs.data[] | select(.grantId == $g)] == []' >/dev/null || fail "a revoked client is still listed: $o_body"
 echo "ok   users list and revoke their own MCP clients; another user's grant id gets the same 404 as an unknown one"
 
+# Spec: oauth, "Registration switch", "Document URL", "Document fetch", "Document clients at the
+# token endpoint" and "Consent page names the client".
+oauth_registration() {
+	o_probe "$OAUTH_API" -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json' --data enabled=true --data "registration=$1"
+}
+oauth_registration false
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.ocs.data.enabled == true and .ocs.data.registration == false' >/dev/null \
+	|| fail "admin switching registration off: $o_status $o_body"
+o_probe "$ISSUER/oauth/register" -H 'Content-Type: application/json' --data "{\"redirect_uris\":[\"$CALLBACK\"]}"
+[ "$o_status" = "404" ] || fail "registration while it is off returned $o_status, expected 404"
+o_probe "$ISSUER/.well-known/openid-configuration"
+printf '%s' "$o_body" | jq -e 'has("registration_endpoint") | not' >/dev/null || fail "metadata names a registration endpoint while registration is off: $o_body"
+printf '%s' "$o_body" | jq -e '.client_id_metadata_document_supported == true' >/dev/null || fail "metadata does not advertise metadata documents: $o_body"
+echo "ok   with registration off, /oauth/register is 404 and the metadata has no registration_endpoint"
+
+doc_authorize() {
+	printf '%s' "$ISSUER/oauth/authorize?response_type=code&client_id=$(uri "$1")&redirect_uri=$(uri "$CALLBACK")&code_challenge=$CHALLENGE&code_challenge_method=S256&state=smoke$$"
+}
+o_probe "$(doc_authorize https://app.example/)" -b "$OJAR" -H 'Accept: text/html'
+[ "$o_status" = "400" ] && printf '%s' "$o_body" | grep -q "metadata document URL is not allowed" || fail "a document URL with the root path: $o_status"
+[ -z "$o_location" ] || fail "a refused document URL redirected to '$o_location'"
+echo "ok   a document URL with the root path gets an error page, no redirect"
+
+# The document is served from the main branch: until this check's own change is merged, it is not there yet.
+DOC_URL=https://raw.githubusercontent.com/codecicada/chorus/main/tests/fixtures/oauth-client-metadata.json
+if curl -fsS --max-time 10 "$DOC_URL" 2>/dev/null | jq -e --arg u "$DOC_URL" '.client_id == $u' >/dev/null 2>&1; then
+	page=$(curl -sS -c "$OJAR" -b "$OJAR" "$(doc_authorize "$DOC_URL")")
+	for text in 'Chorus smoke test' 'raw.githubusercontent.com' 'your own computer'; do
+		printf '%s' "$page" | grep -q "$text" || fail "the consent page for a document client does not say '$text'"
+	done
+	nonce=$(printf '%s' "$page" | sed -n 's/.*name="nonce" value="\([^"]*\)".*/\1/p' | head -n 1)
+	token=$(printf '%s' "$page" | sed -n 's/.*name="requesttoken" value="\([^"]*\)".*/\1/p' | head -n 1)
+	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow
+	DOC_CODE=$(printf '%s' "$o_location" | sed -n 's/.*[?&]code=\([^&]*\).*/\1/p')
+	[ "$o_status" = "303" ] && [ -n "$DOC_CODE" ] || fail "approving a document client: $o_status '$o_location'"
+	token_request --data grant_type=authorization_code --data-urlencode "code=$DOC_CODE" --data-urlencode "client_id=$DOC_URL" \
+		--data-urlencode "redirect_uri=$CALLBACK" --data-urlencode "code_verifier=$VERIFIER"
+	[ "$o_status" = "200" ] || fail "code exchange for a document client: $o_status $o_body"
+	DOC_REFRESH=$(printf '%s' "$o_body" | jq -r '.refresh_token')
+	mcp_bearer "$(printf '%s' "$o_body" | jq -r '.access_token')" ping
+	[ "$o_status" = "200" ] || fail "ping with a document client's token returned $o_status"
+	token_request --data grant_type=refresh_token --data-urlencode "refresh_token=$DOC_REFRESH" --data-urlencode "client_id=$DOC_URL"
+	[ "$o_status" = "200" ] || fail "refresh for a document client: $o_status $o_body"
+	echo "ok   a client signs in and refreshes by its metadata document URL; the consent page names its host"
+else
+	echo "skip the metadata document is not on the main branch yet: $DOC_URL"
+fi
+token_request --data grant_type=authorization_code --data code=nope --data-urlencode "client_id=https://never.example/client.json" \
+	--data-urlencode "redirect_uri=$CALLBACK" --data-urlencode "code_verifier=$VERIFIER"
+[ "$o_status" = "400" ] && printf '%s' "$o_body" | jq -e '.error == "invalid_client"' >/dev/null || fail "an unknown document client at the token endpoint: $o_status $o_body"
+echo "ok   an unknown document client gets invalid_client at the token endpoint"
+
+# A client registered before registration was turned off still signs in.
 authorize_code
 exchange
 ACCESS3=$(printf '%s' "$o_body" | jq -r '.access_token')
@@ -1338,6 +1392,8 @@ mcp_bearer "$ACCESS3" ping
 occ chorus:oauth:revoke "$NC_USER" | grep -q "^Revoked " || fail "occ chorus:oauth:revoke"
 mcp_bearer "$ACCESS3" ping
 [ "$o_status" = "401" ] || fail "a revoked token still works ($o_status)"
+oauth_registration true
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.ocs.data.registration == true' >/dev/null || fail "admin switching registration on: $o_status $o_body"
 oauth_switch "$NC_USER" "$NC_PASSWORD" false
 [ "$o_status" = "200" ] || fail "admin switching OAuth off returned $o_status"
 o_probe "$PRM"

@@ -33,6 +33,10 @@ class FakeOAuthStore implements IOAuthStore {
 		return $this->clients[$clientId] ?? null;
 	}
 
+	public function saveClient(Client $client): void {
+		$this->clients[$client->clientId] = $client;
+	}
+
 	public function addCode(Code $code): void {
 		$this->codes[$code->hash] = $code;
 	}

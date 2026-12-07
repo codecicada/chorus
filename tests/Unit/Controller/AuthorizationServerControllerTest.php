@@ -12,6 +12,7 @@ namespace OCA\Chorus\Tests\Unit\Controller;
 use OCA\Chorus\Controller\AuthorizationServerController;
 use OCA\Chorus\OAuth\Client;
 use OCA\Chorus\OAuth\ClientRegistration;
+use OCA\Chorus\OAuth\ClientResolver;
 use OCA\Chorus\OAuth\OAuthConfig;
 use OCA\Chorus\OAuth\OAuthUrls;
 use OCA\Chorus\OAuth\TokenService;
@@ -23,12 +24,17 @@ use OCP\AppFramework\Http\RedirectResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Http\Client\IClient;
+use OCP\Http\Client\IClientService;
+use OCP\Http\Client\IResponse;
 use OCP\IRequest;
 use OCP\ISession;
 use OCP\IUser;
 use OCP\IUserManager;
 use OCP\IUserSession;
+use OCP\Security\IRemoteHostValidator;
 use OCP\Security\ISecureRandom;
+use OCP\Security\RateLimiting\ILimiter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -41,9 +47,12 @@ class AuthorizationServerControllerTest extends TestCase {
 	private const CALLBACK = 'http://127.0.0.1:33418/callback';
 	private const VERIFIER = 'dBjftJeZ4CVP-mJ92K1lA9ZJp3IhsNqbt0gbx2xWUxH';
 	private const CHALLENGE = 'jLmo2wKx-TgARuHK3gd7FwxcTwkQs-T0fG_8JMi6IaQ';
+	private const DOCUMENT = 'https://app.example/client.json';
 
 	private FakeOAuthStore $store;
 	private bool $enabled = true;
+	private bool $registrationOn = true;
+	private int $fetches = 0;
 	private ?IUser $user = null;
 	private bool $hasChorus = true;
 	private bool $aliceEnabled = true;
@@ -68,6 +77,7 @@ class AuthorizationServerControllerTest extends TestCase {
 		$request->method('getRequestUri')->willReturn('/index.php/apps/chorus/oauth/authorize?client_id=desk');
 		$config = $this->createMock(OAuthConfig::class);
 		$config->method('isEnabled')->willReturnCallback(fn (): bool => $this->enabled);
+		$config->method('isRegistrationEnabled')->willReturnCallback(fn (): bool => $this->registrationOn);
 		$urls = $this->createMock(OAuthUrls::class);
 		$urls->method('issuer')->willReturn(self::ISSUER);
 		$urls->method('resource')->willReturn(self::RESOURCE);
@@ -102,7 +112,7 @@ class AuthorizationServerControllerTest extends TestCase {
 		});
 		return new AuthorizationServerController(
 			$request,
-			$this->store,
+			$this->resolver($urls, $time),
 			new ClientRegistration($this->store, $time, $random),
 			new TokenService($this->store, $time, $random, $userManager),
 			$config,
@@ -112,6 +122,26 @@ class AuthorizationServerControllerTest extends TestCase {
 			$session,
 			$random,
 		);
+	}
+
+	/** A resolver whose HTTP client serves the Desk metadata document at self::DOCUMENT. */
+	private function resolver(OAuthUrls $urls, ITimeFactory $time): ClientResolver {
+		$http = $this->createMock(IClient::class);
+		$http->method('get')->willReturnCallback(function (): IResponse {
+			$this->fetches++;
+			$stream = fopen('php://memory', 'r+');
+			fwrite($stream, (string)json_encode(['client_id' => self::DOCUMENT, 'client_name' => 'Desk', 'redirect_uris' => [self::CALLBACK]], JSON_UNESCAPED_SLASHES));
+			rewind($stream);
+			$response = $this->createMock(IResponse::class);
+			$response->method('getStatusCode')->willReturn(200);
+			$response->method('getBody')->willReturn($stream);
+			return $response;
+		});
+		$service = $this->createMock(IClientService::class);
+		$service->method('newClient')->willReturn($http);
+		$hosts = $this->createMock(IRemoteHostValidator::class);
+		$hosts->method('isValid')->willReturn(true);
+		return new ClientResolver($this->store, $service, $hosts, $this->createMock(ILimiter::class), $urls, $time);
 	}
 
 	/** @return array<string, mixed> */
@@ -138,18 +168,18 @@ class AuthorizationServerControllerTest extends TestCase {
 	}
 
 	/** Shows the consent page and returns its nonce. */
-	private function consentNonce(): string {
-		$this->params = self::authorizeParams();
+	private function consentNonce(string $clientId = 'desk'): string {
+		$this->params = self::authorizeParams(['client_id' => $clientId]);
 		$page = $this->controller()->authorize();
 		$this->assertInstanceOf(TemplateResponse::class, $page);
 		return $page->getParams()['nonce'];
 	}
 
 	/** @return array<string, mixed> the token response */
-	private function approveAndExchange(): array {
-		$this->params = ['nonce' => $this->consentNonce(), 'decision' => 'allow'];
+	private function approveAndExchange(string $clientId = 'desk'): array {
+		$this->params = ['nonce' => $this->consentNonce($clientId), 'decision' => 'allow'];
 		$code = $this->clientRedirect($this->controller()->consent())['code'];
-		$this->params = ['grant_type' => 'authorization_code', 'code' => $code, 'client_id' => 'desk', 'redirect_uri' => self::CALLBACK, 'code_verifier' => self::VERIFIER];
+		$this->params = ['grant_type' => 'authorization_code', 'code' => $code, 'client_id' => $clientId, 'redirect_uri' => self::CALLBACK, 'code_verifier' => self::VERIFIER];
 		return $this->json($this->controller()->token());
 	}
 
@@ -190,7 +220,60 @@ class AuthorizationServerControllerTest extends TestCase {
 			'token_endpoint_auth_methods_supported' => ['none'],
 			'scopes_supported' => ['mcp'],
 			'authorization_response_iss_parameter_supported' => true,
+			'client_id_metadata_document_supported' => true,
 		], $this->json($this->controller()->metadata()));
+	}
+
+	public function testRegistrationOff(): void {
+		$this->registrationOn = false;
+		$controller = $this->controller();
+
+		$response = PhpInputStream::withBody('{"redirect_uris":["http://127.0.0.1:1/cb"]}', static fn (): Response => $controller->register());
+		$this->assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
+		$this->assertArrayNotHasKey('registration_endpoint', $this->json($controller->metadata()));
+		$this->assertTrue($this->json($controller->metadata())['client_id_metadata_document_supported']);
+
+		// A client registered before still signs in and refreshes.
+		$tokens = $this->approveAndExchange();
+		$this->params = ['grant_type' => 'refresh_token', 'refresh_token' => $tokens['refresh_token'], 'client_id' => 'desk'];
+		$this->assertArrayHasKey('access_token', $this->json($this->controller()->token()));
+	}
+
+	public function testSignInWithAMetadataDocument(): void {
+		$this->params = self::authorizeParams(['client_id' => self::DOCUMENT]);
+		$page = $this->controller()->authorize();
+		$this->assertInstanceOf(TemplateResponse::class, $page);
+		$this->assertSame(['Desk', '127.0.0.1', 'app.example', true], [$page->getParams()['client'], $page->getParams()['host'], $page->getParams()['clientHost'], $page->getParams()['loopbackOnly']]);
+
+		$this->params = ['nonce' => $page->getParams()['nonce'], 'decision' => 'allow'];
+		$code = $this->clientRedirect($this->controller()->consent())['code'];
+		$this->params = ['grant_type' => 'authorization_code', 'code' => $code, 'client_id' => self::DOCUMENT, 'redirect_uri' => self::CALLBACK, 'code_verifier' => self::VERIFIER];
+		$tokens = $this->json($this->controller()->token());
+		$this->params = ['grant_type' => 'refresh_token', 'refresh_token' => $tokens['refresh_token'], 'client_id' => self::DOCUMENT];
+		$this->assertArrayHasKey('access_token', $this->json($this->controller()->token()));
+
+		// Fetched once, by the authorization request: never by the approval or the token endpoint.
+		$this->assertSame(1, $this->fetches);
+		$this->assertSame(hash('sha256', self::DOCUMENT), array_values($this->store->tokens)[0]->clientId ?? null);
+	}
+
+	public function testUnknownDocumentClientAtTheTokenEndpoint(): void {
+		$this->params = ['grant_type' => 'authorization_code', 'code' => 'nope', 'client_id' => 'https://never.example/client.json', 'redirect_uri' => self::CALLBACK, 'code_verifier' => self::VERIFIER];
+		$this->assertSame('invalid_client', $this->json($this->controller()->token(), Http::STATUS_BAD_REQUEST)['error']);
+
+		// The stored id of a document client is not a client_id.
+		$this->approveAndExchange(self::DOCUMENT);
+		$this->params = ['grant_type' => 'refresh_token', 'refresh_token' => 'nope', 'client_id' => hash('sha256', self::DOCUMENT)];
+		$this->assertSame('invalid_client', $this->json($this->controller()->token(), Http::STATUS_BAD_REQUEST)['error']);
+		$this->assertSame(1, $this->fetches);
+	}
+
+	public function testConsentPageForAWebClient(): void {
+		$this->store->addClient(new Client('web', 'Web', ['https://app.example/cb', self::CALLBACK], 1796000000));
+		$this->params = self::authorizeParams(['client_id' => 'web', 'redirect_uri' => self::CALLBACK]);
+		$page = $this->controller()->authorize();
+		$this->assertInstanceOf(TemplateResponse::class, $page);
+		$this->assertFalse($page->getParams()['loopbackOnly']);
 	}
 
 	public function testRegister(): void {
@@ -224,7 +307,7 @@ class AuthorizationServerControllerTest extends TestCase {
 		$this->assertInstanceOf(TemplateResponse::class, $page);
 		$this->assertSame('oauth/consent', $page->getTemplateName());
 		$this->assertSame('guest', $page->getRenderAs());
-		$this->assertSame(['Desk', '127.0.0.1', 'Alice'], [$page->getParams()['client'], $page->getParams()['host'], $page->getParams()['user']]);
+		$this->assertSame(['Desk', '127.0.0.1', 'Alice', null, true], [$page->getParams()['client'], $page->getParams()['host'], $page->getParams()['user'], $page->getParams()['clientHost'], $page->getParams()['loopbackOnly']]);
 		$this->assertStringContainsString("form-action 'self' http://127.0.0.1:33418", $page->getContentSecurityPolicy()->buildPolicy());
 	}
 

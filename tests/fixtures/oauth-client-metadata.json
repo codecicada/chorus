@@ -1,0 +1,8 @@
+{
+	"client_id": "https://raw.githubusercontent.com/codecicada/chorus/main/tests/fixtures/oauth-client-metadata.json",
+	"client_name": "Chorus smoke test",
+	"redirect_uris": ["http://127.0.0.1:9/chorus-smoke-callback"],
+	"grant_types": ["authorization_code", "refresh_token"],
+	"response_types": ["code"],
+	"token_endpoint_auth_method": "none"
+}

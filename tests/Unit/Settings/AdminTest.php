@@ -37,6 +37,7 @@ class AdminTest extends TestCase {
 		$fallback->method('level')->willReturn(Level::None);
 		$oauth = $this->createMock(OAuthConfig::class);
 		$oauth->method('isEnabled')->willReturn(true);
+		$oauth->method('isRegistrationEnabled')->willReturn(false);
 		$registry = $this->createMock(ToolRegistry::class);
 		$registry->method('appIds')->willReturn(['files']);
 
@@ -59,6 +60,7 @@ class AdminTest extends TestCase {
 			'levels' => ['none', 'read', 'write', 'delete'],
 			'oauthEndpoint' => 'http://nc/ocs/v2.php/apps/chorus/api/v1/oauth',
 			'oauthEnabled' => true,
+			'oauthRegistration' => false,
 			'fallbackEndpoint' => 'http://nc/ocs/v2.php/apps/chorus/api/v1/fallback',
 		], $state);
 	}
