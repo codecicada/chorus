@@ -47,6 +47,8 @@ use OCP\Security\IRemoteHostValidator;
  */
 class NewsToolProvider implements IToolProvider {
 	private const EXCERPT_LENGTH = 300;
+	/** news_read_item cuts the body to this many characters. */
+	private const MAX_BODY = 200000;
 	private const BLOCK_TAGS = '/<\/?(p|br|div|li|ul|ol|h[1-6]|tr|td|th|blockquote|pre|hr|figure|figcaption)\b[^>]*>/i';
 
 	public function __construct(
@@ -87,7 +89,7 @@ class NewsToolProvider implements IToolProvider {
 				untrusted: ['items[].title', 'items[].url', 'items[].author', 'items[].excerpt'],
 			),
 			new ToolDefinition(
-				'read_item', 'Read an item', 'Read one news item, with its whole body as plain text.',
+				'read_item', 'Read an item', 'Read one news item, with its body as plain text, cut to ' . self::MAX_BODY . ' characters; truncated says when.',
 				$object(['id' => $id('Item id from news_list_items.')], ['id']),
 				readOnly: true,
 				untrusted: ['title', 'url', 'author', 'excerpt', 'body'],
@@ -483,7 +485,8 @@ class NewsToolProvider implements IToolProvider {
 			'excerpt' => mb_substr($text, 0, self::EXCERPT_LENGTH),
 		];
 		if ($withBody) {
-			$fields['body'] = $text;
+			$fields['body'] = mb_substr($text, 0, self::MAX_BODY);
+			$fields['truncated'] = mb_strlen($text) > self::MAX_BODY;
 		}
 		return $fields;
 	}

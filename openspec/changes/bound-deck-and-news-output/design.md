@@ -19,7 +19,9 @@
 
 - A stack with more than 500 cards can only be read in part; the result says so with `truncated`.
 - An empty `cards` list is ambiguous only when `truncated` is true; the description and spec say to page by stack then.
-- Deck still loads the whole board into memory; the cap bounds what goes to the client.
+- Text past a cap cannot be read through these tools: cards past 500 in one stack, the end of a description, the end of a body. Write results (`deck_update_card`, `deck_move_card`) still return the whole card. The `list_cards` description warns not to write a cut description back, which would drop the rest.
+- The worst case stays large (500 descriptions of 10,000 characters), but finite.
+- Deck still loads the whole board, and News still converts the whole body; the caps bound what goes to the client.
 
 ## Alternatives
 

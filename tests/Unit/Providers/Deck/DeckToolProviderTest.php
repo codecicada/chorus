@@ -173,6 +173,46 @@ class DeckToolProviderTest extends TestCase {
 			'duedate' => '2026-12-10T00:00:00+00:00', 'done' => false, 'archived' => false, 'labels' => ['Work'], 'assignedUsers' => [],
 		]], $items[0]['cards']);
 		$this->assertSame([], $items[1]['cards']);
+		$this->assertFalse($this->call('list_cards', ['boardId' => 1])['structuredContent']['truncated']);
+	}
+
+	public function testListCardsOfOneStack(): void {
+		$this->stacks->method('findAll')->with(1)->willReturn([
+			$this->json(['id' => 10, 'title' => 'To do', 'order' => 0, 'cards' => [$this->card(5, 'Write spec')]]),
+			$this->json(['id' => 11, 'title' => 'Done', 'order' => 1, 'cards' => [$this->card(6, 'Shipped', stackId: 11)]]),
+		]);
+		$result = $this->call('list_cards', ['boardId' => 1, 'stackId' => 11])['structuredContent'];
+		$this->assertSame(['Done'], array_column($result['items'], 'title'));
+		$this->assertSame([6], array_column($result['items'][0]['cards'], 'id'));
+		$this->assertFalse($result['truncated']);
+	}
+
+	public function testListCardsRefusesAStackNotOnTheBoard(): void {
+		$this->stacks->method('findAll')->with(1)->willReturn([$this->json(['id' => 10, 'title' => 'To do', 'order' => 0, 'cards' => []])]);
+		$this->assertRefused('Not found: stack 999999', 'list_cards', ['boardId' => 1, 'stackId' => 999999]);
+	}
+
+	public function testListCardsStopsAt500Cards(): void {
+		$cards = fn (int $stackId, int $from, int $count): array => array_map(fn (int $id): Card => $this->card($id, 'Card ' . $id, $stackId), range($from, $from + $count - 1));
+		$this->stacks->method('findAll')->with(1)->willReturn([
+			$this->json(['id' => 10, 'title' => 'A', 'order' => 0, 'cards' => $cards(10, 1, 400)]),
+			$this->json(['id' => 11, 'title' => 'B', 'order' => 1, 'cards' => $cards(11, 1001, 200)]),
+			$this->json(['id' => 12, 'title' => 'C', 'order' => 2, 'cards' => $cards(12, 2001, 5)]),
+		]);
+		$result = $this->call('list_cards', ['boardId' => 1])['structuredContent'];
+		$this->assertSame(['A', 'B', 'C'], array_column($result['items'], 'title'));
+		$this->assertSame([400, 100, 0], array_map(static fn (array $stack): int => count($stack['cards']), $result['items']));
+		$this->assertSame(range(1001, 1100), array_column($result['items'][1]['cards'], 'id'));
+		$this->assertTrue($result['truncated']);
+	}
+
+	public function testListCardsCutsLongDescriptions(): void {
+		$this->stacks->method('findAll')->with(1)->willReturn([
+			$this->json(['id' => 10, 'title' => 'To do', 'order' => 0, 'cards' => [$this->card(5, 'Long', description: str_repeat('é', 10050))]]),
+		]);
+		$result = $this->call('list_cards', ['boardId' => 1])['structuredContent'];
+		$this->assertSame(str_repeat('é', 10000), $result['items'][0]['cards'][0]['description']);
+		$this->assertTrue($result['truncated']);
 	}
 
 	public function testListCardsMapsDeckRefusals(): void {

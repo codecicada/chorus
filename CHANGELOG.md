@@ -19,6 +19,11 @@ and versions follow [semantic versioning](https://semver.org).
 
 ### Changed
 
+- `deck_list_cards` lists at most 500 cards and cuts each description to 10,000 characters;
+  stacks past the cap are listed with no cards. A new optional `stackId` lists one stack, to page
+  through a large board. `news_read_item` cuts `body` to 200,000 characters. Both results gain
+  `truncated`, true when something was cut; `items` keeps its shape.
+
 - Provider contract 0.6.0: `ToolDefinition` gains `openWorld` and `untrusted`. Both are optional,
   so existing providers work unchanged.
 
