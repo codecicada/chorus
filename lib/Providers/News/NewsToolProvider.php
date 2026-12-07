@@ -97,7 +97,9 @@ class NewsToolProvider implements IToolProvider {
 				'Mark the given items read. news_mark_unread undoes it. To mark a feed, a folder or everything read, use news_mark_all_read.',
 				// itemIds is checked in markRead, so a call with feedId, folderId or all gets pointed to mark_all_read.
 				$object(['itemIds' => $itemIds], []),
+				destructive: false,
 				idempotent: true,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'mark_all_read', 'Mark a feed, a folder or everything read',
@@ -110,16 +112,21 @@ class NewsToolProvider implements IToolProvider {
 				], []),
 				destructive: true,
 				idempotent: true,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'mark_unread', 'Mark items unread', 'Mark the given items unread.',
 				$object(['itemIds' => $itemIds], ['itemIds']),
+				destructive: false,
 				idempotent: true,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'set_starred', 'Star or unstar items', 'Star or unstar the given items.',
 				$object(['itemIds' => $itemIds, 'starred' => ['type' => 'boolean', 'description' => 'true to star, false to unstar.']], ['itemIds', 'starred']),
+				destructive: false,
 				idempotent: true,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'add_feed', 'Add a feed',
@@ -128,13 +135,16 @@ class NewsToolProvider implements IToolProvider {
 					'url' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 2048, 'description' => 'The feed\'s http or https address.'],
 					'folderId' => $id('Put the feed in this folder, from news_list_feeds. Default: no folder.'),
 				], ['url']),
+				destructive: false,
 				openWorld: true,
 				untrusted: ['title', 'link', 'lastUpdateError'],
 			),
 			new ToolDefinition(
 				'rename_feed', 'Rename a feed', 'Give a feed another title.',
 				$object(['feedId' => $id('A feed id from news_list_feeds.'), 'title' => $text('The new title.')], ['feedId', 'title']),
+				destructive: false,
 				idempotent: true,
+				openWorld: false,
 				untrusted: ['link', 'lastUpdateError'],
 			),
 			new ToolDefinition(
@@ -143,7 +153,9 @@ class NewsToolProvider implements IToolProvider {
 					'feedId' => $id('A feed id from news_list_feeds.'),
 					'folderId' => ['type' => ['integer', 'null'], 'minimum' => 1, 'description' => 'A folder id from news_list_feeds, or null for no folder.'],
 				], ['feedId', 'folderId']),
+				destructive: false,
 				idempotent: true,
+				openWorld: false,
 				untrusted: ['title', 'link', 'lastUpdateError'],
 			),
 			new ToolDefinition(
@@ -151,21 +163,27 @@ class NewsToolProvider implements IToolProvider {
 				'Unsubscribe from a feed and delete it with all its items, starred ones too. This cannot be undone.',
 				$object(['feedId' => $id('A feed id from news_list_feeds.')], ['feedId']),
 				destructive: true,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'create_folder', 'Create a folder', 'Create a folder for feeds.',
 				$object(['name' => $text('The folder\'s name.')], ['name']),
+				destructive: false,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'rename_folder', 'Rename a folder', 'Give a folder another name.',
 				$object(['folderId' => $id('A folder id from news_list_feeds.'), 'name' => $text('The new name.')], ['folderId', 'name']),
+				destructive: false,
 				idempotent: true,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'delete_folder', 'Delete a folder',
 				'Delete a folder with every feed in it and all their items, starred ones too. Move feeds out first to keep them. This cannot be undone.',
 				$object(['folderId' => $id('A folder id from news_list_feeds.')], ['folderId']),
 				destructive: true,
+				openWorld: false,
 			),
 		];
 	}

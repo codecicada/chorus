@@ -472,7 +472,7 @@ class ToolRegistryTest extends TestCase {
 	private function useToolsOfEveryLevel(): void {
 		$this->provider->tools = [
 			FakeProvider::echoTool(),
-			new ToolDefinition('create', 'Create', 'Write level.', ['type' => 'object']),
+			new ToolDefinition('create', 'Create', 'Write level.', ['type' => 'object'], destructive: false, openWorld: false),
 			new ToolDefinition('remove', 'Remove', 'Delete level.', ['type' => 'object'], destructive: true, idempotent: true),
 		];
 	}
@@ -549,10 +549,51 @@ class ToolRegistryTest extends TestCase {
 		return new ToolDefinition('read', 'Read', 'Read messages.', ['type' => 'object', 'properties' => ['text' => ['type' => 'string']], 'required' => ['text']], readOnly: true, openWorld: $openWorld, untrusted: $untrusted);
 	}
 
-	public function testHintsDefaultToFalseAndUntrustedToEmpty(): void {
-		$tool = new ToolDefinition('echo', 'Echo', 'Echo.', ['type' => 'object']);
+	/**
+	 * Requirement: ToolDefinition, scenario "Hints default to false".
+	 */
+	public function testAReadOnlyToolDefaultsTheOtherHintsToFalse(): void {
+		$tool = new ToolDefinition('echo', 'Echo', 'Echo.', ['type' => 'object'], readOnly: true);
+		$this->assertFalse($tool->destructive);
+		$this->assertFalse($tool->idempotent);
 		$this->assertFalse($tool->openWorld);
 		$this->assertSame([], $tool->untrusted);
+	}
+
+	/**
+	 * Requirement: ToolDefinition, scenario "Write tool without hints".
+	 */
+	public function testAWriteToolWithoutHintsIsDestructiveAndOpenWorld(): void {
+		$tool = new ToolDefinition('echo', 'Echo', 'Echo.', ['type' => 'object']);
+		$this->assertFalse($tool->readOnly);
+		$this->assertFalse($tool->idempotent);
+		$this->assertTrue($tool->destructive);
+		$this->assertTrue($tool->openWorld);
+		$this->assertSame([], $tool->untrusted);
+	}
+
+	/**
+	 * Requirement: ToolDefinition, scenario "Explicit hints win".
+	 */
+	public function testExplicitHintsWin(): void {
+		$tool = new ToolDefinition('echo', 'Echo', 'Echo.', ['type' => 'object'], destructive: false, openWorld: false);
+		$this->assertFalse($tool->destructive);
+		$this->assertFalse($tool->openWorld);
+	}
+
+	/**
+	 * Requirement: Hints map to MCP annotations, scenario "A write tool without hints".
+	 */
+	public function testAWriteToolWithoutHintsPublishesBothHints(): void {
+		$this->provider->tools = [new ToolDefinition('poke', 'Poke', 'Pokes.', ['type' => 'object'])];
+
+		$this->assertSame([
+			'title' => 'Poke',
+			'readOnlyHint' => false,
+			'destructiveHint' => true,
+			'idempotentHint' => false,
+			'openWorldHint' => true,
+		], $this->registry()->listTools($this->user)[0]['annotations']);
 	}
 
 	public function testOpenWorldIsPublished(): void {

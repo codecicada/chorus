@@ -121,6 +121,7 @@ class SharesToolProvider implements IToolProvider {
 				'unshare', 'Remove a share', 'Remove a share: its recipients lose access. Only shares the user owns or made.',
 				$object(['id' => $id], ['id']),
 				destructive: true,
+				openWorld: false,
 			),
 		];
 	}

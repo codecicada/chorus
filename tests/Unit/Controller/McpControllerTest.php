@@ -12,6 +12,9 @@ namespace OCA\Chorus\Tests\Unit\Controller;
 use OCA\Chorus\Controller\McpController;
 use OCA\Chorus\Mcp\McpServer;
 use OCA\Chorus\Mcp\SignIn;
+use OCA\Chorus\OAuth\OAuthConfig;
+use OCA\Chorus\OAuth\OAuthUrls;
+use OCA\Chorus\OAuth\TokenService;
 use OCA\Chorus\Tools\ToolRegistry;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http;
@@ -22,7 +25,10 @@ use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
+use OCP\ISession;
 use OCP\IUser;
+use OCP\IUserManager;
+use OCP\IUserSession;
 use OCP\Security\ITrustedDomainHelper;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -49,17 +55,19 @@ class McpControllerTest extends TestCase {
 			->willReturnCallback(static fn (string $url): bool => $url === 'https://cloud.example');
 	}
 
-	private function controller(): McpController {
+	private function controller(?SignIn $signIn = null): McpController {
 		$request = $this->createMock(IRequest::class);
 		$request->method('getHeader')
 			->willReturnCallback(fn (string $name): string => $this->headers[$name] ?? '');
 		$appManager = $this->createMock(IAppManager::class);
 		$appManager->method('getAppVersion')->willReturn('0.1.0');
-		$signIn = $this->createMock(SignIn::class);
-		$signIn->method('signIn')->willReturnCallback(fn (): IUser|Response => $this->refusal ?? $this->createMock(IUser::class));
-		$signIn->method('end')->willReturnCallback(function (): void {
-			$this->ended++;
-		});
+		if ($signIn === null) {
+			$signIn = $this->createMock(SignIn::class);
+			$signIn->method('signIn')->willReturnCallback(fn (): IUser|Response => $this->refusal ?? $this->createMock(IUser::class));
+			$signIn->method('end')->willReturnCallback(function (): void {
+				$this->ended++;
+			});
+		}
 
 		return new McpController(
 			$request,
@@ -69,8 +77,8 @@ class McpControllerTest extends TestCase {
 		);
 	}
 
-	private function post(string $body): Response {
-		$controller = $this->controller();
+	private function post(string $body, ?SignIn $signIn = null): Response {
+		$controller = $this->controller($signIn);
 		return PhpInputStream::withBody($body, static fn (): Response => $controller->handle());
 	}
 
@@ -149,6 +157,62 @@ class McpControllerTest extends TestCase {
 		} catch (\RuntimeException) {
 		}
 		$this->assertSame(1, $this->ended);
+	}
+
+	/**
+	 * A real SignIn whose only valid token is `good`, for alice; $session is the request's session.
+	 *
+	 * @param array<string, mixed> $session
+	 */
+	private function tokenSignIn(array &$session): SignIn {
+		$alice = $this->createMock(IUser::class);
+		$alice->method('getUID')->willReturn('alice');
+		$alice->method('isEnabled')->willReturn(true);
+		$userSession = $this->createMock(IUserSession::class);
+		$users = $this->createMock(IUserManager::class);
+		$users->method('get')->willReturnCallback(static fn (string $uid): ?IUser => $uid === 'alice' ? $alice : null);
+		$apps = $this->createMock(IAppManager::class);
+		$apps->method('isEnabledForUser')->willReturn(true);
+		$config = $this->createMock(OAuthConfig::class);
+		$config->method('isEnabled')->willReturn(true);
+		$tokens = $this->createMock(TokenService::class);
+		$tokens->method('userIdForAccessToken')->willReturnCallback(static fn (string $token): ?string => $token === 'good' ? 'alice' : null);
+		$phpSession = $this->createMock(ISession::class);
+		$phpSession->method('set')->willReturnCallback(function (string $key, $value) use (&$session): void {
+			$session[$key] = $value;
+		});
+		$phpSession->method('remove')->willReturnCallback(function (string $key) use (&$session): void {
+			unset($session[$key]);
+		});
+		return new SignIn($userSession, $users, $apps, $config, $tokens, $this->createMock(OAuthUrls::class), $phpSession);
+	}
+
+	public function testARefusedTokenLeavesNoUserInTheSession(): void {
+		$session = [];
+		$this->headers['Authorization'] = 'Bearer nope';
+
+		$response = $this->post('{"jsonrpc":"2.0","id":1,"method":"ping"}', $this->tokenSignIn($session));
+
+		$this->assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());
+		$this->assertSame([], $session);
+	}
+
+	public function testAFailingTokenRequestLeavesNoUserInTheSession(): void {
+		$session = [];
+		$this->headers['Authorization'] = 'Bearer good';
+		$this->tools->method('callTool')->willReturnCallback(function () use (&$session): never {
+			// The tool runs while the token's user is in the session.
+			$this->assertSame(['user_id' => 'alice'], $session);
+			throw new \RuntimeException('boom');
+		});
+
+		try {
+			$this->post('{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"files_read","arguments":{}}}', $this->tokenSignIn($session));
+			$this->fail('the tool did not throw');
+		} catch (\RuntimeException $e) {
+			$this->assertSame('boom', $e->getMessage());
+		}
+		$this->assertSame([], $session);
 	}
 
 	public function testAJsonRpcRequestGetsAJsonResponse(): void {
