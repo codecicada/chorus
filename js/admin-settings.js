@@ -5,7 +5,8 @@
  * The Chorus admin page: the OAuth switch and grants. Plain script, no build step: it reads
  * Nextcloud's initial state, calls the admin OCS API (OAuthSettingsApiController and
  * GrantsApiController) and builds the list with DOM nodes and textContent only, so no grant
- * value is ever parsed as HTML.
+ * value is ever parsed as HTML. Every change first asks for the admin's password through core's
+ * OC.PasswordConfirmation, because the API refuses writes without a recent confirmation.
  */
 (function () {
 	'use strict'
@@ -22,10 +23,39 @@
 		return document.head.dataset.requesttoken || (window.OC && window.OC.requestToken) || ''
 	}
 
+	// The message of core's PasswordConfirmationMiddleware (NotConfirmedException).
+	const PASSWORD_REFUSED = 'Password confirmation is required'
+
+	function confirmPasswordMessage() {
+		return document.getElementById('chorus-grant-list').dataset.confirmPassword
+	}
+
+	/**
+	 * Resolves once the admin's password is confirmed: at once when the last confirmation is recent,
+	 * else after core's password dialog. Rejects when the dialog is cancelled or missing.
+	 */
+	function confirmPassword() {
+		const confirmation = window.OC && window.OC.PasswordConfirmation
+		if (!confirmation || typeof confirmation.requirePasswordConfirmation !== 'function') {
+			return Promise.reject(new Error(confirmPasswordMessage()))
+		}
+		return new Promise((resolve, reject) => {
+			try {
+				confirmation.requirePasswordConfirmation(resolve, {}, () => reject(new Error(confirmPasswordMessage())))
+			} catch (e) {
+				reject(new Error(confirmPasswordMessage()))
+			}
+		})
+	}
+
 	/**
 	 * Calls the API. Resolves with ocs.data; rejects with an Error holding the API's message.
+	 * Anything but GET asks for the password first.
 	 */
 	async function api(endpoint, method, params) {
+		if (method !== 'GET') {
+			await confirmPassword()
+		}
 		let url = endpoint
 		const init = {
 			method,
@@ -57,7 +87,10 @@
 			// Not JSON: fall through to the status text.
 		}
 		if (!response.ok) {
-			const message = body && body.ocs && body.ocs.meta && body.ocs.meta.message
+			const message = (body && body.ocs && body.ocs.meta && body.ocs.meta.message) || (body && body.message)
+			if (response.status === 403 && message === PASSWORD_REFUSED) {
+				throw new Error(confirmPasswordMessage())
+			}
 			throw new Error(message || response.status + ' ' + response.statusText)
 		}
 		return body.ocs.data

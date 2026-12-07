@@ -9,7 +9,7 @@ Chorus is its own OAuth 2.1 authorization server, and its tokens work only at th
 
 ### Requirement: OAuth switch
 
-OAuth SHALL be off unless the boolean app config `oauth_enabled` of `chorus` is true. An admin SHALL switch it on the admin page or with occ. While it is off, every OAuth route SHALL answer HTTP 404 and the endpoint SHALL accept no Bearer token.
+OAuth SHALL be off unless the boolean app config `oauth_enabled` of `chorus` is true. An admin SHALL switch it on the admin page or with occ. Switching it through the admin API SHALL need a password confirmation in the last 30 minutes (Nextcloud's non-strict password confirmation): a fresh sign-in counts, Basic auth with an app password never does. While it is off, every OAuth route SHALL answer HTTP 404 and the endpoint SHALL accept no Bearer token.
 
 #### Scenario: Off by default
 
@@ -23,6 +23,12 @@ OAuth SHALL be off unless the boolean app config `oauth_enabled` of `chorus` is 
 - **WHEN** `root` turns OAuth on
 - **THEN** `oauth_enabled` is true
 - **AND** a non-admin who sends the same request gets 403
+
+#### Scenario: Switch without a recent password confirmation
+
+- **GIVEN** admin `root` signed in with Basic auth and an app password
+- **WHEN** `root` sends `POST /ocs/v2.php/apps/chorus/api/v1/oauth` with `enabled=true`
+- **THEN** the response is HTTP 403 with message `Password confirmation is required` and `oauth_enabled` is unchanged
 
 ### Requirement: Protected resource metadata
 

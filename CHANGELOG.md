@@ -26,6 +26,12 @@ and versions follow [semantic versioning](https://semver.org).
 - Long text inputs are bounded in the tool schemas: `files_write` and Notes `content` at
   1048576 characters, Notes `title` and `category` at 255, Whiteboard element `text` at 4096.
   Longer values are tool errors.
+- Setting or removing a grant, setting the fallback grant and switching OAuth through the admin
+  API need a password confirmation in the last 30 minutes (Nextcloud's non-strict password
+  confirmation). The admin page asks for the password when the last confirmation is older. An app
+  password never counts as a confirmation: scripts signed in with one get 403 `Password
+  confirmation is required` on writes and change grants with occ instead. Reads and the occ
+  commands are unchanged.
 
 ### Changed
 
