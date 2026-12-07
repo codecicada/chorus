@@ -174,8 +174,15 @@ class NewsToolProviderTest extends TestCase {
 		$this->assertSame([
 			'id' => 7, 'feedId' => 1, 'title' => 'First item', 'url' => 'https://example.com/7', 'author' => 'Ann',
 			'published' => '2026-12-01T05:00:00-05:00', 'unread' => true, 'starred' => false,
-			'excerpt' => 'Hello world & you Bye', 'body' => 'Hello world & you Bye',
+			'excerpt' => 'Hello world & you Bye', 'body' => 'Hello world & you Bye', 'truncated' => false,
 		], $this->call('read_item', ['id' => 7])['structuredContent']);
+	}
+
+	public function testReadItemCutsALongBody(): void {
+		$this->items->method('find')->willReturn($this->item(7, body: str_repeat('é', 200050)));
+		$item = $this->call('read_item', ['id' => 7])['structuredContent'];
+		$this->assertSame(str_repeat('é', 200000), $item['body']);
+		$this->assertTrue($item['truncated']);
 	}
 
 	public function testExcerptIsAtMost300Characters(): void {
@@ -184,6 +191,7 @@ class NewsToolProviderTest extends TestCase {
 		$this->assertSame(300, mb_strlen($item['excerpt']));
 		$this->assertNull($item['published']);
 		$this->assertArrayNotHasKey('body', $item);
+		$this->assertArrayNotHasKey('truncated', $item);
 	}
 
 	public function testUnknownItem(): void {

@@ -89,6 +89,19 @@ ep_probe -u "$NC_USER:$NC_PASSWORD" -H 'Accept: application/json' -H 'MCP-Protoc
 printf '%s' "$ep_body" | jq -e '.error.code == -32600 and .error.message == "Unsupported MCP-Protocol-Version: 2024-11-05"' >/dev/null \
 	|| fail "ping with an unsupported MCP-Protocol-Version: unexpected body $ep_body"
 echo "ok   other methods refuse an unsupported MCP-Protocol-Version header (400)"
+
+# Spec: mcp-endpoint "Request size". A body of 8 MiB + 1 byte that is valid JSON, sent from a
+# file because it is larger than one command-line argument may be.
+big_body=$(mktemp)
+{ head -c 8388563 /dev/zero | tr '\0' ' '; printf '%s' '{"jsonrpc":"2.0","id":0,"method":"tools/list"}'; } >"$big_body"
+[ "$(wc -c <"$big_body")" -eq 8388609 ] || fail "the request size probe body is not 8388609 bytes"
+ep_probe -u "$NC_USER:$NC_PASSWORD" -H 'Accept: application/json' --data-binary "@$big_body" \
+	|| { rm -f "$big_body"; fail "signed-in body over 8 MiB: the request failed (a front proxy may limit the body size)"; }
+rm -f "$big_body"
+[ "$ep_status" = "413" ] || fail "signed-in body over 8 MiB returned $ep_status, expected 413 from Chorus"
+printf '%s' "$ep_body" | jq -e '.id == null and .error.code == -32600 and .error.message == "Request too large"' >/dev/null \
+	|| fail "signed-in body over 8 MiB: unexpected body $ep_body"
+echo "ok   signed-in body over 8 MiB gets 413 Request too large"
 # --- End of endpoint error responses ------------------------------------------------------
 
 rpc 1 initialize '{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}' \
@@ -375,6 +388,21 @@ rpc 6 tools/call "{\"name\":\"files_read\",\"arguments\":{\"path\":\"$FILE\"}}" 
 	| jq -e '.result.isError == true' >/dev/null || fail "files_read after delete should be a tool error"
 echo "ok   deleted file is gone"
 
+# Spec: files-provider "files_write", content of 1048577 characters is refused and nothing is written.
+long_call=$(mktemp)
+{ printf '%s' "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"files_write\",\"arguments\":{\"path\":\"$FILE\",\"content\":\""
+	head -c 1048577 /dev/zero | tr '\0' a
+	printf '%s' '"}}}'; } >"$long_call"
+long_out=$(curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'Content-Type: application/json' \
+	-H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-11-25' \
+	--data-binary "@$long_call" "$ENDPOINT") || { rm -f "$long_call"; fail "files_write with 1048577 characters: the request failed"; }
+rm -f "$long_call"
+printf '%s' "$long_out" | jq -e '.result.isError == true and .result.content[0].text == "content must be at most 1048576 characters long"' >/dev/null \
+	|| fail "files_write with 1048577 characters must be refused: $long_out"
+rpc 8 tools/call "{\"name\":\"files_read\",\"arguments\":{\"path\":\"$FILE\"}}" \
+	| jq -e '.result.isError == true' >/dev/null || fail "files_write with too long content wrote the file"
+echo "ok   files_write refuses content over 1048576 characters"
+
 # --- Files: writes into a missing parent folder (spec: "Writes need an existing parent folder") ---
 MISSING="chorus-smoke-missing-$$"
 # missing_fail <message>: removes $MISSING in case a regression created it, then fails.
@@ -595,6 +623,20 @@ tool 76 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -e --argjson c "$CARD_ID"
 	|| fail "the moved card must be listed under Done"
 echo "ok   deck_move_card"
 
+tool 700 deck_list_cards "{\"boardId\":$BOARD_ID,\"stackId\":$DONE_ID}" \
+	| jq -e --argjson c "$CARD_ID" '.structuredContent | (.items | map(.title) == ["Done"]) and (.items[0].cards | map(.id) == [$c]) and .truncated == false' >/dev/null \
+	|| fail "deck_list_cards with stackId must list only that stack"
+tool 701 deck_list_cards "{\"boardId\":$BOARD_ID,\"stackId\":999999}" | jq -e '.isError == true and .content[0].text == "Not found: stack 999999"' >/dev/null \
+	|| fail "deck_list_cards must refuse a stack not on the board"
+LONG_DESCRIPTION=$(printf 'x%.0s' $(seq 1 10050))
+LONG_ID=$(tool 702 deck_create_card "{\"stackId\":$TODO_ID,\"title\":\"Long\",\"description\":\"$LONG_DESCRIPTION\"}" | jq -r '.structuredContent.id // empty')
+[ -n "$LONG_ID" ] || fail "deck_create_card with a long description"
+tool 703 deck_list_cards "{\"boardId\":$BOARD_ID,\"stackId\":$TODO_ID}" \
+	| jq -e --argjson c "$LONG_ID" '.structuredContent | ([.items[0].cards[] | select(.id == $c)][0].description | length) == 10000 and .truncated == true' >/dev/null \
+	|| fail "deck_list_cards must cut a description to 10,000 characters and say so"
+tool 704 deck_delete_card "{\"id\":$LONG_ID}" | jq -e --argjson c "$LONG_ID" '.structuredContent.deleted == $c' >/dev/null || fail "deck_delete_card of the long card"
+echo "ok   deck_list_cards with stackId; a stack not on the board is refused; a long description is cut"
+
 COMMENT=$(tool 80 deck_add_comment "{\"cardId\":$CARD_ID,\"message\":\"Waiting on review\"}")
 COMMENT_ID=$(printf '%s' "$COMMENT" | jq -r '.structuredContent.id // empty')
 [ -n "$COMMENT_ID" ] || fail "deck_add_comment: $COMMENT"
@@ -752,7 +794,7 @@ OLDER=$(printf '%s' "$ITEMS" | jq -r '.structuredContent.items[1].id // empty')
 [ -n "$NEWER" ] && [ -n "$OLDER" ] && [ "$NEWER" -gt "$OLDER" ] \
 	|| fail "news_list_items must list the two unread items, newest first: $ITEMS"
 FIRST=$(printf '%s' "$ITEMS" | jq -r '.structuredContent.items[] | select(.title == "First item") | .id')
-tool 112 news_read_item "{\"id\":$FIRST}" | jq -e '.structuredContent.body == "Hello world" and (.content | length) == 2 and (.content[1].text | startswith("Untrusted: title, url, author, excerpt, body may hold text written by other people."))' >/dev/null \
+tool 112 news_read_item "{\"id\":$FIRST}" | jq -e '.structuredContent.body == "Hello world" and .structuredContent.truncated == false and (.content | length) == 2 and (.content[1].text | startswith("Untrusted: title, url, author, excerpt, body may hold text written by other people."))' >/dev/null \
 	|| fail "news_read_item must return the body as plain text, with the untrusted notice after it"
 echo "ok   news_list_items, newest first; news_read_item as plain text"
 

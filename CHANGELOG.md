@@ -21,6 +21,11 @@ and versions follow [semantic versioning](https://semver.org).
   otherwise use the user's session cookie. HTTP Basic with an app password and Bearer tokens work
   as before; single sign-on set up in the web server without an `Authorization` header (such as
   `REMOTE_USER` or Kerberos) no longer reaches the endpoint, so use an app password or a token.
+- The MCP endpoint reads at most 8 MiB of a request body. A larger body gets HTTP 413 with the
+  JSON-RPC error `-32600` `Request too large`, before it is parsed.
+- Long text inputs are bounded in the tool schemas: `files_write` and Notes `content` at
+  1048576 characters, Notes `title` and `category` at 255, Whiteboard element `text` at 4096.
+  Longer values are tool errors.
 - Setting or removing a grant, setting the fallback grant and switching OAuth through the admin
   API need a password confirmation in the last 30 minutes (Nextcloud's non-strict password
   confirmation). The admin page asks for the password when the last confirmation is older. An app
@@ -36,6 +41,10 @@ and versions follow [semantic versioning](https://semver.org).
   `delete` grant and publishes `destructiveHint` and `openWorldHint` true. Provider authors: set
   `destructive` and `openWorld` explicitly on every write tool. Bundled tools state their hints
   and keep their grant levels and annotations.
+- `deck_list_cards` lists at most 500 cards and cuts each description to 10,000 characters;
+  stacks past the cap are listed with no cards. A new optional `stackId` lists one stack, to page
+  through a large board. `news_read_item` cuts `body` to 200,000 characters. Both results gain
+  `truncated`, true when something was cut; `items` keeps its shape.
 
 ## 0.18.0 - 2026-12-07
 

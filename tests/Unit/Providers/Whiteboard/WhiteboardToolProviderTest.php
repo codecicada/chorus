@@ -171,6 +171,24 @@ class WhiteboardToolProviderTest extends TestCase {
 		}
 	}
 
+	public function testElementTextIsAtMost4096Characters(): void {
+		$validator = new SchemaValidator();
+		$tools = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			$tools[$tool->name] = $tool;
+		}
+		$text = static fn (int $n): array => [['type' => 'text', 'x' => 0, 'y' => 0, 'text' => str_repeat('a', $n)]];
+
+		foreach (['create' => ['path' => 'a.whiteboard'], 'add_elements' => ['path' => 'a.whiteboard', 'etag' => 'e']] as $name => $base) {
+			$this->assertNull($validator->validate($tools[$name]->inputSchema, $base + ['elements' => $text(4096)]), $name);
+			$this->assertSame(
+				'elements[0].text must be at most 4096 characters long',
+				$validator->validate($tools[$name]->inputSchema, $base + ['elements' => $text(4097)]),
+				$name,
+			);
+		}
+	}
+
 	public function testPublishesFourToolsWithHonestHints(): void {
 		$hints = [];
 		foreach ($this->provider->getTools($this->context) as $tool) {
