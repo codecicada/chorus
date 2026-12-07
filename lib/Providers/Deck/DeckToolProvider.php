@@ -77,6 +77,8 @@ class DeckToolProvider implements IToolProvider {
 					'description' => ['type' => 'string', 'description' => 'Description, in Markdown.'],
 					'duedate' => $duedate,
 				], ['stackId', 'title']),
+				destructive: false,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'update_card', 'Update a card',
@@ -90,17 +92,21 @@ class DeckToolProvider implements IToolProvider {
 					'archived' => ['type' => 'boolean', 'description' => 'Whether the card is archived.'],
 				], ['id']),
 				destructive: true, idempotent: true,
+				openWorld: false,
 				untrusted: ['title', 'description', 'labels[]'],
 			),
 			new ToolDefinition(
 				'move_card', 'Move a card', 'Move a card to a stack, at a position (0 is the top).',
 				$object(['id' => $cardId, 'stackId' => $stackId, 'order' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Position in the stack. Default 0, the top.']], ['id', 'stackId']),
+				destructive: false,
+				openWorld: false,
 				untrusted: ['title', 'description', 'labels[]'],
 			),
 			new ToolDefinition(
 				'delete_card', 'Delete a card', 'Delete a card. Deck keeps deleted cards for a while and can restore them.',
 				$object(['id' => $cardId], ['id']),
 				destructive: true,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'list_comments', 'List card comments', 'List the comments on a card, newest first.',
@@ -115,6 +121,7 @@ class DeckToolProvider implements IToolProvider {
 					'message' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 1000, 'description' => 'The comment, in plain text.'],
 					'replyTo' => $id('Id of the comment this one answers.'),
 				], ['cardId', 'message']),
+				destructive: false,
 				openWorld: true,
 			),
 			new ToolDefinition(
@@ -131,11 +138,13 @@ class DeckToolProvider implements IToolProvider {
 				'delete_comment', 'Delete a comment', 'Delete a comment. Only its author can.',
 				$object(['cardId' => $cardId, 'commentId' => $id('Comment id from deck_list_comments.')], ['cardId', 'commentId']),
 				destructive: true,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'assign_user', 'Assign a user to a card',
 				'Assign a user to a card. The user must be able to reach the board; Deck notifies them. Assigning someone already assigned changes nothing.',
 				$object(['cardId' => $cardId, 'userId' => $userId], ['cardId', 'userId']),
+				destructive: false,
 				idempotent: true,
 				openWorld: true,
 				untrusted: ['title', 'description', 'labels[]'],
@@ -144,7 +153,9 @@ class DeckToolProvider implements IToolProvider {
 				'unassign_user', 'Remove a user from a card',
 				'Remove a user\'s assignment from a card. Removing someone not assigned changes nothing.',
 				$object(['cardId' => $cardId, 'userId' => $userId], ['cardId', 'userId']),
+				destructive: false,
 				idempotent: true,
+				openWorld: false,
 				untrusted: ['title', 'description', 'labels[]'],
 			),
 		];

@@ -49,6 +49,6 @@ class CapabilitiesTest extends TestCase {
 	 */
 	public function testAdvertisesTheProviderContractVersion(): void {
 		$this->assertSame(Contract::VERSION, $this->capabilities()['providerContract']);
-		$this->assertSame('0.6.0', Contract::VERSION);
+		$this->assertSame('0.7.0', Contract::VERSION);
 	}
 }

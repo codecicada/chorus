@@ -32,7 +32,8 @@ use OCP\Security\ITrustedDomainHelper;
  *
  * Clients sign in with an app password (HTTP Basic), which Nextcloud checks before this controller
  * runs, or, with OAuth on, with a Chorus access token. The route is a public page so that a Bearer
- * token Nextcloud does not know reaches Chorus; SignIn refuses everything else as Nextcloud would.
+ * token Nextcloud does not know reaches Chorus. SignIn refuses an unauthenticated request as
+ * Nextcloud would, and also refuses a browser session that sends no Authorization header.
  */
 class McpController extends Controller {
 	/** The largest request body Chorus reads: 8 MiB. */
@@ -49,9 +50,10 @@ class McpController extends Controller {
 
 	/**
 	 * Nextcloud's rate-limit middleware runs before this controller. A request Nextcloud signed in
-	 * (app password, browser session) counts against UserRateLimit, per user. Any other request,
-	 * a Chorus access token included, since SignIn signs it in only here, counts against
-	 * AnonRateLimit, per client IP address (per subnet for IPv6). Over the limit, Nextcloud answers 429.
+	 * (app password, or a browser session SignIn then refuses) counts against UserRateLimit, per
+	 * user. Any other request, a Chorus access token included, since SignIn signs it in only here,
+	 * counts against AnonRateLimit, per client IP address (per subnet for IPv6). Over the limit,
+	 * Nextcloud answers 429.
 	 */
 	#[PublicPage]
 	#[NoCSRFRequired]

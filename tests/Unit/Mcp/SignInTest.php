@@ -38,6 +38,8 @@ class SignInTest extends TestCase {
 	private bool $hasChorus = true;
 	/** @var array<string, string> */
 	private array $headers = ['Accept' => 'application/json'];
+	/** @var array<string, string>|null the request's server variables; null when the request does not expose them */
+	private ?array $server = null;
 	private IUser&MockObject $alice;
 	/** @var array<string, mixed> the request's session */
 	private array $session = [];
@@ -75,7 +77,9 @@ class SignInTest extends TestCase {
 		$urls = $this->createMock(OAuthUrls::class);
 		$urls->method('resourceMetadata')->willReturn(self::METADATA);
 		$urls->method('login')->willReturnCallback(static fn (string $uri): string => '/index.php/login?redirect_url=' . $uri);
-		$request = $this->createMock(IRequest::class);
+		$request = $this->createMock(ServerVariablesRequest::class);
+		$request->method('__isset')->willReturnCallback(fn (string $name): bool => $name === 'server' && $this->server !== null);
+		$request->method('__get')->willReturnCallback(fn (string $name): mixed => $name === 'server' ? $this->server : null);
 		$request->method('getHeader')->willReturnCallback(fn (string $name): string => $this->headers[$name] ?? '');
 		$request->method('getRequestUri')->willReturn('/index.php/apps/chorus/mcp');
 
@@ -99,13 +103,69 @@ class SignInTest extends TestCase {
 
 	public function testNextcloudSignedInUserPasses(): void {
 		$this->sessionUser = $this->alice;
+		$this->headers['Authorization'] = 'Basic ' . base64_encode('alice:app-password');
 		$this->assertSame($this->alice, $this->signIn());
+	}
+
+	public function testTheBasicSchemeIsCaseInsensitive(): void {
+		$this->sessionUser = $this->alice;
+		$this->headers['Authorization'] = 'basic ' . base64_encode('alice:app-password');
+		$this->assertSame($this->alice, $this->signIn());
+	}
+
+	/**
+	 * Some web servers take a Basic header for themselves and pass only PHP_AUTH_USER and
+	 * PHP_AUTH_PW on, which is what Nextcloud's own Basic login reads.
+	 */
+	public function testBasicCredentialsTheServerTookFromTheHeaderPass(): void {
+		$this->sessionUser = $this->alice;
+		$this->server = ['PHP_AUTH_USER' => 'alice', 'PHP_AUTH_PW' => 'app-password'];
+		$this->assertSame($this->alice, $this->signIn());
+	}
+
+	/**
+	 * A browser sends its session cookie with any request, a cross-site one included, so a
+	 * session without an Authorization header of its own is refused.
+	 */
+	public function testABrowserSessionAloneIsRefused(): void {
+		$this->sessionUser = $this->alice;
+		$this->server = ['REQUEST_METHOD' => 'POST'];
+		$response = $this->signIn();
+		$this->assertInstanceOf(JSONResponse::class, $response);
+		$this->assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());
+		$this->assertSame(['message' => 'Current user is not logged in'], $response->getData());
+		$this->assertSame('Bearer resource_metadata="' . self::METADATA . '"', self::headersOf($response)['WWW-Authenticate']);
+	}
+
+	public function testABrowserSessionAloneGoesToTheLoginWhenItAsksForHtml(): void {
+		$this->sessionUser = $this->alice;
+		$this->headers['Accept'] = 'text/html';
+		$this->assertInstanceOf(RedirectResponse::class, $this->signIn());
+	}
+
+	/** @return iterable<string, array{string}> */
+	public static function otherSchemes(): iterable {
+		yield 'digest' => ['Digest username="alice"'];
+		yield 'negotiate' => ['Negotiate abc'];
+		yield 'scheme without credentials' => ['Basic'];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('otherSchemes')]
+	public function testABrowserSessionWithAnotherSchemeIsRefused(string $header): void {
+		$this->sessionUser = $this->alice;
+		$this->headers['Authorization'] = $header;
+		$this->assertSame(Http::STATUS_UNAUTHORIZED, $this->signIn()->getStatus());
 	}
 
 	public function testBearerTokenSignsInItsUser(): void {
 		$this->headers['Authorization'] = 'Bearer good';
 		$this->assertSame($this->alice, $this->signIn());
 		$this->assertSame($this->alice, $this->volatile);
+	}
+
+	public function testTheBearerSchemeIsCaseInsensitive(): void {
+		$this->headers['Authorization'] = 'bearer good';
+		$this->assertSame($this->alice, $this->signIn());
 	}
 
 	/**
@@ -123,6 +183,7 @@ class SignInTest extends TestCase {
 
 	public function testANextcloudSignInLeavesTheSessionAlone(): void {
 		$this->sessionUser = $this->alice;
+		$this->headers['Authorization'] = 'Basic ' . base64_encode('alice:app-password');
 		$this->session = ['user_id' => 'alice', 'other' => 1];
 		$this->signIn();
 		$this->signIn->end();
@@ -186,6 +247,7 @@ class SignInTest extends TestCase {
 	public function testUserWithoutChorus(): void {
 		$this->hasChorus = false;
 		$this->sessionUser = $this->alice;
+		$this->headers['Authorization'] = 'Basic ' . base64_encode('alice:app-password');
 		$response = $this->signIn();
 		$this->assertSame(Http::STATUS_PRECONDITION_FAILED, $response->getStatus());
 		$this->assertSame(['message' => 'App is not enabled'], $response->getData());
@@ -194,4 +256,13 @@ class SignInTest extends TestCase {
 		$this->headers['Authorization'] = 'Bearer good';
 		$this->assertSame(Http::STATUS_PRECONDITION_FAILED, $this->signIn()->getStatus());
 	}
+}
+
+/**
+ * IRequest exposes the server variables as the magic property `server`; this lets a mock serve it.
+ */
+interface ServerVariablesRequest extends IRequest {
+	public function __isset(string $name): bool;
+
+	public function __get(string $name): mixed;
 }

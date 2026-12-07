@@ -287,6 +287,15 @@ status=$(curl -sS -o /dev/null -w '%{http_code}' -b "$JAR" -H 'Accept: applicati
 	-X DELETE "$API?app=files&default=true")
 [ "$status" = "200" ] || fail "browser-session API call with the requesttoken returned $status, expected 200"
 echo "ok   API refuses a browser-session call without CSRF token or OCS-APIRequest (412), accepts one with the token"
+# Spec: mcp-endpoint, "Signed-in users only": the session cookie alone does not sign in at the
+# endpoint, even with a trusted Origin and the requesttoken.
+ep_probe -b "$JAR" -H "Origin: $NC_URL" -H "requesttoken: $token" -H 'Accept: application/json' --data "$EP_PING"
+[ "$ep_status" = "401" ] || fail "browser-session request to the endpoint returned $ep_status, expected 401"
+printf '%s' "$ep_body" | jq -e '(.message | type == "string") and (has("jsonrpc") | not)' >/dev/null \
+	|| fail "browser-session request to the endpoint: expected Nextcloud's {\"message\": ...} body, got $ep_body"
+ep_probe -b "$JAR" -u "$NC_USER:$NC_PASSWORD" -H 'Accept: application/json' --data "$EP_PING"
+[ "$ep_status" = "200" ] || fail "browser session plus HTTP Basic returned $ep_status, expected 200"
+echo "ok   the endpoint refuses a browser session without an Authorization header (401)"
 # --- Fallback grant and opening Chorus (specs: grants, security-model) ---------------------------
 FALLBACK_API="$NC_URL/ocs/v2.php/apps/chorus/api/v1/fallback"
 FALLBACK_WAS=$(occ chorus:grant:fallback) || fail "occ chorus:grant:fallback"

@@ -86,6 +86,8 @@ class WhiteboardToolProvider implements IToolProvider {
 			new ToolDefinition(
 				'create', 'Create a whiteboard', 'Create a new whiteboard file, optionally with elements. Fails if the file exists.',
 				$object(['path' => $path, 'elements' => $elements], ['path']),
+				destructive: false,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'add_elements', 'Add to a whiteboard',
@@ -96,6 +98,8 @@ class WhiteboardToolProvider implements IToolProvider {
 					'elements' => $elements,
 					'force' => ['type' => 'boolean', 'description' => 'Write even though the board was saved in the last five minutes.'],
 				], ['path', 'etag', 'elements']),
+				destructive: false,
+				openWorld: false,
 			),
 		];
 	}

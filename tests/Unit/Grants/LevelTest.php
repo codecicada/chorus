@@ -23,8 +23,15 @@ class LevelTest extends TestCase {
 			'read-only tool' => [true, false, Level::Read],
 			'readOnly overrides destructive' => [true, true, Level::Read],
 			'destructive tool' => [false, true, Level::Delete],
-			'tool without hints' => [false, false, Level::Write],
+			'non-destructive write tool' => [false, false, Level::Write],
 		];
+	}
+
+	/**
+	 * Requirement: Hints set the grant level, scenario "Tool without hints".
+	 */
+	public function testAToolWithoutHintsNeedsDelete(): void {
+		$this->assertSame(Level::Delete, Level::forTool(new ToolDefinition('x', 'X', 'X.', ['type' => 'object'])));
 	}
 
 	#[DataProvider('hints')]
