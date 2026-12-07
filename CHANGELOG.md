@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.18.0 - 2026-12-07
+
 ### Changed
 
 - `files_sharing_share` and `files_sharing_update_share` are marked destructive and need the
