@@ -911,6 +911,14 @@ curl -sS -f -u "$NC_USER:$NC_PASSWORD" "$NC_URL/remote.php/dav/files/$NC_USER/$B
 	|| fail "the board file must hold six elements, and the shape the new arrow binds must have a higher version"
 echo "ok   the board file holds every element, and a newly bound shape has a higher version"
 
+LONG_ID=$(printf 'a%.0s' $(seq 256))
+tool 137 whiteboard_add_elements "{\"path\":\"$BOARD\",\"etag\":\"$ETAG\",\"force\":true,\"elements\":[{\"type\":\"rectangle\",\"id\":\"$LONG_ID\",\"x\":0,\"y\":400}]}" \
+	| jq -e '.isError == true and .content[0].text == "elements[0].id must be at most 255 characters long"' >/dev/null \
+	|| fail "whiteboard_add_elements must refuse an id of 256 characters"
+curl -sS -f -u "$NC_USER:$NC_PASSWORD" "$NC_URL/remote.php/dav/files/$NC_USER/$BOARD" | jq -e '.elements | length == 6' >/dev/null \
+	|| fail "a refused id must leave the board unchanged"
+echo "ok   whiteboard element ids are at most 255 characters"
+
 # --- Collectives provider (spec: collectives-provider) ----------------------------------------
 occ chorus:grant:set collectives delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set collectives"
 # The tools do not create collectives, so the check creates one over Collectives' OCS API.

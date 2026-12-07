@@ -25,6 +25,7 @@ use OCP\IDateTimeZone;
 use OCP\IUser;
 use OCP\Security\ISecureRandom;
 use OCP\Share\IShare;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -184,6 +185,33 @@ class WhiteboardToolProviderTest extends TestCase {
 			$this->assertSame(
 				'elements[0].text must be at most 4096 characters long',
 				$validator->validate($tools[$name]->inputSchema, $base + ['elements' => $text(4097)]),
+				$name,
+			);
+		}
+	}
+
+	public static function elementIdFields(): array {
+		return [
+			'id' => ['id', static fn (string $v): array => ['type' => 'rectangle', 'id' => $v, 'x' => 0, 'y' => 0]],
+			'from' => ['from', static fn (string $v): array => ['type' => 'arrow', 'from' => $v, 'to' => 'b']],
+			'to' => ['to', static fn (string $v): array => ['type' => 'arrow', 'from' => 'a', 'to' => $v]],
+		];
+	}
+
+	/** @param \Closure(string): array $element */
+	#[DataProvider('elementIdFields')]
+	public function testElementIdsAreAtMost255Characters(string $field, \Closure $element): void {
+		$validator = new SchemaValidator();
+		$tools = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			$tools[$tool->name] = $tool;
+		}
+
+		foreach (['create' => ['path' => 'a.whiteboard'], 'add_elements' => ['path' => 'a.whiteboard', 'etag' => 'e']] as $name => $base) {
+			$this->assertNull($validator->validate($tools[$name]->inputSchema, $base + ['elements' => [$element(str_repeat('a', 255))]]), $name);
+			$this->assertSame(
+				"elements[0].$field must be at most 255 characters long",
+				$validator->validate($tools[$name]->inputSchema, $base + ['elements' => [$element(str_repeat('a', 256))]]),
 				$name,
 			);
 		}

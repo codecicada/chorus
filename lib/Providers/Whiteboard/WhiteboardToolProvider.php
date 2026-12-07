@@ -39,6 +39,7 @@ class WhiteboardToolProvider implements IToolProvider {
 	private const RECENT_SECONDS = 300;
 	private const MAX_BYTES = 10 * 1024 * 1024;
 	private const MAX_TEXT_LENGTH = 4096;
+	private const MAX_ID_LENGTH = 255;
 
 	public function __construct(
 		private IRootFolder $rootFolder,
@@ -60,14 +61,14 @@ class WhiteboardToolProvider implements IToolProvider {
 				'required' => ['type'],
 				'properties' => [
 					'type' => ['type' => 'string', 'enum' => ['rectangle', 'ellipse', 'diamond', 'text', 'arrow']],
-					'id' => ['type' => 'string', 'minLength' => 1],
+					'id' => ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MAX_ID_LENGTH],
 					'x' => ['type' => 'number'],
 					'y' => ['type' => 'number'],
 					'width' => ['type' => 'number', 'minimum' => 1],
 					'height' => ['type' => 'number', 'minimum' => 1],
 					'text' => ['type' => 'string', 'maxLength' => self::MAX_TEXT_LENGTH],
-					'from' => ['type' => 'string'],
-					'to' => ['type' => 'string'],
+					'from' => ['type' => 'string', 'maxLength' => self::MAX_ID_LENGTH],
+					'to' => ['type' => 'string', 'maxLength' => self::MAX_ID_LENGTH],
 				],
 			],
 		];

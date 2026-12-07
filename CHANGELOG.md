@@ -5,6 +5,11 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Security
+
+- Whiteboard element `id`, `from` and `to` accept at most 255 characters, like the 4096 limit on
+  element `text`. A longer value is a tool error and the board is unchanged.
+
 ## 0.19.0 - 2026-12-07
 
 ### Security
