@@ -18,15 +18,21 @@ use OCA\Talk\Chat\ChatManager;
 use OCA\Talk\Chat\MessageParser;
 use OCA\Talk\Chat\Notifier;
 use OCA\Talk\Chat\ReactionManager;
+use OCA\Talk\Config;
 use OCA\Talk\Exceptions\ParticipantNotFoundException;
 use OCA\Talk\Exceptions\ReactionAlreadyExistsException;
 use OCA\Talk\Exceptions\ReactionNotSupportedException;
 use OCA\Talk\Exceptions\RoomNotFoundException;
 use OCA\Talk\Manager;
 use OCA\Talk\Model\Attendee;
+use OCA\Talk\Model\InvitationList;
 use OCA\Talk\Model\Message;
 use OCA\Talk\Participant;
 use OCA\Talk\Room;
+use OCA\Talk\RoomPresets\DefaultPreset;
+use OCA\Talk\RoomPresets\Forced;
+use OCA\Talk\RoomPresets\Parameter;
+use OCA\Talk\Service\InvitationService;
 use OCA\Talk\Service\ParticipantService;
 use OCA\Talk\Service\RoomService;
 use OCA\Talk\Webinary;
@@ -54,6 +60,11 @@ class TalkToolProviderTest extends TestCase {
 	private MessageParser&MockObject $parser;
 	private Notifier&MockObject $notifier;
 	private ReactionManager&MockObject $reactions;
+	private Config&MockObject $talkConfig;
+	private InvitationService&MockObject $invitations;
+	private DefaultPreset&MockObject $defaults;
+	private Forced&MockObject $forced;
+	private IUser&MockObject $alice;
 	private TalkToolProvider $provider;
 	private ToolContext $context;
 	private string $userZone = 'UTC';
@@ -77,10 +88,14 @@ class TalkToolProviderTest extends TestCase {
 		$zone->method('getTimeZone')->willReturnCallback(fn ($timestamp, ?string $userId): \DateTimeZone => new \DateTimeZone($userId === 'alice' ? $this->userZone : 'UTC'));
 		$l10n = $this->createMock(IFactory::class);
 		$l10n->method('get')->willReturn($this->createMock(IL10N::class));
-		$user = $this->createMock(IUser::class);
-		$user->method('getUID')->willReturn('alice');
-		$this->context = new ToolContext($user);
-		$this->provider = new TalkToolProvider($this->manager, $this->participants, $this->rooms, $this->chat, $this->parser, $this->notifier, $this->reactions, $emoji, $time, $zone, $l10n);
+		$this->talkConfig = $this->createMock(Config::class);
+		$this->invitations = $this->createMock(InvitationService::class);
+		$this->defaults = $this->createMock(DefaultPreset::class);
+		$this->forced = $this->createMock(Forced::class);
+		$this->alice = $this->createMock(IUser::class);
+		$this->alice->method('getUID')->willReturn('alice');
+		$this->context = new ToolContext($this->alice);
+		$this->provider = new TalkToolProvider($this->manager, $this->participants, $this->rooms, $this->chat, $this->parser, $this->notifier, $this->reactions, $emoji, $time, $zone, $l10n, $this->talkConfig, $this->invitations, $this->defaults, $this->forced);
 	}
 
 	private function room(string $token = 'abc', int $type = Room::TYPE_GROUP, string $name = 'Team', int $readOnly = Room::READ_WRITE, int $lobby = Webinary::LOBBY_NONE, bool $federated = false, int $lastMessageId = 9, ?string $lastActivity = null): Room&MockObject {
@@ -188,9 +203,10 @@ class TalkToolProviderTest extends TestCase {
 			'delete_message' => [false, true, false],
 			'add_reaction' => [false, false, true],
 			'remove_reaction' => [false, false, false],
+			'create_conversation' => [false, false, false],
 		], $hints);
 		foreach ($this->provider->getTools($this->context) as $tool) {
-			if (str_ends_with($tool->name, '_reaction')) {
+			if (str_ends_with($tool->name, '_reaction') || $tool->name === 'create_conversation') {
 				$this->assertTrue($tool->openWorld, $tool->name);
 			}
 		}
@@ -203,7 +219,129 @@ class TalkToolProviderTest extends TestCase {
 				$allowed[] = $tool->name;
 			}
 		}
-		$this->assertSame(['list_conversations', 'list_messages', 'send_message', 'mark_as_read', 'add_reaction', 'remove_reaction'], $allowed);
+		$this->assertSame(['list_conversations', 'list_messages', 'send_message', 'mark_as_read', 'add_reaction', 'remove_reaction', 'create_conversation'], $allowed);
+	}
+
+	/**
+	 * Talk's checked invitations: user ids in $valid exist, the others do not.
+	 *
+	 * @param list<string> $valid
+	 * @param list<string> $invalid
+	 */
+	private function invitations(array $valid, array $invalid = []): InvitationList {
+		$users = [];
+		foreach ($valid as $id) {
+			$users[$id] = $this->createMock(IUser::class);
+			$users[$id]->method('getUID')->willReturn($id);
+		}
+		$list = new InvitationList();
+		$list->setUserResults($users, $invalid);
+		$this->invitations->method('validateInvitations')->willReturnCallback(function (array $participants, IUser $user) use ($list, $valid, $invalid): InvitationList {
+			$this->assertSame(['users' => array_merge($valid, $invalid)], $participants);
+			$this->assertSame($this->alice, $user);
+			return $list;
+		});
+		return $list;
+	}
+
+	/**
+	 * Creates a group conversation and returns the arguments Talk's RoomService got.
+	 *
+	 * @param array<string, int> $defaults admin defaults by parameter
+	 * @param array<string, int> $forced forced settings by parameter
+	 * @return array{array<string, mixed>, array<string, mixed>}
+	 */
+	private function createGroup(array $defaults = [], array $forced = [], bool $sipAllowed = false): array {
+		$this->defaults->method('getParameters')->willReturn(array_merge([
+			'roomType' => Room::TYPE_GROUP, 'readOnly' => 0, 'listable' => 0, 'messageExpiration' => 0, 'lobbyState' => 0,
+			'sipEnabled' => 0, 'permissions' => 0, 'recordingConsent' => 0, 'mentionPermissions' => 0,
+		], $defaults));
+		$this->forced->method('forceParameter')->willReturnCallback(static fn (Parameter $p, int $input): int => $forced[$p->value] ?? $input);
+		$this->forced->method('getForcedParameter')->willReturnCallback(static fn (Parameter $p): ?int => $forced[$p->value] ?? null);
+		$this->talkConfig->method('isSIPConfigured')->willReturn($sipAllowed);
+		$this->talkConfig->method('canUserEnableSIP')->willReturn($sipAllowed);
+		$list = $this->invitations(['bob']);
+		$room = $this->room('launch', name: 'Launch');
+		$created = [];
+		// Talk's RoomService::createConversation() parameters, by name.
+		$this->rooms->expects($this->once())->method('createConversation')->willReturnCallback(function (int $type, string $name, ?IUser $owner = null, string $objectType = '', string $objectId = '', string $password = '', int $readOnly = 0, int $listable = 0, int $messageExpiration = 0, int $lobbyState = 0, ?int $lobbyTimer = null, int $sipEnabled = 0, int $permissions = 0, int $recordingConsent = 0, int $mentionPermissions = 0) use ($room, &$created): Room {
+			$created = compact('type', 'name', 'owner', 'objectType', 'objectId', 'password', 'readOnly', 'listable', 'messageExpiration', 'lobbyState', 'lobbyTimer', 'sipEnabled', 'permissions', 'recordingConsent', 'mentionPermissions');
+			return $room;
+		});
+		$this->participants->expects($this->once())->method('addInvitationList')->with($room, $list, $this->alice);
+		$this->participants->method('getParticipant')->with($room, 'alice')->willReturn($this->participant());
+		$result = $this->call('create_conversation', ['name' => ' Launch ', 'participants' => ['alice', 'bob', 'bob']]);
+		return [$created, $result];
+	}
+
+	public function testCreateAGroupConversation(): void {
+		[$created, $result] = $this->createGroup(['listable' => 1, 'sipEnabled' => 1], ['messageExpiration' => 3600]);
+
+		$this->assertSame(['token' => 'launch', 'name' => 'Launch', 'type' => 'group', 'unread' => 0, 'unreadMention' => false, 'lastActivity' => null, 'readOnly' => false], $result['structuredContent']);
+		$this->assertSame([
+			'type' => Room::TYPE_GROUP, 'name' => 'Launch', 'owner' => $this->alice, 'objectType' => '', 'objectId' => '', 'password' => '',
+			'readOnly' => 0, 'listable' => 1, 'messageExpiration' => 3600, 'lobbyState' => 0, 'lobbyTimer' => null,
+			'sipEnabled' => 0, 'permissions' => 0, 'recordingConsent' => 0, 'mentionPermissions' => 0,
+		], $created);
+	}
+
+	public function testSipFollowsTheAdminDefaultWhenTheUserMayEnableIt(): void {
+		[$created] = $this->createGroup(['sipEnabled' => 1], sipAllowed: true);
+		$this->assertSame(1, $created['sipEnabled']);
+	}
+
+	public function testAGroupConversationNeedsAName(): void {
+		$this->rooms->expects($this->never())->method('createConversation');
+		$this->assertRefused('Missing required argument: name', 'create_conversation', ['participants' => ['bob']]);
+		$this->assertRefused('Missing required argument: name', 'create_conversation', ['name' => '   ']);
+		$this->assertRefused('name must have at most 255 characters', 'create_conversation', ['name' => str_repeat('é', 256)]);
+	}
+
+	public function testUnknownParticipant(): void {
+		$this->invitations(['bob'], ['nosuchuser']);
+		$this->rooms->expects($this->never())->method('createConversation');
+		$this->assertRefused('Not found: user nosuchuser', 'create_conversation', ['name' => 'Launch', 'participants' => ['bob', 'nosuchuser']]);
+	}
+
+	public function testCreationRestrictedToAGroup(): void {
+		$this->talkConfig->method('isNotAllowedToCreateConversations')->with($this->alice)->willReturn(true);
+		$this->rooms->expects($this->never())->method('createConversation');
+		$this->assertRefused('Not permitted: creating conversations', 'create_conversation', ['name' => 'Launch']);
+	}
+
+	public function testOpenAOneToOneConversation(): void {
+		$list = $this->invitations(['bob']);
+		$room = $this->room('dm', Room::TYPE_ONE_TO_ONE, 'Bob');
+		$this->rooms->expects($this->never())->method('createConversation');
+		$this->rooms->expects($this->exactly(2))->method('createOneToOneConversation')->with($this->alice, $list->getUsers()['bob'])->willReturn($room);
+		$this->participants->method('getParticipant')->with($room, 'alice')->willReturn($this->participant());
+
+		foreach ([1, 2] as $_) {
+			$result = $this->call('create_conversation', ['type' => 'one-to-one', 'participants' => ['bob'], 'name' => 'ignored']);
+			$this->assertSame(['dm', 'Bob', 'one-to-one'], [$result['structuredContent']['token'], $result['structuredContent']['name'], $result['structuredContent']['type']]);
+		}
+	}
+
+	/** @return iterable<string, array{list<string>}> */
+	public static function notOneOtherUser(): iterable {
+		yield 'nobody' => [[]];
+		yield 'only the user' => [['alice']];
+		yield 'two users' => [['bob', 'carol']];
+	}
+
+	/**
+	 * @param list<string> $participants
+	 */
+	#[DataProvider('notOneOtherUser')]
+	public function testAOneToOneNeedsExactlyOneOtherUser(array $participants): void {
+		$this->rooms->expects($this->never())->method('createOneToOneConversation');
+		$this->assertRefused('A one-to-one conversation needs exactly one other user', 'create_conversation', ['type' => 'one-to-one', 'participants' => $participants]);
+	}
+
+	public function testAOneToOneWithAHiddenOrUnknownUser(): void {
+		$this->invitations(['bob']);
+		$this->rooms->method('createOneToOneConversation')->willThrowException(new RoomNotFoundException());
+		$this->assertRefused('Not found: user bob', 'create_conversation', ['type' => 'one-to-one', 'participants' => ['bob']]);
 	}
 
 	public function testMessageToolsRequireAToken(): void {
@@ -464,6 +602,7 @@ class TalkToolProviderTest extends TestCase {
 			'delete_message' => [true, []],
 			'add_reaction' => [true, ['message', 'authorName']],
 			'remove_reaction' => [true, ['message', 'authorName']],
+			'create_conversation' => [true, ['name']],
 		], $marks);
 	}
 
