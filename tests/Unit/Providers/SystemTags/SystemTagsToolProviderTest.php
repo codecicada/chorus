@@ -174,4 +174,21 @@ class SystemTagsToolProviderTest extends TestCase {
 		$this->assertSame(['Paid'], $this->call('tag', ['path' => 'bill.pdf', 'tag' => 'Paid', 'create' => true])['structuredContent']['tags']);
 		$this->assertRefused('Not permitted: create tag Unpaid', 'tag', ['path' => 'bill.pdf', 'tag' => 'Unpaid', 'create' => true]);
 	}
+
+	/**
+	 * Requirements: Bundled tools mark text by other people, and Open-world hints of bundled tools (security-model).
+	 */
+	public function testMarksUntrustedFieldsAndOpenWorldTools(): void {
+		$marks = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if ($tool->openWorld || $tool->untrusted !== []) {
+				$marks[$tool->name] = [$tool->openWorld, $tool->untrusted];
+			}
+		}
+		$this->assertSame([
+			'list_tags' => [false, ['items[].name']],
+			'tag' => [false, ['tags[]']],
+			'untag' => [false, ['tags[]']],
+		], $marks);
+	}
 }

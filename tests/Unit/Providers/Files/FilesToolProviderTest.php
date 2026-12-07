@@ -499,4 +499,21 @@ class FilesToolProviderTest extends TestCase {
 
 		$this->assertSame('Not a UTF-8 text file: /a.bin', $this->errorText($this->provider->callTool('read', ['path' => 'a.bin'], $this->context)));
 	}
+
+	/**
+	 * Requirements: Bundled tools mark text by other people, and Open-world hints of bundled tools (security-model).
+	 */
+	public function testMarksUntrustedFieldsAndOpenWorldTools(): void {
+		$marks = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if ($tool->openWorld || $tool->untrusted !== []) {
+				$marks[$tool->name] = [$tool->openWorld, $tool->untrusted];
+			}
+		}
+		$this->assertSame([
+			'list' => [false, ['items[].name']],
+			'read' => [false, ['*']],
+			'search' => [false, ['items[].name', 'items[].path']],
+		], $marks);
+	}
 }

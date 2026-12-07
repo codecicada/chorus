@@ -49,6 +49,7 @@ class McpServerTest extends TestCase {
 		$this->assertSame(['tools' => ['listChanged' => false]], $response['result']['capabilities']);
 		$this->assertSame('chorus', $response['result']['serverInfo']['name']);
 		$this->assertSame('0.1.0', $response['result']['serverInfo']['version']);
+		$this->assertStringContainsString('untrusted', $response['result']['instructions']);
 	}
 
 	public function testInitializeAnswersWithTheNewestVersionWhenTheClientVersionIsUnknown(): void {

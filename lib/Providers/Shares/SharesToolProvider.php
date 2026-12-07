@@ -93,6 +93,7 @@ class SharesToolProvider implements IToolProvider {
 				'List the shares the user made (direction by_me, the default, every type including public links) or the user and group shares made with the user (with_me). Pass path to see the shares of one file or folder. The url of a public link or mail share opens it without signing in: treat it as a secret.',
 				$object(['direction' => ['type' => 'string', 'enum' => ['by_me', 'with_me']], 'path' => $path], []),
 				readOnly: true,
+				untrusted: ['items[].note', 'items[].path', 'items[].sharedWithName'],
 			),
 			new ToolDefinition(
 				'share', 'Share with a user or group',
@@ -106,12 +107,15 @@ class SharesToolProvider implements IToolProvider {
 					'note' => $note,
 				], ['path', 'shareType', 'shareWith']),
 				destructive: true,
+				openWorld: true,
 			),
 			new ToolDefinition(
 				'update_share', 'Change a share', 'Change a share\'s permissions, expiration (an empty string removes it) or note. Only shares the user owns or made.',
 				$object(['id' => $id, 'permissions' => $permissions, 'expiration' => $expiration, 'note' => $note], ['id']),
 				destructive: true,
 				idempotent: true,
+				openWorld: true,
+				untrusted: ['note'],
 			),
 			new ToolDefinition(
 				'unshare', 'Remove a share', 'Remove a share: its recipients lose access. Only shares the user owns or made.',

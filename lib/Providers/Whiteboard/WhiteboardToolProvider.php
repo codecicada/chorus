@@ -74,12 +74,13 @@ class WhiteboardToolProvider implements IToolProvider {
 		$openWarning = ' A browser that has the board open erases the new elements on its next save: ask the user to close the board first.';
 
 		return [
-			new ToolDefinition('list', 'List whiteboards', 'List the user\'s whiteboards, most recently changed first.', $object([], []), readOnly: true),
+			new ToolDefinition('list', 'List whiteboards', 'List the user\'s whiteboards, most recently changed first.', $object([], []), readOnly: true, untrusted: ['items[].path']),
 			new ToolDefinition(
 				'read', 'Read a whiteboard',
 				'Read a whiteboard as a list of shapes, texts and arrows: labels are folded into their shape, arrows name the elements they connect. Returns the etag that whiteboard_add_elements needs.',
 				$object(['path' => $path], ['path']),
 				readOnly: true,
+				untrusted: ['elements[].text', 'elements[].label'],
 			),
 			new ToolDefinition(
 				'create', 'Create a whiteboard', 'Create a new whiteboard file, optionally with elements. Fails if the file exists.',

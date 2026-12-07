@@ -86,6 +86,7 @@ class TalkToolProvider implements IToolProvider {
 				'List the user\'s Talk conversations, most recent activity first, with their unread counts.',
 				$object([], []),
 				readOnly: true,
+				untrusted: ['items[].name'],
 			),
 			new ToolDefinition(
 				'list_messages', 'List messages',
@@ -96,27 +97,33 @@ class TalkToolProvider implements IToolProvider {
 					'before' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Only messages older than this message id, for example the first id of the previous page.'],
 				], ['token']),
 				readOnly: true,
+				untrusted: ['items[].message', 'items[].authorName'],
 			),
 			new ToolDefinition(
 				'send_message', 'Send a message', 'Post a message to a conversation as the user.',
 				$object(['token' => $token, 'message' => $message, 'replyTo' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Id of the message this one answers.']], ['token', 'message']),
+				openWorld: true,
 			),
 			new ToolDefinition(
 				'mark_as_read', 'Mark a conversation read', 'Mark every message of a conversation read and clear its mention notifications.',
 				$object(['token' => $token], ['token']),
 				idempotent: true,
+				untrusted: ['name'],
 			),
 			new ToolDefinition(
 				'edit_message', 'Edit a message',
 				'Replace the text of a message. Only its author can, or a moderator outside one-to-one conversations, and only for 24 hours.',
 				$object(['token' => $token, 'messageId' => $messageId, 'message' => $message], ['token', 'messageId', 'message']),
 				destructive: true, idempotent: true,
+				openWorld: true,
+				untrusted: ['message', 'authorName'],
 			),
 			new ToolDefinition(
 				'delete_message', 'Delete a message',
 				'Delete a message. Only its author can, or a moderator outside one-to-one conversations. Talk keeps a note that it was deleted.',
 				$object(['token' => $token, 'messageId' => $messageId], ['token', 'messageId']),
 				destructive: true,
+				openWorld: true,
 			),
 		];
 	}

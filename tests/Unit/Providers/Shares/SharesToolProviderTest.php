@@ -380,4 +380,21 @@ class SharesToolProviderTest extends TestCase {
 		$this->call('update_share', ['id' => 'ocinternal:42', 'expiration' => '2030-01-10']);
 		$this->assertSame('2030-01-10T00:00:00-05:00', $set?->format('c'));
 	}
+
+	/**
+	 * Requirements: Bundled tools mark text by other people, and Open-world hints of bundled tools (security-model).
+	 */
+	public function testMarksUntrustedFieldsAndOpenWorldTools(): void {
+		$marks = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if ($tool->openWorld || $tool->untrusted !== []) {
+				$marks[$tool->name] = [$tool->openWorld, $tool->untrusted];
+			}
+		}
+		$this->assertSame([
+			'list_shares' => [false, ['items[].note', 'items[].path', 'items[].sharedWithName']],
+			'share' => [true, []],
+			'update_share' => [true, ['note']],
+		], $marks);
+	}
 }

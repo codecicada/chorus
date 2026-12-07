@@ -70,6 +70,7 @@ class NewsToolProvider implements IToolProvider {
 				'List the user\'s News folders and feeds with their unread counts, and the newest item id.',
 				$object([], []),
 				readOnly: true,
+				untrusted: ['feeds[].title', 'feeds[].link', 'feeds[].lastUpdateError'],
 			),
 			new ToolDefinition(
 				'list_items', 'List items',
@@ -83,11 +84,13 @@ class NewsToolProvider implements IToolProvider {
 					'before' => $id('Only items older than this item id, for example the last id of the previous page.'),
 				], []),
 				readOnly: true,
+				untrusted: ['items[].title', 'items[].url', 'items[].author', 'items[].excerpt'],
 			),
 			new ToolDefinition(
 				'read_item', 'Read an item', 'Read one news item, with its whole body as plain text.',
 				$object(['id' => $id('Item id from news_list_items.')], ['id']),
 				readOnly: true,
+				untrusted: ['title', 'url', 'author', 'excerpt', 'body'],
 			),
 			new ToolDefinition(
 				'mark_read', 'Mark items read',
@@ -125,11 +128,14 @@ class NewsToolProvider implements IToolProvider {
 					'url' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 2048, 'description' => 'The feed\'s http or https address.'],
 					'folderId' => $id('Put the feed in this folder, from news_list_feeds. Default: no folder.'),
 				], ['url']),
+				openWorld: true,
+				untrusted: ['title', 'link', 'lastUpdateError'],
 			),
 			new ToolDefinition(
 				'rename_feed', 'Rename a feed', 'Give a feed another title.',
 				$object(['feedId' => $id('A feed id from news_list_feeds.'), 'title' => $text('The new title.')], ['feedId', 'title']),
 				idempotent: true,
+				untrusted: ['link', 'lastUpdateError'],
 			),
 			new ToolDefinition(
 				'move_feed', 'Move a feed', 'Move a feed into a folder, or out of its folder with folderId null.',
@@ -138,6 +144,7 @@ class NewsToolProvider implements IToolProvider {
 					'folderId' => ['type' => ['integer', 'null'], 'minimum' => 1, 'description' => 'A folder id from news_list_feeds, or null for no folder.'],
 				], ['feedId', 'folderId']),
 				idempotent: true,
+				untrusted: ['title', 'link', 'lastUpdateError'],
 			),
 			new ToolDefinition(
 				'delete_feed', 'Delete a feed',

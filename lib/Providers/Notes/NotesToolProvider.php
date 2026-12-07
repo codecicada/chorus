@@ -59,8 +59,9 @@ class NotesToolProvider implements IToolProvider {
 					'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => self::MAX_LIMIT, 'description' => 'At most this many notes. Default 50.'],
 				], []),
 				readOnly: true,
+				untrusted: ['items[].title', 'items[].category'],
 			),
-			new ToolDefinition('read', 'Read a note', 'Read a note with its content, of at most 1 MiB.', $object(['id' => $id], ['id']), readOnly: true),
+			new ToolDefinition('read', 'Read a note', 'Read a note with its content, of at most 1 MiB.', $object(['id' => $id], ['id']), readOnly: true, untrusted: ['title', 'category', 'content']),
 			new ToolDefinition(
 				'create', 'Create a note',
 				'Create a note. Without a title, the title comes from the first line of the content.',
@@ -71,6 +72,7 @@ class NotesToolProvider implements IToolProvider {
 				'Change the given fields of a note and keep the rest. Content replaces the whole note.',
 				$object(['id' => $id] + $fields, ['id']),
 				destructive: true, idempotent: true,
+				untrusted: ['title', 'category', 'content'],
 			),
 			new ToolDefinition(
 				'delete', 'Delete a note',

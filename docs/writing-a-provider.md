@@ -11,13 +11,13 @@ differ.
 ## The contract
 
 All contract types live in the `OCA\Chorus\Provider` namespace (`lib/Provider/`), at contract
-version `0.5.0`:
+version `0.6.0`:
 
 | Type | Role |
 |---|---|
 | `RegisterToolProvidersEvent` | Chorus dispatches it to collect providers. Apps call `register($appId, $providerClass)`, its only method for apps. |
 | `IToolProvider` | `getTools(ToolContext): list<ToolDefinition>` and `callTool(string, array, ToolContext): ToolResult`. |
-| `ToolDefinition` | Name, title, description, JSON Schema, and the hints `readOnly`, `destructive`, `idempotent`. |
+| `ToolDefinition` | Name, title, description, JSON Schema, the hints `readOnly`, `destructive`, `idempotent`, `openWorld`, and `untrusted`, the result fields that may hold text written by other people. |
 | `ToolResult` | `text()`, `data()`, `list()` or `error()`. |
 | `ToolContext` | The calling user. |
 | `InvalidToolArgumentException` | Thrown by a provider for a wrong argument. The client sees the message. |
@@ -126,7 +126,12 @@ In short (the spec has the details and the exact messages):
   restore with your own tools, or hands data to another person (a share). A change your tools
   can undo, such as a rename, a move or marking chosen items read, stays at `write`. Split a tool
   in two when one argument turns an undoable change into one that is not, as
-  `news_mark_read` and `news_mark_all_read` do.
+  `news_mark_read` and `news_mark_all_read` do. Set `openWorld` when a tool makes a request
+  outside the instance, or sends a message, mail or notification to other people.
+- **Untrusted text.** Name in `untrusted` the result fields that may hold text someone other than
+  the user wrote, such as `items[].message`, or `*` for a whole `text()` result. Chorus names them
+  in the description and adds a notice after each successful result, so the model treats that
+  text as data, not as instructions. `structuredContent` is unchanged.
 
 ## Incubated providers
 

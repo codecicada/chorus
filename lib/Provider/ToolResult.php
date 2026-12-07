@@ -23,6 +23,7 @@ final class ToolResult {
 		private readonly string $text,
 		private readonly ?array $structured,
 		private readonly bool $isError,
+		private readonly ?string $notice = null,
 	) {
 	}
 
@@ -58,6 +59,15 @@ final class ToolResult {
 		return new self($message, null, true);
 	}
 
+	/**
+	 * The same result with a second text block after the first. Chorus uses it to mark text
+	 * written by other people; providers have no need for it.
+	 * @internal
+	 */
+	public function withNotice(string $notice): self {
+		return new self($this->text, $this->structured, $this->isError, $notice);
+	}
+
 	public function isError(): bool {
 		return $this->isError;
 	}
@@ -69,6 +79,9 @@ final class ToolResult {
 	 */
 	public function toArray(): array {
 		$result = ['content' => [['type' => 'text', 'text' => $this->text]]];
+		if ($this->notice !== null) {
+			$result['content'][] = ['type' => 'text', 'text' => $this->notice];
+		}
 		if ($this->structured !== null) {
 			$result['structuredContent'] = $this->structured === [] ? new \stdClass() : $this->structured;
 		}

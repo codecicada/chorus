@@ -431,4 +431,27 @@ class DeckToolProviderTest extends TestCase {
 		$this->assertRefused('Not permitted: card 999999', 'assign_user', ['cardId' => 999999, 'userId' => 'bob']);
 		$this->assertRefused('Missing required argument: userId', 'assign_user', ['cardId' => 7]);
 	}
+
+	/**
+	 * Requirements: Bundled tools mark text by other people, and Open-world hints of bundled tools (security-model).
+	 */
+	public function testMarksUntrustedFieldsAndOpenWorldTools(): void {
+		$marks = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if ($tool->openWorld || $tool->untrusted !== []) {
+				$marks[$tool->name] = [$tool->openWorld, $tool->untrusted];
+			}
+		}
+		$this->assertSame([
+			'list_boards' => [false, ['items[].title']],
+			'list_cards' => [false, ['items[].title', 'items[].cards[].title', 'items[].cards[].description', 'items[].cards[].labels[]']],
+			'update_card' => [false, ['title', 'description', 'labels[]']],
+			'move_card' => [false, ['title', 'description', 'labels[]']],
+			'list_comments' => [false, ['items[].message', 'items[].authorName']],
+			'add_comment' => [true, []],
+			'update_comment' => [true, []],
+			'assign_user' => [true, ['title', 'description', 'labels[]']],
+			'unassign_user' => [false, ['title', 'description', 'labels[]']],
+		], $marks);
+	}
 }
