@@ -35,6 +35,10 @@ and versions follow [semantic versioning](https://semver.org).
   `delete` grant and publishes `destructiveHint` and `openWorldHint` true. Provider authors: set
   `destructive` and `openWorld` explicitly on every write tool. Bundled tools state their hints
   and keep their grant levels and annotations.
+- `deck_list_cards` lists at most 500 cards and cuts each description to 10,000 characters;
+  stacks past the cap are listed with no cards. A new optional `stackId` lists one stack, to page
+  through a large board. `news_read_item` cuts `body` to 200,000 characters. Both results gain
+  `truncated`, true when something was cut; `items` keeps its shape.
 
 ## 0.18.0 - 2026-12-07
 
