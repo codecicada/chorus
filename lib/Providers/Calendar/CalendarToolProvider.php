@@ -100,6 +100,8 @@ class CalendarToolProvider implements IToolProvider {
 				'create_event', 'Create an event',
 				'Create an event. Attendees and alarms are not supported.',
 				$object(['calendar' => $calendar] + $eventFields, ['calendar', 'summary', 'start']),
+				destructive: false,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'update_event', 'Update an event',
@@ -127,6 +129,8 @@ class CalendarToolProvider implements IToolProvider {
 				'create_task', 'Create a task',
 				'Create a task (to-do).',
 				$object(['calendar' => $calendar] + $taskFields, ['calendar', 'summary']),
+				destructive: false,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'update_task', 'Update a task',

@@ -6,19 +6,16 @@ A `ToolDefinition` SHALL carry a name, a title, a description, an input schema, 
 
 #### Scenario: Hints default to false
 
-- **WHEN** a provider creates a `ToolDefinition` without hints
-- **THEN** `readOnly` and `idempotent` are false
+- **WHEN** a provider creates a `ToolDefinition` with `readOnly` true and no other hint
+- **THEN** `destructive`, `idempotent` and `openWorld` are false
 - **AND** `untrusted` is empty
 
 #### Scenario: Write tool without hints
 
 - **WHEN** a provider creates a `ToolDefinition` without hints
-- **THEN** `destructive` and `openWorld` are true
-
-#### Scenario: Read-only tool without other hints
-
-- **WHEN** a provider creates a `ToolDefinition` with `readOnly` true and no other hint
-- **THEN** `destructive`, `idempotent` and `openWorld` are false
+- **THEN** `readOnly` and `idempotent` are false
+- **AND** `destructive` and `openWorld` are true
+- **AND** `untrusted` is empty
 
 #### Scenario: Explicit hints win
 
