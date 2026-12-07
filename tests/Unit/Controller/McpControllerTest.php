@@ -230,6 +230,56 @@ class McpControllerTest extends TestCase {
 		$this->assertSame(-32700, $this->jsonBody($response)['error']['code']);
 	}
 
+	// Requirement: Request size
+
+	private const MAX_BODY = 8388608;
+
+	public function testBodyOver8MiBIs413(): void {
+		$this->tools->expects($this->never())->method('listTools');
+		$request = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}';
+		// Valid JSON once parsed, so only the size can refuse it.
+		$body = str_repeat(' ', self::MAX_BODY + 1 - strlen($request)) . $request;
+
+		$response = $this->post($body);
+
+		$this->assertSame(Http::STATUS_REQUEST_ENTITY_TOO_LARGE, $response->getStatus());
+		$this->assertSame(
+			['jsonrpc' => '2.0', 'id' => null, 'error' => ['code' => -32600, 'message' => 'Request too large']],
+			$this->jsonBody($response),
+		);
+	}
+
+	public function testBodyOfExactly8MiBIsServed(): void {
+		$prefix = '{"jsonrpc":"2.0","id":0,"method":"ping","params":{"pad":"';
+		$suffix = '"}}';
+		$body = $prefix . str_repeat('a', self::MAX_BODY - strlen($prefix) - strlen($suffix)) . $suffix;
+		$this->assertSame(self::MAX_BODY, strlen($body));
+
+		$response = $this->post($body);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame('{"jsonrpc":"2.0","id":0,"result":{}}', $response->render());
+	}
+
+	public function testAnOversizedBodyIsNotReadPastTheLimit(): void {
+		$this->post(str_repeat('a', 2 * self::MAX_BODY));
+
+		// PHP's stream layer reads in chunks of 8192 bytes, so it may fetch one chunk past the limit.
+		$this->assertLessThanOrEqual(self::MAX_BODY + 1 + 8192, PhpInputStream::$bytesRead);
+	}
+
+	public function testARefusedSignInWinsOverTheSizeCheck(): void {
+		$this->refusal = new JSONResponse(['message' => 'Current user is not logged in'], Http::STATUS_UNAUTHORIZED);
+
+		$this->assertSame($this->refusal, $this->post(str_repeat('a', self::MAX_BODY + 1)));
+	}
+
+	public function testAnUntrustedOriginWinsOverTheSizeCheck(): void {
+		$this->headers['Origin'] = 'https://evil.example';
+
+		$this->assertSame(Http::STATUS_FORBIDDEN, $this->post(str_repeat('a', self::MAX_BODY + 1))->getStatus());
+	}
+
 	// Requirement: No GET stream and no session
 
 	public function testGetIs405WithAllowPost(): void {

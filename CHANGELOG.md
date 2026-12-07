@@ -16,6 +16,11 @@ and versions follow [semantic versioning](https://semver.org).
   `news_add_feed`, the calendar updates and deletes (scheduling mail), the Talk message writes,
   `files_sharing_share` and `update_share`, Deck comment writes and `deck_assign_user`, and the
   Collectives page writes. The calendar descriptions mention the mail.
+- The MCP endpoint reads at most 8 MiB of a request body. A larger body gets HTTP 413 with the
+  JSON-RPC error `-32600` `Request too large`, before it is parsed.
+- Long text inputs are bounded in the tool schemas: `files_write` and Notes `content` at
+  1048576 characters, Notes `title` and `category` at 255, Whiteboard element `text` at 4096.
+  Longer values are tool errors.
 
 ### Changed
 

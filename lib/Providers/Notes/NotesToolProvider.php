@@ -33,6 +33,10 @@ class NotesToolProvider implements IToolProvider {
 	public const DEFAULT_LIMIT = 50;
 	public const MAX_LIMIT = 200;
 	public const MAX_READ_BYTES = 1048576;
+	/** Characters, as JSON Schema counts them. Multibyte text this long is more than MAX_READ_BYTES. */
+	public const MAX_CONTENT_LENGTH = 1048576;
+	/** Characters of a title or category, which become file and folder names. */
+	public const MAX_NAME_LENGTH = 255;
 
 	public function __construct(
 		private NotesService $notes,
@@ -42,9 +46,9 @@ class NotesToolProvider implements IToolProvider {
 	public function getTools(ToolContext $context): array {
 		$id = ['type' => 'integer', 'minimum' => 1, 'description' => 'Note id from notes_list.'];
 		$fields = [
-			'title' => ['type' => 'string', 'description' => 'Title. It is also the file name.'],
-			'content' => ['type' => 'string', 'description' => 'The complete content, in Markdown.'],
-			'category' => ['type' => 'string', 'description' => 'Category, a folder in the notes folder; "Work/Projects" nests. Empty for none.'],
+			'title' => ['type' => 'string', 'maxLength' => self::MAX_NAME_LENGTH, 'description' => 'Title. It is also the file name.'],
+			'content' => ['type' => 'string', 'maxLength' => self::MAX_CONTENT_LENGTH, 'description' => 'The complete content, in Markdown.'],
+			'category' => ['type' => 'string', 'maxLength' => self::MAX_NAME_LENGTH, 'description' => 'Category, a folder in the notes folder; "Work/Projects" nests. Empty for none.'],
 			'favorite' => ['type' => 'boolean', 'description' => 'Whether the note is a favorite.'],
 		];
 		$object = static fn (array $properties, array $required): array => ['type' => 'object', 'properties' => $properties, 'required' => $required];

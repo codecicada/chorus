@@ -13,8 +13,9 @@
 
 ## Consequences
 
-- Chorus never reads more than 8 MiB + 1 byte of a body into memory. PHP's `post_max_size` and the web server may refuse a smaller body first, with their own answer; the spec covers only what Chorus does.
-- `maxLength` counts characters, so 1048576 characters of multibyte text can exceed 1 MiB on disk; `files_read` then refuses it. The bound still caps memory per call.
+- Chorus never reads more than 8 MiB + 1 byte of a body into memory. Nextcloud reads the body itself only when code asks the request for its parameters, which Chorus does not do on this route. PHP's `post_max_size` and the web server may refuse a smaller body first, with their own answer; the spec covers only what Chorus does.
+- `maxLength` counts characters, so 1048576 characters of multibyte text can exceed 1 MiB on disk; `files_read` and `notes_read` then refuse it. The bound still caps memory per call.
+- A value at its `maxLength` with every character escaped as `\uXXXX` can exceed 8 MiB on the wire and get 413 instead of a tool error.
 - The limits appear in `tools/list`, so clients can see them before calling.
 
 ## Alternatives
