@@ -19,7 +19,9 @@ use OCA\Chorus\Grants\GrantInput;
 use OCA\Chorus\Grants\GrantStore;
 use OCA\Chorus\Grants\Level;
 use OCP\IAppConfig;
+use OCP\IGroup;
 use OCP\IGroupManager;
+use OCP\IUser;
 use OCP\IUserManager;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -36,9 +38,24 @@ class GrantCommandsTest extends TestCase {
 	protected function setUp(): void {
 		$this->store = $this->createMock(GrantStore::class);
 		$this->userManager = $this->createMock(IUserManager::class);
-		$this->userManager->method('userExists')->willReturnCallback(fn (string $uid): bool => $uid === 'alice');
+		$this->userManager->method('get')->willReturnCallback(function (string $uid): ?IUser {
+			// Nextcloud finds a user whatever the letter case of the id.
+			if (strtolower($uid) !== 'alice') {
+				return null;
+			}
+			$user = $this->createMock(IUser::class);
+			$user->method('getUID')->willReturn('alice');
+			return $user;
+		});
 		$this->groupManager = $this->createMock(IGroupManager::class);
-		$this->groupManager->method('groupExists')->willReturnCallback(fn (string $gid): bool => $gid === 'ops');
+		$this->groupManager->method('get')->willReturnCallback(function (string $gid): ?IGroup {
+			if ($gid !== 'ops') {
+				return null;
+			}
+			$group = $this->createMock(IGroup::class);
+			$group->method('getGID')->willReturn('ops');
+			return $group;
+		});
 	}
 
 	private function fallbackGrant(): FallbackGrant {
