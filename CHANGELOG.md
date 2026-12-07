@@ -5,6 +5,15 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.17.4 - 2026-12-07
+
+### Security
+
+- User grants are stored under the user's own id. A user id typed with other letter case
+  (`--user=Alice` for `alice`) was accepted, listed by `chorus:grant:list`, and never applied,
+  so a grant meant to restrict a user did not. The upgrade rewrites such grants; where the exact
+  id already had a grant for the same app, that one is kept and the other removed.
+
 ## 0.17.3 - 2026-12-06
 
 ### Security
