@@ -75,6 +75,7 @@ class CollectivesToolProvider implements IToolProvider {
 					'parentId' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Id of the parent page. Default: the landing page.'],
 					'content' => $content,
 				], ['collectiveId', 'title']),
+				destructive: false,
 				openWorld: true,
 			),
 			new ToolDefinition(
