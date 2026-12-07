@@ -36,6 +36,11 @@ and versions follow [semantic versioning](https://semver.org).
   user, so re-enabling the user does not bring them back. The token endpoint answers
   `invalid_grant` for a disabled or deleted user and issues nothing; a refused refresh token
   of a disabled user also ends its grant.
+- Users can revoke their own MCP clients. A new *Personal settings → Chorus* section lists the
+  clients a user approved with OAuth, with a Revoke button each that asks for the password first.
+  Behind it, `GET /ocs/v2.php/apps/chorus/api/v1/oauth/clients` lists the user's clients and
+  `DELETE .../oauth/clients/{grantId}` revokes one; another user's grant id gets the same 404 as
+  an unknown one.
 
 ### Changed
 

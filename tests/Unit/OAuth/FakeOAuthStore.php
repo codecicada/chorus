@@ -64,6 +64,28 @@ class FakeOAuthStore implements IOAuthStore {
 		$this->tokens = array_filter($this->tokens, static fn (Token $t): bool => $t->grantId !== $grantId);
 	}
 
+	public function listUserGrants(string $userId, int $now): array {
+		$grants = [];
+		foreach ($this->tokens as $token) {
+			if ($token->userId !== $userId || $token->kind !== Token::REFRESH || $token->expiresAt < $now) {
+				continue;
+			}
+			$known = $grants[$token->grantId]['expires'] ?? null;
+			if ($known === null || $token->expiresAt > $known) {
+				$grants[$token->grantId] = ['grantId' => $token->grantId, 'clientId' => $token->clientId, 'expires' => $token->expiresAt];
+			}
+		}
+		$grants = array_values($grants);
+		usort($grants, static fn (array $a, array $b): int => $b['expires'] <=> $a['expires'] ?: strcmp($a['grantId'], $b['grantId']));
+		return $grants;
+	}
+
+	public function deleteUserGrant(string $userId, string $grantId): int {
+		$before = count($this->tokens);
+		$this->tokens = array_filter($this->tokens, static fn (Token $t): bool => $t->grantId !== $grantId || $t->userId !== $userId);
+		return $before - count($this->tokens);
+	}
+
 	public function deleteUser(string $userId): int {
 		$before = count($this->codes) + count($this->tokens);
 		$this->codes = array_filter($this->codes, static fn (Code $c): bool => $c->userId !== $userId);

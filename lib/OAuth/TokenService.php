@@ -87,7 +87,13 @@ class TokenService {
 			$this->store->deleteGrant($stored->grantId);
 			throw new OAuthError('invalid_grant', 'The refresh token was already used');
 		}
-		return $this->issueTokens($stored->grantId, $stored->clientId, $stored->userId);
+		$pair = $this->issueTokens($stored->grantId, $stored->clientId, $stored->userId);
+		if ($this->store->findToken($hash) === null) {
+			// The grant was revoked while this request ran: do not bring it back.
+			$this->store->deleteGrant($stored->grantId);
+			throw new OAuthError('invalid_grant', 'The refresh token was revoked');
+		}
+		return $pair;
 	}
 
 	/**
