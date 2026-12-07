@@ -1,0 +1,179 @@
+/**
+ * SPDX-FileCopyrightText: 2026 Chorus contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * The Chorus personal page: the user's MCP clients. Plain script, no build step: it reads
+ * Nextcloud's initial state, calls OAuthClientsApiController and builds the list with DOM nodes
+ * and textContent only. Client names are chosen by whoever registered the client, so they are
+ * never parsed as HTML. Revoking asks for the password first through Nextcloud's own dialog.
+ */
+(function () {
+	'use strict'
+
+	function initialState(key) {
+		const element = document.getElementById('initial-state-chorus-' + key)
+		if (element === null) {
+			throw new Error('Chorus: missing initial state ' + key)
+		}
+		return JSON.parse(atob(element.value))
+	}
+
+	function requestToken() {
+		return document.head.dataset.requesttoken || (window.OC && window.OC.requestToken) || ''
+	}
+
+	/**
+	 * Calls the API. Resolves with ocs.data; rejects with an Error holding the API's message.
+	 */
+	async function api(url, method) {
+		const response = await fetch(url, {
+			method,
+			credentials: 'same-origin',
+			headers: {
+				Accept: 'application/json',
+				'OCS-APIRequest': 'true',
+				requesttoken: requestToken(),
+			},
+		})
+		let body = null
+		try {
+			body = await response.json()
+		} catch (e) {
+			// Not JSON: fall through to the status text.
+		}
+		if (!response.ok) {
+			const message = (body && body.ocs && body.ocs.meta && body.ocs.meta.message) || (body && body.message)
+			throw new Error(message || response.status + ' ' + response.statusText)
+		}
+		return body && body.ocs ? body.ocs.data : null
+	}
+
+	function element(tag, text, className) {
+		const node = document.createElement(tag)
+		if (text !== undefined) {
+			node.textContent = text
+		}
+		if (className !== undefined) {
+			node.className = className
+		}
+		return node
+	}
+
+	/**
+	 * Resolves once Nextcloud has the password confirmed (it asks only when the last confirmation is
+	 * older than 30 minutes), rejects if the user cancels. Resolves false when the page has no
+	 * password confirmation at all.
+	 */
+	function confirmPassword() {
+		const confirmation = window.OC && window.OC.PasswordConfirmation
+		if (!confirmation || typeof confirmation.requirePasswordConfirmation !== 'function') {
+			return Promise.resolve(false)
+		}
+		return new Promise((resolve, reject) => {
+			confirmation.requirePasswordConfirmation(() => resolve(true), {}, () => reject(new Error('cancelled')))
+		})
+	}
+
+	function start() {
+		const list = document.getElementById('chorus-client-list')
+		const message = document.getElementById('chorus-client-message')
+		if (list === null || message === null) {
+			return
+		}
+		const endpoint = initialState('clientsEndpoint')
+		const text = list.dataset
+
+		function show(textValue, isError) {
+			message.textContent = textValue
+			message.classList.toggle('chorus-client-message--error', isError)
+			message.hidden = false
+		}
+
+		async function revoke(client, button) {
+			button.disabled = true
+			message.hidden = true
+			try {
+				let confirmed
+				try {
+					confirmed = await confirmPassword()
+				} catch (e) {
+					// The user closed the password dialog: nothing to report.
+					return
+				}
+				if (!confirmed) {
+					show(text.noConfirmation, true)
+					return
+				}
+				await api(endpoint + '/' + encodeURIComponent(client.grantId), 'DELETE')
+				show(text.revoked, false)
+				await refresh()
+			} catch (e) {
+				show(e.message, true)
+			} finally {
+				button.disabled = false
+			}
+		}
+
+		function render(clients) {
+			list.replaceChildren()
+			if (clients.length === 0) {
+				list.append(element('p', text.empty, 'chorus-client-empty'))
+				return
+			}
+			const table = element('table', undefined, 'chorus-client-table')
+			const head = element('tr')
+			for (const label of [text.client, text.expires]) {
+				const th = element('th', label)
+				th.scope = 'col'
+				head.append(th)
+			}
+			const actionHead = element('th')
+			actionHead.scope = 'col'
+			head.append(actionHead)
+			const thead = element('thead')
+			thead.append(head)
+			table.append(thead)
+
+			const body = element('tbody')
+			for (const client of clients) {
+				const name = client.clientName === '' ? text.unnamed : client.clientName
+				const row = element('tr')
+				row.dataset.grantId = client.grantId
+				const expires = new Date(client.expires * 1000)
+				const time = element('time', expires.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))
+				time.dateTime = expires.toISOString()
+				const expiresCell = element('td')
+				expiresCell.append(time)
+				const button = element('button', text.revoke, 'chorus-client-revoke')
+				button.type = 'button'
+				button.setAttribute('aria-label', text.revoke + ': ' + name)
+				button.addEventListener('click', () => revoke(client, button))
+				const actionCell = element('td', undefined, 'chorus-client-action')
+				actionCell.append(button)
+				row.append(element('td', name, 'chorus-client-name'), expiresCell, actionCell)
+				body.append(row)
+			}
+			table.append(body)
+			list.append(table)
+		}
+
+		async function refresh() {
+			list.setAttribute('aria-busy', 'true')
+			try {
+				render((await api(endpoint, 'GET')) || [])
+			} catch (e) {
+				show(e.message, true)
+			} finally {
+				list.setAttribute('aria-busy', 'false')
+			}
+		}
+
+		refresh()
+	}
+
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', start)
+	} else {
+		start()
+	}
+})()

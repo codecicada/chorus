@@ -38,6 +38,21 @@ interface IOAuthStore {
 	public function deleteGrant(string $grantId): void;
 
 	/**
+	 * The user's grants that still hold an unexpired refresh token, newest expiry first. `expires`
+	 * is when the grant's newest refresh token runs out, in unix seconds.
+	 *
+	 * @return list<array{grantId: string, clientId: string, expires: int}>
+	 */
+	public function listUserGrants(string $userId, int $now): array;
+
+	/**
+	 * Deletes the grant's tokens, but only if they belong to the user.
+	 *
+	 * @return int the number of tokens deleted: 0 if the grant is unknown or another user's
+	 */
+	public function deleteUserGrant(string $userId, string $grantId): int;
+
+	/**
 	 * @return int the number of codes and tokens deleted
 	 */
 	public function deleteUser(string $userId): int;

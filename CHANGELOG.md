@@ -16,6 +16,11 @@ and versions follow [semantic versioning](https://semver.org).
   `news_add_feed`, the calendar updates and deletes (scheduling mail), the Talk message writes,
   `files_sharing_share` and `update_share`, Deck comment writes and `deck_assign_user`, and the
   Collectives page writes. The calendar descriptions mention the mail.
+- Users can revoke their own MCP clients. A new *Personal settings → Chorus* section lists the
+  clients a user approved with OAuth, with a Revoke button each that asks for the password first.
+  Behind it, `GET /ocs/v2.php/apps/chorus/api/v1/oauth/clients` lists the user's clients and
+  `DELETE .../oauth/clients/{grantId}` revokes one; another user's grant id gets the same 404 as
+  an unknown one.
 
 ### Changed
 

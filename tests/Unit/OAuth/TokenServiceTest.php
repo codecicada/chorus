@@ -126,6 +126,37 @@ class TokenServiceTest extends TestCase {
 		$this->assertNull($this->service->userIdForAccessToken($tokens['access_token']));
 	}
 
+	/**
+	 * spec: oauth, "Revoke a client": a revoke that lands while a refresh is running stays revoked.
+	 */
+	public function testARevokeDuringARefreshIsNotUndone(): void {
+		$first = $this->exchange($this->code());
+		$grantId = $this->store->findToken(hash('sha256', $first['refresh_token']))->grantId;
+		// The user revokes the grant right after the refresh marked its token used.
+		$racing = new class extends FakeOAuthStore {
+			public ?string $revokeOnMarkUsed = null;
+
+			public function markUsed(string $hash): bool {
+				$marked = parent::markUsed($hash);
+				if ($this->revokeOnMarkUsed !== null) {
+					$this->deleteUserGrant('alice', $this->revokeOnMarkUsed);
+				}
+				return $marked;
+			}
+		};
+		$racing->tokens = $this->store->tokens;
+		$racing->revokeOnMarkUsed = $grantId;
+		$time = $this->createMock(ITimeFactory::class);
+		$time->method('getTime')->willReturn($this->now);
+		$random = $this->createMock(ISecureRandom::class);
+		$random->method('generate')->willReturnCallback(fn (int $length): string => 'q' . (++$this->counter) . str_repeat('x', $length - 1 - strlen((string)$this->counter)));
+		$service = new TokenService($racing, $time, $random);
+
+		$this->assertInvalidGrant(fn () => $service->refresh($first['refresh_token'], 'desk'));
+		$this->assertSame([], $racing->tokens);
+		$this->assertSame([], $racing->listUserGrants('alice', $this->now));
+	}
+
 	private function assertInvalidGrant(callable $call): void {
 		try {
 			$call();

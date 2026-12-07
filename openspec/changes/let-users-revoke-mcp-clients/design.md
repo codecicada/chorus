@@ -11,7 +11,8 @@ A consent creates a grant: `TokenService::exchangeCode` gives the access and ref
   - `GET /api/v1/oauth/clients` returns `[{grantId, clientName, expires}]`, newest expiry first. `expires` is unix seconds, as stored: when the newest refresh token of the grant runs out.
   - `DELETE /api/v1/oauth/clients/{grantId}` carries non-strict `#[PasswordConfirmationRequired]`. It deletes through `deleteUserGrant`; zero rows gives 404 `No such MCP client`, whether the grant is unknown or another user's.
 - New `Settings\Personal` and `Settings\PersonalSection` ("Chorus"), registered in `appinfo/info.xml`, with `templates/settings/personal.php` and `js/personal-settings.js`. The script lists clients with `textContent` only, and before each DELETE calls `OC.PasswordConfirmation.requirePasswordConfirmation`, present on Nextcloud 34 and 35; without it the page says password confirmation is unavailable and does not revoke. Needed by "Personal settings section".
-- The section shows whether OAuth is on or off: tokens issued while it was on stay stored, and a user may want them gone.
+- The section is there whether OAuth is on or off: tokens issued while it was on stay stored, and a user may want them gone.
+- `TokenService::refresh` checks, after issuing, that the refresh token it used still exists; if a revoke deleted the grant meanwhile, it deletes what it just issued and answers `invalid_grant`. Without this a refresh racing a revoke would bring the grant back. Needed by "Revoke a client".
 
 ## Consequences
 

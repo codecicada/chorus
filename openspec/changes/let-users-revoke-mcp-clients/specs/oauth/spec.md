@@ -26,6 +26,12 @@
 - **THEN** the response status is 200
 - **AND** `Desk`'s access token gets 401 at the MCP endpoint and its refresh token gets `invalid_grant`
 
+#### Scenario: Refresh during a revoke
+
+- **GIVEN** client `Desk` is refreshing its tokens
+- **WHEN** `alice` revokes `Desk` before the refresh finishes
+- **THEN** the refresh gets `invalid_grant` and no token of the grant is left
+
 #### Scenario: Another user's grant
 
 - **GIVEN** `alice` approved client `Desk`

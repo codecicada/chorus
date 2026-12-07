@@ -1135,6 +1135,42 @@ mcp_bearer "$ACCESS2" ping
 [ "$o_status" = "401" ] || fail "after refresh token reuse, the grant's access token still works ($o_status)"
 echo "ok   refresh rotates; a reused refresh token ends the grant"
 
+# The user's own clients, as the personal settings page lists and revokes them (spec: oauth).
+CLIENTS_API="$NC_URL/ocs/v2.php/apps/chorus/api/v1/oauth/clients"
+# clients_api <user> <password> <method> [<grant id>]: sets o_status and o_body.
+clients_api() { o_probe "$CLIENTS_API${4:+/$4}" -u "$1:$2" -X "$3" -H 'OCS-APIRequest: true' -H 'Accept: application/json'; }
+authorize_code
+exchange
+ACCESS4=$(printf '%s' "$o_body" | jq -r '.access_token')
+REFRESH4=$(printf '%s' "$o_body" | jq -r '.refresh_token')
+clients_api "$NC_USER" "$NC_PASSWORD" GET
+[ "$o_status" = "200" ] || fail "listing own MCP clients returned $o_status: $o_body"
+GRANT=$(printf '%s' "$o_body" | jq -r --arg n "Chorus smoke $$" '[.ocs.data[] | select(.clientName == $n)] | if length == 1 then .[0].grantId else empty end')
+[ -n "$GRANT" ] || fail "the new client is not listed once: $o_body"
+printf '%s' "$o_body" | jq -e --arg g "$GRANT" --argjson now "$(date +%s)" \
+	'.ocs.data[] | select(.grantId == $g) | .expires > $now + 29 * 86400 and .expires <= $now + 30 * 86400 + 60' >/dev/null \
+	|| fail "the client's expiry is not 30 days out: $o_body"
+clients_api "$SMOKE_USER" "$SMOKE_USER_PASSWORD" GET
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e --arg g "$GRANT" '[.ocs.data[] | select(.grantId == $g)] == []' >/dev/null \
+	|| fail "another user sees the admin's client: $o_status $o_body"
+clients_api "$SMOKE_USER" "$SMOKE_USER_PASSWORD" DELETE "$GRANT"
+foreign="$o_status $(printf '%s' "$o_body" | jq -c '.ocs.meta.message')"
+clients_api "$SMOKE_USER" "$SMOKE_USER_PASSWORD" DELETE "nope$$"
+unknown="$o_status $(printf '%s' "$o_body" | jq -c '.ocs.meta.message')"
+[ "$foreign" = '404 "No such MCP client"' ] && [ "$unknown" = "$foreign" ] \
+	|| fail "revoking another user's client gave '$foreign', an unknown one '$unknown'; expected the same 404"
+mcp_bearer "$ACCESS4" ping
+[ "$o_status" = "200" ] || fail "another user's revoke attempt ended the token ($o_status)"
+clients_api "$NC_USER" "$NC_PASSWORD" DELETE "$GRANT"
+[ "$o_status" = "200" ] || fail "revoking own MCP client returned $o_status: $o_body"
+mcp_bearer "$ACCESS4" ping
+[ "$o_status" = "401" ] || fail "a revoked client's access token still works ($o_status)"
+token_request --data grant_type=refresh_token --data-urlencode "refresh_token=$REFRESH4" --data-urlencode "client_id=$CLIENT_ID"
+[ "$o_status" = "400" ] && printf '%s' "$o_body" | jq -e '.error == "invalid_grant"' >/dev/null || fail "a revoked client's refresh token: $o_status $o_body"
+clients_api "$NC_USER" "$NC_PASSWORD" GET
+printf '%s' "$o_body" | jq -e --arg g "$GRANT" '[.ocs.data[] | select(.grantId == $g)] == []' >/dev/null || fail "a revoked client is still listed: $o_body"
+echo "ok   users list and revoke their own MCP clients; another user's grant id gets the same 404 as an unknown one"
+
 authorize_code
 exchange
 ACCESS3=$(printf '%s' "$o_body" | jq -r '.access_token')

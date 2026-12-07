@@ -46,5 +46,7 @@ sign-in and the permission checks.
     <settings>
         <admin>OCA\Chorus\Settings\Admin</admin>
         <admin-section>OCA\Chorus\Settings\AdminSection</admin-section>
+        <personal>OCA\Chorus\Settings\Personal</personal>
+        <personal-section>OCA\Chorus\Settings\PersonalSection</personal-section>
     </settings>
 </info>

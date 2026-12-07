@@ -149,6 +149,40 @@ class OAuthStore implements IOAuthStore {
 			->executeStatement();
 	}
 
+	public function listUserGrants(string $userId, int $now): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('grant_id', 'client_id')
+			->selectAlias($qb->func()->max('expires_at'), 'expires')
+			->from(self::TOKENS)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('kind', $qb->createNamedParameter(Token::REFRESH)))
+			->andWhere($qb->expr()->gte('expires_at', $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT)))
+			->groupBy('grant_id', 'client_id');
+		$result = $qb->executeQuery();
+		$grants = [];
+		try {
+			while (($row = $result->fetch()) !== false) {
+				$grants[] = [
+					'grantId' => (string)$row['grant_id'],
+					'clientId' => (string)$row['client_id'],
+					'expires' => (int)$row['expires'],
+				];
+			}
+		} finally {
+			$result->closeCursor();
+		}
+		usort($grants, static fn (array $a, array $b): int => $b['expires'] <=> $a['expires'] ?: strcmp($a['grantId'], $b['grantId']));
+		return $grants;
+	}
+
+	public function deleteUserGrant(string $userId, string $grantId): int {
+		$qb = $this->db->getQueryBuilder();
+		return $qb->delete(self::TOKENS)
+			->where($qb->expr()->eq('grant_id', $qb->createNamedParameter($grantId)))
+			->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->executeStatement();
+	}
+
 	public function deleteUser(string $userId): int {
 		$deleted = 0;
 		foreach ([self::CODES, self::TOKENS] as $table) {
