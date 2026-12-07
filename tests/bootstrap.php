@@ -20,7 +20,7 @@ foreach (['StatusException', 'NoPermissionException', 'BadRequestException', 'No
 	require_once __DIR__ . '/stubs/OCA/Deck/' . $stub . '.php';
 }
 // Stubs of the Talk app; the Talk provider mocks them. Classes that others use come first.
-foreach (['Exceptions/RoomNotFoundException', 'Exceptions/ParticipantNotFoundException', 'Webinary', 'Model/Attendee', 'Room', 'Participant', 'Model/Message', 'Manager', 'Service/ParticipantService', 'Service/RoomService', 'Chat/ChatManager', 'Chat/MessageParser', 'Chat/Notifier'] as $stub) {
+foreach (['Exceptions/RoomNotFoundException', 'Exceptions/ParticipantNotFoundException', 'Exceptions/ReactionAlreadyExistsException', 'Exceptions/ReactionNotSupportedException', 'Exceptions/ReactionOutOfContextException', 'Webinary', 'Model/Attendee', 'Room', 'Participant', 'Model/Message', 'Manager', 'Service/ParticipantService', 'Service/RoomService', 'Chat/ChatManager', 'Chat/MessageParser', 'Chat/Notifier', 'Chat/ReactionManager'] as $stub) {
 	require_once __DIR__ . '/stubs/OCA/Talk/' . $stub . '.php';
 }
 // Stubs of the News app; the News provider mocks them. Exceptions first: later stubs throw them.

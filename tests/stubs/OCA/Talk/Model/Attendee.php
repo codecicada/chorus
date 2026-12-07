@@ -17,12 +17,17 @@ class Attendee {
 	public const ACTOR_USERS = 'users';
 	public const PERMISSIONS_LOBBY_IGNORE = 8;
 	public const PERMISSIONS_CHAT = 128;
+	public const PERMISSIONS_REACT = 256;
 
 	public function getActorType(): string {
 		return self::ACTOR_USERS;
 	}
 
 	public function getActorId(): string {
+		return '';
+	}
+
+	public function getDisplayName(): string {
 		return '';
 	}
 
