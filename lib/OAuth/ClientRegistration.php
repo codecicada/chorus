@@ -19,7 +19,7 @@ class ClientRegistration {
 	private const MAX_REDIRECT_URIS = 10;
 	private const MAX_URI_LENGTH = 2000;
 	private const MAX_NAME_LENGTH = 200;
-	private const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+	public const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 
 	public function __construct(
 		private IOAuthStore $store,

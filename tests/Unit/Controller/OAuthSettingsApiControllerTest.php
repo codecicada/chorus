@@ -19,11 +19,12 @@ use OCP\IRequest;
 use PHPUnit\Framework\TestCase;
 
 /**
- * spec: oauth, "OAuth switch". Nextcloud's middleware refuses non-admins and enforces the password
+ * spec: oauth, "OAuth switch" and "Registration switch". Nextcloud's middleware refuses non-admins and enforces the password
  * confirmation: smoke checks both 403s.
  */
 class OAuthSettingsApiControllerTest extends TestCase {
 	private bool $enabled = false;
+	private bool $registration = true;
 
 	private function controller(): OAuthSettingsApiController {
 		$config = $this->createMock(OAuthConfig::class);
@@ -31,14 +32,26 @@ class OAuthSettingsApiControllerTest extends TestCase {
 		$config->method('setEnabled')->willReturnCallback(function (bool $enabled): void {
 			$this->enabled = $enabled;
 		});
+		$config->method('isRegistrationEnabled')->willReturnCallback(fn (): bool => $this->registration);
+		$config->method('setRegistrationEnabled')->willReturnCallback(function (bool $registration): void {
+			$this->registration = $registration;
+		});
 		return new OAuthSettingsApiController($this->createMock(IRequest::class), $config);
 	}
 
 	public function testReadAndSwitch(): void {
-		$this->assertSame(['enabled' => false], $this->controller()->show()->getData());
-		$this->assertSame(['enabled' => true], $this->controller()->update(true)->getData());
+		$this->assertSame(['enabled' => false, 'registration' => true], $this->controller()->show()->getData());
+		$this->assertSame(['enabled' => true, 'registration' => true], $this->controller()->update(true)->getData());
 		$this->assertTrue($this->enabled);
-		$this->assertSame(['enabled' => false], $this->controller()->update(false)->getData());
+		$this->assertSame(['enabled' => false, 'registration' => true], $this->controller()->update(false)->getData());
+	}
+
+	public function testRegistrationSwitch(): void {
+		$this->assertSame(['enabled' => true, 'registration' => false], $this->controller()->update(true, false)->getData());
+		$this->assertFalse($this->registration);
+		// Left out, registration stays as it is.
+		$this->assertSame(['enabled' => true, 'registration' => false], $this->controller()->update(true)->getData());
+		$this->assertSame(['enabled' => true, 'registration' => true], $this->controller()->update(true, true)->getData());
 	}
 
 	public function testAdminOnlyRoutes(): void {

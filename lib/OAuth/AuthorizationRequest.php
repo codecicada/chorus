@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\OAuth;
 
+use OCP\IUser;
+
 /**
  * A checked authorization request (spec: oauth, "Authorization request").
  *
@@ -27,11 +29,19 @@ final class AuthorizationRequest {
 	/**
 	 * @param array<string, mixed> $params the request's query or form parameters
 	 * @param OAuthUrls $urls knows the MCP endpoint's URL, in either form
+	 * @param ?IUser $fetchFor the user a metadata document is fetched for; null looks up a stored
+	 *                         document client without fetching it
 	 * @throws AuthorizationPageError|AuthorizationRedirectError
 	 */
-	public static function from(array $params, IOAuthStore $store, OAuthUrls $urls, bool $userHasChorus): self {
+	public static function from(array $params, ClientResolver $clients, OAuthUrls $urls, bool $userHasChorus, ?IUser $fetchFor = null): self {
 		$clientId = $params['client_id'] ?? null;
-		$client = is_string($clientId) && $clientId !== '' ? $store->findClient($clientId) : null;
+		if (!is_string($clientId) || $clientId === '') {
+			$client = null;
+		} elseif ($fetchFor !== null && ClientResolver::isDocumentUrl($clientId)) {
+			$client = $clients->fetch($clientId, $fetchFor);
+		} else {
+			$client = $clients->find($clientId);
+		}
 		if ($client === null) {
 			throw new AuthorizationPageError('Unknown client');
 		}
@@ -79,6 +89,18 @@ final class AuthorizationRequest {
 
 	public function redirectHost(): string {
 		return (string)parse_url($this->redirectUri, PHP_URL_HOST);
+	}
+
+	/**
+	 * Whether every redirect URI of the client is on the user's own computer.
+	 */
+	public function loopbackOnly(): bool {
+		foreach ($this->client->redirectUris as $uri) {
+			if (!in_array(strtolower((string)parse_url($uri, PHP_URL_HOST)), ClientRegistration::LOOPBACK_HOSTS, true)) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**

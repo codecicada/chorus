@@ -13,18 +13,29 @@ use OCA\Chorus\OAuth\AuthorizationPageError;
 use OCA\Chorus\OAuth\AuthorizationRedirectError;
 use OCA\Chorus\OAuth\AuthorizationRequest;
 use OCA\Chorus\OAuth\Client;
+use OCA\Chorus\OAuth\ClientResolver;
 use OCA\Chorus\OAuth\OAuthUrls;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Http\Client\IClient;
+use OCP\Http\Client\IClientService;
+use OCP\Http\Client\IResponse;
+use OCP\IUser;
+use OCP\Security\IRemoteHostValidator;
+use OCP\Security\RateLimiting\ILimiter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * spec: oauth, "Authorization request".
+ * spec: oauth, "Authorization request", "Document fetch" and "Document clients at the token endpoint".
  */
 class AuthorizationRequestTest extends TestCase {
 	private const RESOURCE = 'https://cloud.example/index.php/apps/chorus/mcp';
 	private const CALLBACK = 'http://127.0.0.1:33418/callback';
+	private const DOCUMENT = 'https://app.example/client.json';
 
 	private FakeOAuthStore $store;
+	private int $fetches = 0;
+	private int $status = 200;
 
 	protected function setUp(): void {
 		$this->store = new FakeOAuthStore();
@@ -50,11 +61,64 @@ class AuthorizationRequestTest extends TestCase {
 		], $override);
 	}
 
-	private function check(array $params, bool $hasChorus = true): AuthorizationRequest {
+	private function check(array $params, bool $hasChorus = true, ?IUser $fetchFor = null): AuthorizationRequest {
 		$urls = $this->createMock(OAuthUrls::class);
 		$urls->method('resource')->willReturn(self::RESOURCE);
 		$urls->method('isResource')->willReturnCallback(static fn (string $url): bool => $url === self::RESOURCE);
-		return AuthorizationRequest::from($params, $this->store, $urls, $hasChorus);
+		$urls->method('issuer')->willReturn('https://cloud.example/index.php/apps/chorus');
+		return AuthorizationRequest::from($params, $this->resolver($urls), $urls, $hasChorus, $fetchFor);
+	}
+
+	/** A resolver whose HTTP client serves the Desk metadata document at self::DOCUMENT. */
+	private function resolver(OAuthUrls $urls): ClientResolver {
+		$http = $this->createMock(IClient::class);
+		$http->method('get')->willReturnCallback(function (): IResponse {
+			$this->fetches++;
+			$stream = fopen('php://memory', 'r+');
+			fwrite($stream, (string)json_encode(['client_id' => self::DOCUMENT, 'client_name' => 'Desk', 'redirect_uris' => [self::CALLBACK]], JSON_UNESCAPED_SLASHES));
+			rewind($stream);
+			$response = $this->createMock(IResponse::class);
+			$response->method('getStatusCode')->willReturn($this->status);
+			$response->method('getBody')->willReturn($stream);
+			return $response;
+		});
+		$service = $this->createMock(IClientService::class);
+		$service->method('newClient')->willReturn($http);
+		$hosts = $this->createMock(IRemoteHostValidator::class);
+		$hosts->method('isValid')->willReturn(true);
+		$time = $this->createMock(ITimeFactory::class);
+		$time->method('getTime')->willReturn(1796000000);
+		return new ClientResolver($this->store, $service, $hosts, $this->createMock(ILimiter::class), $urls, $time);
+	}
+
+	public function testADocumentClientIsFetchedForTheSignedInUser(): void {
+		$request = $this->check(self::params(['client_id' => self::DOCUMENT]), fetchFor: $this->createMock(IUser::class));
+
+		$this->assertSame(1, $this->fetches);
+		$this->assertSame('Desk', $request->client->name);
+		$this->assertSame(self::DOCUMENT, $request->client->documentUrl);
+		$this->assertSame(hash('sha256', self::DOCUMENT), $request->client->clientId);
+	}
+
+	public function testWithoutAUserToFetchForADocumentClientIsLookedUp(): void {
+		$this->assertPage(self::params(['client_id' => self::DOCUMENT]));
+		$this->store->addClient(new Client(hash('sha256', self::DOCUMENT), 'Desk', [self::CALLBACK], 1796000000));
+
+		$request = $this->check(self::params(['client_id' => self::DOCUMENT]));
+
+		$this->assertSame(0, $this->fetches);
+		$this->assertSame(self::DOCUMENT, $request->client->documentUrl);
+	}
+
+	public function testAFailedFetchShowsAPage(): void {
+		$this->status = 404;
+		$this->expectExceptionObject(new AuthorizationPageError('The client\'s metadata could not be fetched'));
+		$this->check(self::params(['client_id' => self::DOCUMENT]), fetchFor: $this->createMock(IUser::class));
+	}
+
+	public function testTheStoredIdOfADocumentClientIsNotAClientId(): void {
+		$this->store->addClient(new Client(hash('sha256', self::DOCUMENT), 'Desk', [self::CALLBACK], 1796000000));
+		$this->assertPage(self::params(['client_id' => hash('sha256', self::DOCUMENT)]));
 	}
 
 	public function testAValidRequest(): void {

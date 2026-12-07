@@ -70,6 +70,17 @@ of that user. To end them by hand, run `occ chorus:oauth:revoke <user>`; turning
 all of them at once. Nextcloud's own `oauth2` app is not used: it has no PKCE or discovery, and
 its tokens open the whole account.
 
+A client can also name itself by the `https` URL of a
+[Client ID Metadata Document](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/)
+instead of registering. Chorus fetches that document when the user opens the approval page, and
+the page shows the host that serves it. Registration is open to any client while it is on, which
+is the default. An admin who wants only metadata-document clients turns it off on the same admin
+page or with occ; clients that registered before keep working:
+
+```bash
+occ config:app:set chorus oauth_registration_enabled --value=false --type=boolean
+```
+
 ## Grants
 
 Every user starts with the fallback grant, `read`, on every app: only read-only tools are listed.

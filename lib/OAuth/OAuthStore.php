@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\OAuth;
 
+use OCP\DB\Exception;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 
@@ -35,6 +36,27 @@ class OAuthStore implements IOAuthStore {
 				'created_at' => $qb->createNamedParameter($client->createdAt, IQueryBuilder::PARAM_INT),
 			])
 			->executeStatement();
+	}
+
+	public function saveClient(Client $client): void {
+		$qb = $this->db->getQueryBuilder();
+		$updated = $qb->update(self::CLIENTS)
+			->set('client_name', $qb->createNamedParameter($client->name))
+			->set('redirect_uris', $qb->createNamedParameter(json_encode($client->redirectUris, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)))
+			->set('created_at', $qb->createNamedParameter($client->createdAt, IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->eq('client_id', $qb->createNamedParameter($client->clientId)))
+			->executeStatement();
+		if ($updated > 0) {
+			return;
+		}
+		try {
+			$this->addClient($client);
+		} catch (Exception $e) {
+			// Another request stored the same client first; this one's copy is as fresh.
+			if ($e->getReason() !== Exception::REASON_UNIQUE_CONSTRAINT_VIOLATION) {
+				throw $e;
+			}
+		}
 	}
 
 	public function findClient(string $clientId): ?Client {

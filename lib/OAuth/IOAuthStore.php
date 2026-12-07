@@ -17,6 +17,11 @@ interface IOAuthStore {
 
 	public function findClient(string $clientId): ?Client;
 
+	/**
+	 * Stores the client, replacing a stored one with the same id.
+	 */
+	public function saveClient(Client $client): void;
+
 	public function addCode(Code $code): void;
 
 	/**

@@ -10,8 +10,18 @@ and versions follow [semantic versioning](https://semver.org).
 - Talk reactions: `spreed_add_reaction` and `spreed_remove_reaction` react to a chat message with
   one emoji, or take the user's own reaction back, with Talk's react permission, read-only and
   lobby rules. Every returned message gains `reactions` (emoji to count) and `myReactions`.
+- OAuth clients can name themselves by the `https` URL of a Client ID Metadata Document instead
+  of registering. Chorus fetches the document when the user opens the approval page (no
+  redirects, no local addresses, at most 5120 bytes, 60 fetches per user per hour), and the page
+  shows the host that serves it and whether the client returns to the user's own computer. The
+  authorization server metadata advertises `client_id_metadata_document_supported`.
 
 ### Security
+
+- An admin can turn open client registration off, on the admin page, through the OAuth settings
+  API (`registration`) or with `occ config:app:set chorus oauth_registration_enabled`. While it
+  is off, `/oauth/register` is 404 and the metadata has no `registration_endpoint`; clients that
+  registered before keep working. Registration stays on by default.
 
 - Whiteboard element `id`, `from` and `to` accept at most 255 characters, like the 4096 limit on
   element `text`. A longer value is a tool error and the board is unchanged.

@@ -18,7 +18,8 @@ use OCP\AppFramework\OCSController;
 use OCP\IRequest;
 
 /**
- * The OAuth switch on the admin page: /ocs/v2.php/apps/chorus/api/v1/oauth (spec: oauth, "OAuth switch").
+ * The OAuth and registration switches on the admin page: /ocs/v2.php/apps/chorus/api/v1/oauth
+ * (spec: oauth, "OAuth switch" and "Registration switch").
  *
  * Admin only and CSRF-protected, as GrantsApiController; turning it on or off needs a recent
  * password confirmation, as the grant writes do.
@@ -32,24 +33,35 @@ class OAuthSettingsApiController extends OCSController {
 	}
 
 	/**
-	 * Whether OAuth sign-in is on.
+	 * Whether OAuth sign-in and client registration are on.
 	 *
-	 * @return DataResponse<array{enabled: bool}>
+	 * @return DataResponse<array{enabled: bool, registration: bool}>
 	 */
 	#[ApiRoute(verb: 'GET', url: '/api/v1/oauth')]
 	public function show(): DataResponse {
-		return new DataResponse(['enabled' => $this->config->isEnabled()]);
+		return $this->state();
 	}
 
 	/**
-	 * Turn OAuth sign-in on or off.
+	 * Turn OAuth sign-in on or off, and client registration when given.
 	 *
-	 * @return DataResponse<array{enabled: bool}>
+	 * @param ?bool $registration null leaves client registration as it is
+	 * @return DataResponse<array{enabled: bool, registration: bool}>
 	 */
 	#[ApiRoute(verb: 'POST', url: '/api/v1/oauth')]
 	#[PasswordConfirmationRequired(strict: false)]
-	public function update(bool $enabled): DataResponse {
+	public function update(bool $enabled, ?bool $registration = null): DataResponse {
 		$this->config->setEnabled($enabled);
-		return new DataResponse(['enabled' => $this->config->isEnabled()]);
+		if ($registration !== null) {
+			$this->config->setRegistrationEnabled($registration);
+		}
+		return $this->state();
+	}
+
+	/**
+	 * @return DataResponse<array{enabled: bool, registration: bool}>
+	 */
+	private function state(): DataResponse {
+		return new DataResponse(['enabled' => $this->config->isEnabled(), 'registration' => $this->config->isRegistrationEnabled()]);
 	}
 }

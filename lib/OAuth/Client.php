@@ -10,7 +10,8 @@ declare(strict_types=1);
 namespace OCA\Chorus\OAuth;
 
 /**
- * A registered public client (spec: oauth, "Client registration").
+ * A public client: registered (spec: oauth, "Client registration"), or known by its metadata
+ * document (spec: oauth, "Document URL").
  */
 final class Client {
 	/**
@@ -21,7 +22,15 @@ final class Client {
 		public readonly string $name,
 		public readonly array $redirectUris,
 		public readonly int $createdAt,
+		public readonly ?string $documentUrl = null,
 	) {
+	}
+
+	/**
+	 * The host of the metadata document URL, for a client known by its document.
+	 */
+	public function documentHost(): ?string {
+		return $this->documentUrl === null ? null : (string)parse_url($this->documentUrl, PHP_URL_HOST);
 	}
 
 	/**
