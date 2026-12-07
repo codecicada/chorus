@@ -74,12 +74,15 @@ class ContactsToolProvider implements IToolProvider {
 			new ToolDefinition(
 				'create_contact', 'Create a contact', 'Create a contact.',
 				$object(['addressBook' => $addressBook] + $fields, ['addressBook', 'name']),
+				destructive: false,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'update_contact', 'Update a contact',
 				'Change the given fields of a contact and keep the rest. An empty value removes a field.',
 				$object(['addressBook' => $addressBook, 'id' => $id] + $fields, ['addressBook', 'id']),
 				destructive: true, idempotent: true,
+				openWorld: false,
 				untrusted: ['name', 'emails[]', 'phones[]', 'organization', 'title', 'note'],
 			),
 			new ToolDefinition(
@@ -87,6 +90,7 @@ class ContactsToolProvider implements IToolProvider {
 				'Delete a contact. This is permanent: contacts have no trash bin.',
 				$object(['addressBook' => $addressBook, 'id' => $id], ['addressBook', 'id']),
 				destructive: true,
+				openWorld: false,
 			),
 		];
 	}

@@ -34,6 +34,8 @@ use OCP\IUserManager;
  */
 class FilesToolProvider implements IToolProvider {
 	public const MAX_READ_BYTES = 1048576;
+	/** Characters, as JSON Schema counts them. Multibyte text this long is more than MAX_READ_BYTES. */
+	public const MAX_WRITE_LENGTH = 1048576;
 
 	public function __construct(
 		private IRootFolder $rootFolder,
@@ -58,13 +60,14 @@ class FilesToolProvider implements IToolProvider {
 				'Create a text file, or replace all content of an existing one. The parent folder must exist.',
 				[
 					'type' => 'object',
-					'properties' => ['path' => $path, 'content' => ['type' => 'string', 'description' => 'The complete new content.']],
+					'properties' => ['path' => $path, 'content' => ['type' => 'string', 'maxLength' => self::MAX_WRITE_LENGTH, 'description' => 'The complete new content.']],
 					'required' => ['path', 'content'],
 				],
 				destructive: true,
 				idempotent: true,
+				openWorld: false,
 			),
-			new ToolDefinition('create_folder', 'Create a folder', 'Create a folder. The parent folder must exist.', $pathOnly),
+			new ToolDefinition('create_folder', 'Create a folder', 'Create a folder. The parent folder must exist.', $pathOnly, destructive: false, openWorld: false),
 			new ToolDefinition(
 				'delete',
 				'Delete a file or folder',
@@ -72,6 +75,7 @@ class FilesToolProvider implements IToolProvider {
 				$pathOnly,
 				destructive: true,
 				idempotent: true,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'search',

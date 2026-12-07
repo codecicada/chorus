@@ -102,12 +102,15 @@ class TalkToolProvider implements IToolProvider {
 			new ToolDefinition(
 				'send_message', 'Send a message', 'Post a message to a conversation as the user.',
 				$object(['token' => $token, 'message' => $message, 'replyTo' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Id of the message this one answers.']], ['token', 'message']),
+				destructive: false,
 				openWorld: true,
 			),
 			new ToolDefinition(
 				'mark_as_read', 'Mark a conversation read', 'Mark every message of a conversation read and clear its mention notifications.',
 				$object(['token' => $token], ['token']),
+				destructive: false,
 				idempotent: true,
+				openWorld: false,
 				untrusted: ['name'],
 			),
 			new ToolDefinition(

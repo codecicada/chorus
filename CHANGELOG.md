@@ -16,16 +16,29 @@ and versions follow [semantic versioning](https://semver.org).
   `news_add_feed`, the calendar updates and deletes (scheduling mail), the Talk message writes,
   `files_sharing_share` and `update_share`, Deck comment writes and `deck_assign_user`, and the
   Collectives page writes. The calendar descriptions mention the mail.
+- The MCP endpoint refuses a request without an `Authorization` header, even when a Nextcloud
+  browser session signed the user in: the endpoint has no CSRF check, so a web page could
+  otherwise use the user's session cookie. HTTP Basic with an app password and Bearer tokens work
+  as before; single sign-on set up in the web server without an `Authorization` header (such as
+  `REMOTE_USER` or Kerberos) no longer reaches the endpoint, so use an app password or a token.
+- The MCP endpoint reads at most 8 MiB of a request body. A larger body gets HTTP 413 with the
+  JSON-RPC error `-32600` `Request too large`, before it is parsed.
+- Long text inputs are bounded in the tool schemas: `files_write` and Notes `content` at
+  1048576 characters, Notes `title` and `category` at 255, Whiteboard element `text` at 4096.
+  Longer values are tool errors.
 
 ### Changed
 
+- Provider contract 0.7.0, breaking. `ToolDefinition` gains `openWorld` and `untrusted` (0.6.0),
+  and missing hints now fail closed: `destructive` and `openWorld` default to `!readOnly`, as
+  MCP's own annotation defaults do. A third-party write tool without hints now needs the
+  `delete` grant and publishes `destructiveHint` and `openWorldHint` true. Provider authors: set
+  `destructive` and `openWorld` explicitly on every write tool. Bundled tools state their hints
+  and keep their grant levels and annotations.
 - `deck_list_cards` lists at most 500 cards and cuts each description to 10,000 characters;
   stacks past the cap are listed with no cards. A new optional `stackId` lists one stack, to page
   through a large board. `news_read_item` cuts `body` to 200,000 characters. Both results gain
   `truncated`, true when something was cut; `items` keeps its shape.
-
-- Provider contract 0.6.0: `ToolDefinition` gains `openWorld` and `untrusted`. Both are optional,
-  so existing providers work unchanged.
 
 ## 0.18.0 - 2026-12-07
 

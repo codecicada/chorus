@@ -12,6 +12,9 @@ namespace OCA\Chorus\Tests\Unit\Controller;
 use OCA\Chorus\Controller\McpController;
 use OCA\Chorus\Mcp\McpServer;
 use OCA\Chorus\Mcp\SignIn;
+use OCA\Chorus\OAuth\OAuthConfig;
+use OCA\Chorus\OAuth\OAuthUrls;
+use OCA\Chorus\OAuth\TokenService;
 use OCA\Chorus\Tools\ToolRegistry;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http;
@@ -22,7 +25,10 @@ use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
+use OCP\ISession;
 use OCP\IUser;
+use OCP\IUserManager;
+use OCP\IUserSession;
 use OCP\Security\ITrustedDomainHelper;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -49,17 +55,19 @@ class McpControllerTest extends TestCase {
 			->willReturnCallback(static fn (string $url): bool => $url === 'https://cloud.example');
 	}
 
-	private function controller(): McpController {
+	private function controller(?SignIn $signIn = null): McpController {
 		$request = $this->createMock(IRequest::class);
 		$request->method('getHeader')
 			->willReturnCallback(fn (string $name): string => $this->headers[$name] ?? '');
 		$appManager = $this->createMock(IAppManager::class);
 		$appManager->method('getAppVersion')->willReturn('0.1.0');
-		$signIn = $this->createMock(SignIn::class);
-		$signIn->method('signIn')->willReturnCallback(fn (): IUser|Response => $this->refusal ?? $this->createMock(IUser::class));
-		$signIn->method('end')->willReturnCallback(function (): void {
-			$this->ended++;
-		});
+		if ($signIn === null) {
+			$signIn = $this->createMock(SignIn::class);
+			$signIn->method('signIn')->willReturnCallback(fn (): IUser|Response => $this->refusal ?? $this->createMock(IUser::class));
+			$signIn->method('end')->willReturnCallback(function (): void {
+				$this->ended++;
+			});
+		}
 
 		return new McpController(
 			$request,
@@ -69,8 +77,8 @@ class McpControllerTest extends TestCase {
 		);
 	}
 
-	private function post(string $body): Response {
-		$controller = $this->controller();
+	private function post(string $body, ?SignIn $signIn = null): Response {
+		$controller = $this->controller($signIn);
 		return PhpInputStream::withBody($body, static fn (): Response => $controller->handle());
 	}
 
@@ -151,6 +159,62 @@ class McpControllerTest extends TestCase {
 		$this->assertSame(1, $this->ended);
 	}
 
+	/**
+	 * A real SignIn whose only valid token is `good`, for alice; $session is the request's session.
+	 *
+	 * @param array<string, mixed> $session
+	 */
+	private function tokenSignIn(array &$session): SignIn {
+		$alice = $this->createMock(IUser::class);
+		$alice->method('getUID')->willReturn('alice');
+		$alice->method('isEnabled')->willReturn(true);
+		$userSession = $this->createMock(IUserSession::class);
+		$users = $this->createMock(IUserManager::class);
+		$users->method('get')->willReturnCallback(static fn (string $uid): ?IUser => $uid === 'alice' ? $alice : null);
+		$apps = $this->createMock(IAppManager::class);
+		$apps->method('isEnabledForUser')->willReturn(true);
+		$config = $this->createMock(OAuthConfig::class);
+		$config->method('isEnabled')->willReturn(true);
+		$tokens = $this->createMock(TokenService::class);
+		$tokens->method('userIdForAccessToken')->willReturnCallback(static fn (string $token): ?string => $token === 'good' ? 'alice' : null);
+		$phpSession = $this->createMock(ISession::class);
+		$phpSession->method('set')->willReturnCallback(function (string $key, $value) use (&$session): void {
+			$session[$key] = $value;
+		});
+		$phpSession->method('remove')->willReturnCallback(function (string $key) use (&$session): void {
+			unset($session[$key]);
+		});
+		return new SignIn($userSession, $users, $apps, $config, $tokens, $this->createMock(OAuthUrls::class), $phpSession);
+	}
+
+	public function testARefusedTokenLeavesNoUserInTheSession(): void {
+		$session = [];
+		$this->headers['Authorization'] = 'Bearer nope';
+
+		$response = $this->post('{"jsonrpc":"2.0","id":1,"method":"ping"}', $this->tokenSignIn($session));
+
+		$this->assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());
+		$this->assertSame([], $session);
+	}
+
+	public function testAFailingTokenRequestLeavesNoUserInTheSession(): void {
+		$session = [];
+		$this->headers['Authorization'] = 'Bearer good';
+		$this->tools->method('callTool')->willReturnCallback(function () use (&$session): never {
+			// The tool runs while the token's user is in the session.
+			$this->assertSame(['user_id' => 'alice'], $session);
+			throw new \RuntimeException('boom');
+		});
+
+		try {
+			$this->post('{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"files_read","arguments":{}}}', $this->tokenSignIn($session));
+			$this->fail('the tool did not throw');
+		} catch (\RuntimeException $e) {
+			$this->assertSame('boom', $e->getMessage());
+		}
+		$this->assertSame([], $session);
+	}
+
 	public function testAJsonRpcRequestGetsAJsonResponse(): void {
 		$response = $this->post('{"jsonrpc":"2.0","id":0,"method":"ping"}');
 
@@ -228,6 +292,56 @@ class McpControllerTest extends TestCase {
 
 		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
 		$this->assertSame(-32700, $this->jsonBody($response)['error']['code']);
+	}
+
+	// Requirement: Request size
+
+	private const MAX_BODY = 8388608;
+
+	public function testBodyOver8MiBIs413(): void {
+		$this->tools->expects($this->never())->method('listTools');
+		$request = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}';
+		// Valid JSON once parsed, so only the size can refuse it.
+		$body = str_repeat(' ', self::MAX_BODY + 1 - strlen($request)) . $request;
+
+		$response = $this->post($body);
+
+		$this->assertSame(Http::STATUS_REQUEST_ENTITY_TOO_LARGE, $response->getStatus());
+		$this->assertSame(
+			['jsonrpc' => '2.0', 'id' => null, 'error' => ['code' => -32600, 'message' => 'Request too large']],
+			$this->jsonBody($response),
+		);
+	}
+
+	public function testBodyOfExactly8MiBIsServed(): void {
+		$prefix = '{"jsonrpc":"2.0","id":0,"method":"ping","params":{"pad":"';
+		$suffix = '"}}';
+		$body = $prefix . str_repeat('a', self::MAX_BODY - strlen($prefix) - strlen($suffix)) . $suffix;
+		$this->assertSame(self::MAX_BODY, strlen($body));
+
+		$response = $this->post($body);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame('{"jsonrpc":"2.0","id":0,"result":{}}', $response->render());
+	}
+
+	public function testAnOversizedBodyIsNotReadPastTheLimit(): void {
+		$this->post(str_repeat('a', 2 * self::MAX_BODY));
+
+		// PHP's stream layer reads in chunks of 8192 bytes, so it may fetch one chunk past the limit.
+		$this->assertLessThanOrEqual(self::MAX_BODY + 1 + 8192, PhpInputStream::$bytesRead);
+	}
+
+	public function testARefusedSignInWinsOverTheSizeCheck(): void {
+		$this->refusal = new JSONResponse(['message' => 'Current user is not logged in'], Http::STATUS_UNAUTHORIZED);
+
+		$this->assertSame($this->refusal, $this->post(str_repeat('a', self::MAX_BODY + 1)));
+	}
+
+	public function testAnUntrustedOriginWinsOverTheSizeCheck(): void {
+		$this->headers['Origin'] = 'https://evil.example';
+
+		$this->assertSame(Http::STATUS_FORBIDDEN, $this->post(str_repeat('a', self::MAX_BODY + 1))->getStatus());
 	}
 
 	// Requirement: No GET stream and no session

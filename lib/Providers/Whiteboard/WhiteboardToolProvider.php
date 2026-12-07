@@ -38,6 +38,7 @@ class WhiteboardToolProvider implements IToolProvider {
 	private const SUFFIX = '.whiteboard';
 	private const RECENT_SECONDS = 300;
 	private const MAX_BYTES = 10 * 1024 * 1024;
+	private const MAX_TEXT_LENGTH = 4096;
 
 	public function __construct(
 		private IRootFolder $rootFolder,
@@ -64,7 +65,7 @@ class WhiteboardToolProvider implements IToolProvider {
 					'y' => ['type' => 'number'],
 					'width' => ['type' => 'number', 'minimum' => 1],
 					'height' => ['type' => 'number', 'minimum' => 1],
-					'text' => ['type' => 'string'],
+					'text' => ['type' => 'string', 'maxLength' => self::MAX_TEXT_LENGTH],
 					'from' => ['type' => 'string'],
 					'to' => ['type' => 'string'],
 				],
@@ -85,6 +86,8 @@ class WhiteboardToolProvider implements IToolProvider {
 			new ToolDefinition(
 				'create', 'Create a whiteboard', 'Create a new whiteboard file, optionally with elements. Fails if the file exists.',
 				$object(['path' => $path, 'elements' => $elements], ['path']),
+				destructive: false,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'add_elements', 'Add to a whiteboard',
@@ -95,6 +98,8 @@ class WhiteboardToolProvider implements IToolProvider {
 					'elements' => $elements,
 					'force' => ['type' => 'boolean', 'description' => 'Write even though the board was saved in the last five minutes.'],
 				], ['path', 'etag', 'elements']),
+				destructive: false,
+				openWorld: false,
 			),
 		];
 	}
