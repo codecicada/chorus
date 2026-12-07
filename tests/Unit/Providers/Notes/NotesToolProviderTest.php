@@ -23,6 +23,7 @@ use OCP\Files\Storage\ISharedStorage;
 use OCP\Files\Storage\IStorage;
 use OCP\IUser;
 use OCP\Share\IShare;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -107,6 +108,32 @@ class NotesToolProviderTest extends TestCase {
 		foreach ($this->provider->getTools($this->context) as $tool) {
 			$this->assertNull($validator->check($tool->inputSchema), $tool->name);
 		}
+	}
+
+	/** @return list<array{string, array<string, mixed>, ?string}> */
+	public static function boundedWrites(): array {
+		$long = static fn (int $n): string => str_repeat('a', $n);
+		$cases = [];
+		foreach (['create' => [], 'update' => ['id' => 1]] as $tool => $base) {
+			$cases[] = [$tool, $base + ['title' => $long(255), 'category' => $long(255), 'content' => str_repeat('é', 1048576)], null];
+			$cases[] = [$tool, $base + ['title' => $long(256)], 'title must be at most 255 characters long'];
+			$cases[] = [$tool, $base + ['category' => $long(256)], 'category must be at most 255 characters long'];
+			$cases[] = [$tool, $base + ['content' => $long(1048577)], 'content must be at most 1048576 characters long'];
+		}
+		return $cases;
+	}
+
+	/** @param array<string, mixed> $arguments */
+	#[DataProvider('boundedWrites')]
+	public function testWritesBoundTitleCategoryAndContent(string $name, array $arguments, ?string $violation): void {
+		$validator = new SchemaValidator();
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if ($tool->name === $name) {
+				$this->assertSame($violation, $validator->validate($tool->inputSchema, $arguments));
+				return;
+			}
+		}
+		$this->fail('no tool ' . $name);
 	}
 
 	public function testPublishesFiveToolsWithHonestHints(): void {

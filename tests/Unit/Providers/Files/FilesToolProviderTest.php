@@ -49,6 +49,23 @@ class FilesToolProviderTest extends TestCase {
 		}
 	}
 
+	public function testWriteContentIsAtMost1048576Characters(): void {
+		$validator = new SchemaValidator();
+		$write = null;
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if ($tool->name === 'write') {
+				$write = $tool;
+			}
+		}
+		$this->assertNotNull($write);
+
+		$this->assertNull($validator->validate($write->inputSchema, ['path' => 'big.txt', 'content' => str_repeat('é', 1048576)]));
+		$this->assertSame(
+			'content must be at most 1048576 characters long',
+			$validator->validate($write->inputSchema, ['path' => 'big.txt', 'content' => str_repeat('a', 1048577)]),
+		);
+	}
+
 	public function testPublishesTheFileToolsAndSearchWithHonestHints(): void {
 		$tools = [];
 		foreach ($this->provider->getTools($this->context) as $tool) {

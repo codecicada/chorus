@@ -36,6 +36,9 @@ use OCP\Security\ITrustedDomainHelper;
  * Nextcloud would, and also refuses a browser session that sends no Authorization header.
  */
 class McpController extends Controller {
+	/** The largest request body Chorus reads: 8 MiB. */
+	public const MAX_BODY_BYTES = 8 * 1024 * 1024;
+
 	public function __construct(
 		IRequest $request,
 		private McpServer $server,
@@ -78,8 +81,14 @@ class McpController extends Controller {
 			return $this->jsonRpcError(Http::STATUS_FORBIDDEN, JsonRpcException::INVALID_REQUEST, 'Origin not allowed');
 		}
 
+		// Read one byte past the limit, and no more, to tell a body over it from one at it.
+		$body = $this->readBody(self::MAX_BODY_BYTES + 1);
+		if (strlen($body) > self::MAX_BODY_BYTES) {
+			return $this->jsonRpcError(Http::STATUS_REQUEST_ENTITY_TOO_LARGE, JsonRpcException::INVALID_REQUEST, 'Request too large');
+		}
+
 		try {
-			$message = json_decode((string)file_get_contents('php://input'), true, 64, JSON_THROW_ON_ERROR);
+			$message = json_decode($body, true, 64, JSON_THROW_ON_ERROR);
 		} catch (\JsonException) {
 			return $this->jsonRpcError(Http::STATUS_BAD_REQUEST, JsonRpcException::PARSE_ERROR, 'Parse error');
 		}
@@ -129,6 +138,21 @@ class McpController extends Controller {
 		$response->setStatus(Http::STATUS_METHOD_NOT_ALLOWED);
 		$response->addHeader('Allow', 'POST');
 		return $response;
+	}
+
+	/**
+	 * At most $maxBytes of the request body, so a large body never sits in memory whole.
+	 */
+	private function readBody(int $maxBytes): string {
+		$input = fopen('php://input', 'rb');
+		if ($input === false) {
+			return '';
+		}
+		try {
+			return (string)stream_get_contents($input, $maxBytes);
+		} finally {
+			fclose($input);
+		}
 	}
 
 	private function jsonRpcError(int $status, int $code, string $message): JSONResponse {

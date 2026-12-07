@@ -17,6 +17,9 @@ namespace OCA\Chorus\Tests\Unit\Controller;
 class PhpInputStream {
 	private static string $body = '';
 
+	/** How many bytes of the body the code under test has read since withBody(). */
+	public static int $bytesRead = 0;
+
 	/** @var resource|null Set by PHP. */
 	public $context;
 
@@ -31,6 +34,7 @@ class PhpInputStream {
 	 */
 	public static function withBody(string $body, callable $callback): mixed {
 		self::$body = $body;
+		self::$bytesRead = 0;
 		stream_wrapper_unregister('php');
 		stream_wrapper_register('php', self::class);
 		try {
@@ -48,6 +52,7 @@ class PhpInputStream {
 	public function stream_read(int $count): string {
 		$chunk = substr(self::$body, $this->position, $count);
 		$this->position += strlen($chunk);
+		self::$bytesRead += strlen($chunk);
 		return $chunk;
 	}
 
