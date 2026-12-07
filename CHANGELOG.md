@@ -16,6 +16,11 @@ and versions follow [semantic versioning](https://semver.org).
   `news_add_feed`, the calendar updates and deletes (scheduling mail), the Talk message writes,
   `files_sharing_share` and `update_share`, Deck comment writes and `deck_assign_user`, and the
   Collectives page writes. The calendar descriptions mention the mail.
+- The MCP endpoint refuses a request without an `Authorization` header, even when a Nextcloud
+  browser session signed the user in: the endpoint has no CSRF check, so a web page could
+  otherwise use the user's session cookie. HTTP Basic with an app password and Bearer tokens work
+  as before; single sign-on set up in the web server without an `Authorization` header (such as
+  `REMOTE_USER` or Kerberos) no longer reaches the endpoint, so use an app password or a token.
 
 ### Changed
 
