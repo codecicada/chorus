@@ -89,6 +89,19 @@ ep_probe -u "$NC_USER:$NC_PASSWORD" -H 'Accept: application/json' -H 'MCP-Protoc
 printf '%s' "$ep_body" | jq -e '.error.code == -32600 and .error.message == "Unsupported MCP-Protocol-Version: 2024-11-05"' >/dev/null \
 	|| fail "ping with an unsupported MCP-Protocol-Version: unexpected body $ep_body"
 echo "ok   other methods refuse an unsupported MCP-Protocol-Version header (400)"
+
+# Spec: mcp-endpoint "Request size". A body of 8 MiB + 1 byte that is valid JSON, sent from a
+# file because it is larger than one command-line argument may be.
+big_body=$(mktemp)
+{ head -c 8388563 /dev/zero | tr '\0' ' '; printf '%s' '{"jsonrpc":"2.0","id":0,"method":"tools/list"}'; } >"$big_body"
+[ "$(wc -c <"$big_body")" -eq 8388609 ] || fail "the request size probe body is not 8388609 bytes"
+ep_probe -u "$NC_USER:$NC_PASSWORD" -H 'Accept: application/json' --data-binary "@$big_body" \
+	|| { rm -f "$big_body"; fail "signed-in body over 8 MiB: the request failed (a front proxy may limit the body size)"; }
+rm -f "$big_body"
+[ "$ep_status" = "413" ] || fail "signed-in body over 8 MiB returned $ep_status, expected 413 from Chorus"
+printf '%s' "$ep_body" | jq -e '.id == null and .error.code == -32600 and .error.message == "Request too large"' >/dev/null \
+	|| fail "signed-in body over 8 MiB: unexpected body $ep_body"
+echo "ok   signed-in body over 8 MiB gets 413 Request too large"
 # --- End of endpoint error responses ------------------------------------------------------
 
 rpc 1 initialize '{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}' \
@@ -341,6 +354,21 @@ echo "ok   files_delete"
 rpc 6 tools/call "{\"name\":\"files_read\",\"arguments\":{\"path\":\"$FILE\"}}" \
 	| jq -e '.result.isError == true' >/dev/null || fail "files_read after delete should be a tool error"
 echo "ok   deleted file is gone"
+
+# Spec: files-provider "files_write", content of 1048577 characters is refused and nothing is written.
+long_call=$(mktemp)
+{ printf '%s' "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"files_write\",\"arguments\":{\"path\":\"$FILE\",\"content\":\""
+	head -c 1048577 /dev/zero | tr '\0' a
+	printf '%s' '"}}}'; } >"$long_call"
+long_out=$(curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'Content-Type: application/json' \
+	-H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-11-25' \
+	--data-binary "@$long_call" "$ENDPOINT") || { rm -f "$long_call"; fail "files_write with 1048577 characters: the request failed"; }
+rm -f "$long_call"
+printf '%s' "$long_out" | jq -e '.result.isError == true and .result.content[0].text == "content must be at most 1048576 characters long"' >/dev/null \
+	|| fail "files_write with 1048577 characters must be refused: $long_out"
+rpc 8 tools/call "{\"name\":\"files_read\",\"arguments\":{\"path\":\"$FILE\"}}" \
+	| jq -e '.result.isError == true' >/dev/null || fail "files_write with too long content wrote the file"
+echo "ok   files_write refuses content over 1048576 characters"
 
 # --- Files: writes into a missing parent folder (spec: "Writes need an existing parent folder") ---
 MISSING="chorus-smoke-missing-$$"
