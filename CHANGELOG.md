@@ -10,6 +10,10 @@ and versions follow [semantic versioning](https://semver.org).
 - Talk reactions: `spreed_add_reaction` and `spreed_remove_reaction` react to a chat message with
   one emoji, or take the user's own reaction back, with Talk's react permission, read-only and
   lobby rules. Every returned message gains `reactions` (emoji to count) and `myReactions`.
+- `spreed_create_conversation` starts a Talk group conversation with a name and other users, or
+  opens the user's one-to-one conversation with one user. Talk's rules apply: who may start
+  conversations, the admin's defaults and forced settings, and the sharing rules for one-to-one
+  conversations. An unknown participant refuses the call before anything is created.
 - OAuth clients can name themselves by the `https` URL of a Client ID Metadata Document instead
   of registering. Chorus fetches the document when the user opens the approval page (no
   redirects, no local addresses, at most 5120 bytes, 60 fetches per user per hour), and the page

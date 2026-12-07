@@ -209,8 +209,11 @@ cleanup() {
 		unset) occ config:system:delete allow_local_remote_servers >/dev/null 2>&1 || true ;;
 		*) occ config:system:set allow_local_remote_servers --value "$NEWS_LOCAL" --type boolean >/dev/null 2>&1 || true ;;
 	esac
-	[ -z "${TALK_TOKEN:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
-		"$NC_URL/ocs/v2.php/apps/spreed/api/v4/room/$TALK_TOKEN" 2>/dev/null || true
+	for token in "${TALK_TOKEN:-}" "${TALK_CREATED:-}" "${TALK_DM:-}"; do
+		[ -z "$token" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
+			"$NC_URL/ocs/v2.php/apps/spreed/api/v4/room/$token" 2>/dev/null || true
+	done
+	occ config:app:delete spreed start_conversations >/dev/null 2>&1 || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE "$TASKS_URL" 2>/dev/null || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
 		"$NC_URL/ocs/v2.php/cloud/users/$SMOKE_USER" 2>/dev/null || true
@@ -772,6 +775,35 @@ tool 101 spreed_send_message "{\"token\":\"$TALK_TOKEN\",\"message\":\"Hi\"}" \
 	| jq -e --arg t "Read-only: conversation $TALK_TOKEN" '.isError == true and .content[0].text == $t' >/dev/null \
 	|| fail "a read-only conversation must refuse spreed_send_message"
 echo "ok   spreed tools refuse an unknown token and a read-only conversation"
+
+# Spec: talk-provider, "Create a group conversation", "Open a one-to-one conversation" and
+# "Conversation creation follows Talk's rules".
+CREATED=$(tool 717 spreed_create_conversation "{\"name\":\"Chorus created $$\",\"participants\":[\"$SMOKE_USER\"]}")
+TALK_CREATED=$(printf '%s' "$CREATED" | jq -r --arg n "Chorus created $$" 'select(.structuredContent.name == $n and .structuredContent.type == "group") | .structuredContent.token // empty')
+[ -n "$TALK_CREATED" ] || fail "spreed_create_conversation: $CREATED"
+curl -sS -u "$SMOKE_USER:$SMOKE_USER_PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json' "$NC_URL/ocs/v2.php/apps/spreed/api/v4/room" \
+	| jq -e --arg t "$TALK_CREATED" '[.ocs.data[] | select(.token == $t)] | length == 1' >/dev/null \
+	|| fail "the participant does not see the created conversation"
+tool 718 spreed_create_conversation "{\"name\":\"Chorus refused $$\",\"participants\":[\"$SMOKE_USER\",\"nosuchuser$$\"]}" \
+	| jq -e --arg t "Not found: user nosuchuser$$" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "spreed_create_conversation must refuse an unknown participant"
+talk_api GET /v4/room | jq -e --arg n "Chorus refused $$" '[.ocs.data[] | select(.displayName == $n)] == []' >/dev/null \
+	|| fail "a refused spreed_create_conversation created a conversation"
+echo "ok   spreed_create_conversation creates a group conversation the participant sees; an unknown participant creates nothing"
+
+TALK_DM=$(tool 719 spreed_create_conversation "{\"type\":\"one-to-one\",\"participants\":[\"$SMOKE_USER\"]}" | jq -r 'select(.structuredContent.type == "one-to-one") | .structuredContent.token // empty')
+[ -n "$TALK_DM" ] || fail "spreed_create_conversation must open a one-to-one conversation"
+tool 720 spreed_create_conversation "{\"type\":\"one-to-one\",\"participants\":[\"$SMOKE_USER\"]}" | jq -e --arg t "$TALK_DM" '.structuredContent.token == $t' >/dev/null \
+	|| fail "a second one-to-one with the same user must be the same conversation"
+echo "ok   spreed_create_conversation opens one one-to-one conversation per pair of users"
+
+occ config:app:set spreed start_conversations --value "[\"chorus-nosuchgroup-$$\"]" >/dev/null || fail "occ config:app:set spreed start_conversations"
+sleep 4 # past the web server's 3 s app config cache
+tool 721 spreed_create_conversation '{"name":"Chorus restricted"}' \
+	| jq -e '.isError == true and .content[0].text == "Not permitted: creating conversations"' >/dev/null \
+	|| fail "spreed_create_conversation must follow Talk's start_conversations setting"
+occ config:app:delete spreed start_conversations >/dev/null
+echo "ok   spreed_create_conversation follows who may start conversations"
 
 # --- News provider (spec: news-provider) ------------------------------------------------------
 # delete, for news_delete_feed and news_delete_folder.

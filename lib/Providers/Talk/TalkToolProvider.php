@@ -20,6 +20,7 @@ use OCA\Talk\Chat\ChatManager;
 use OCA\Talk\Chat\MessageParser;
 use OCA\Talk\Chat\Notifier;
 use OCA\Talk\Chat\ReactionManager;
+use OCA\Talk\Config;
 use OCA\Talk\Exceptions\ParticipantNotFoundException;
 use OCA\Talk\Exceptions\ReactionAlreadyExistsException;
 use OCA\Talk\Exceptions\ReactionNotSupportedException;
@@ -30,6 +31,10 @@ use OCA\Talk\Model\Attendee;
 use OCA\Talk\Model\Message;
 use OCA\Talk\Participant;
 use OCA\Talk\Room;
+use OCA\Talk\RoomPresets\DefaultPreset;
+use OCA\Talk\RoomPresets\Forced;
+use OCA\Talk\RoomPresets\Parameter;
+use OCA\Talk\Service\InvitationService;
 use OCA\Talk\Service\ParticipantService;
 use OCA\Talk\Service\RoomService;
 use OCA\Talk\Webinary;
@@ -40,16 +45,18 @@ use OCP\Comments\NotFoundException;
 use OCP\IDateTimeZone;
 use OCP\IEmojiHelper;
 use OCP\IL10N;
+use OCP\IUser;
 use OCP\L10N\IFactory;
 use OCP\Share\Exceptions\ShareNotFound;
 
 /**
  * Conversations and chat messages from the Talk app (app id spreed).
  *
- * OCP\Talk only creates and deletes conversations, so this calls Talk's internal
- * OCA\Talk\Manager, Service\ParticipantService, Service\RoomService, Chat\ChatManager,
- * Chat\MessageParser, Chat\Notifier and Chat\ReactionManager (written against Talk 24.0.8,
- * checked on 25.0.8).
+ * OCP\Talk only creates and deletes conversations, and creates them without Talk's own rules, so
+ * this calls Talk's internal OCA\Talk\Manager, Config, Service\ParticipantService,
+ * Service\RoomService, Service\InvitationService, RoomPresets\DefaultPreset, RoomPresets\Forced,
+ * Chat\ChatManager, Chat\MessageParser, Chat\Notifier and Chat\ReactionManager (written against
+ * Talk 24.0.8, checked on 25.0.8).
  * ChatManager checks nothing itself: Talk's InjectionMiddleware and ChatController check
  * participation, read-only rooms, the chat permission, the lobby and who may change a message, so
  * this provider makes the same checks. Chorus builds it only for users with Talk enabled, so these
@@ -57,6 +64,9 @@ use OCP\Share\Exceptions\ShareNotFound;
  */
 class TalkToolProvider implements IToolProvider {
 	private const MAX_LENGTH = 32000;
+	private const MAX_NAME_LENGTH = 255;
+	private const MAX_PARTICIPANTS = 50;
+	private const ONE_TO_ONE = 'A one-to-one conversation needs exactly one other user';
 
 	private const TYPES = [
 		Room::TYPE_ONE_TO_ONE => 'one-to-one',
@@ -79,6 +89,10 @@ class TalkToolProvider implements IToolProvider {
 		private ITimeFactory $time,
 		private IDateTimeZone $dateTimeZone,
 		private IFactory $l10n,
+		private Config $talkConfig,
+		private InvitationService $invitations,
+		private DefaultPreset $defaults,
+		private Forced $forced,
 	) {
 	}
 
@@ -153,6 +167,18 @@ class TalkToolProvider implements IToolProvider {
 				openWorld: true,
 				untrusted: ['message', 'authorName'],
 			),
+			new ToolDefinition(
+				'create_conversation', 'Create a conversation',
+				'Start a group conversation with a name and other users, with the user as owner, or open the user\'s one-to-one conversation with one user. Each group call creates a new conversation. Returns the conversation and its token.',
+				$object([
+					'type' => ['type' => 'string', 'enum' => ['group', 'one-to-one'], 'description' => 'group (the default) or one-to-one.'],
+					'name' => ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MAX_NAME_LENGTH, 'description' => 'Name of a group conversation. Not used for one-to-one.'],
+					'participants' => ['type' => 'array', 'items' => ['type' => 'string', 'minLength' => 1], 'maxItems' => self::MAX_PARTICIPANTS, 'description' => 'User ids to add. Exactly one for one-to-one.'],
+				], []),
+				destructive: false,
+				openWorld: true,
+				untrusted: ['name'],
+			),
 		];
 	}
 
@@ -162,6 +188,9 @@ class TalkToolProvider implements IToolProvider {
 		$zone = $this->dateTimeZone->getTimeZone(false, $userId);
 		if ($name === 'list_conversations') {
 			return $this->listConversations($userId, $zone);
+		}
+		if ($name === 'create_conversation') {
+			return $this->createConversation($context, $arguments, $zone);
 		}
 		if (!in_array($name, ['list_messages', 'send_message', 'mark_as_read', 'edit_message', 'delete_message', 'add_reaction', 'remove_reaction'], true)) {
 			throw new InvalidToolArgumentException('Unknown tool: ' . $name);
@@ -207,6 +236,99 @@ class TalkToolProvider implements IToolProvider {
 		}
 		usort($conversations, static fn (array $a, array $b): int => [$b[0], $a[1]['token']] <=> [$a[0], $b[1]['token']]);
 		return ToolResult::list(array_column($conversations, 1));
+	}
+
+	/**
+	 * Creates a group conversation or opens a one-to-one one, as Talk's RoomController::createRoom()
+	 * does, but checks every participant before anything is created.
+	 *
+	 * @param array<string, mixed> $arguments
+	 */
+	private function createConversation(ToolContext $context, array $arguments, \DateTimeZone $zone): ToolResult {
+		$user = $context->user;
+		$userId = $user->getUID();
+		$type = self::string($arguments, 'type') ?? 'group';
+		if (!in_array($type, ['group', 'one-to-one'], true)) {
+			throw new InvalidToolArgumentException('type must be group or one-to-one');
+		}
+		$ids = $arguments['participants'] ?? [];
+		if (!is_array($ids) || !array_is_list($ids) || array_filter($ids, static fn ($id): bool => !is_string($id) || $id === '') !== []) {
+			throw new InvalidToolArgumentException('participants must be a list of user ids');
+		}
+		if (count($ids) > self::MAX_PARTICIPANTS) {
+			throw new InvalidToolArgumentException('participants must have at most ' . self::MAX_PARTICIPANTS . ' items');
+		}
+		// The user takes part anyway: as owner, or as one side of the one-to-one.
+		$ids = array_values(array_unique(array_filter($ids, static fn (string $id): bool => $id !== $userId)));
+
+		if ($type === 'one-to-one') {
+			if (count($ids) !== 1) {
+				throw new InvalidToolArgumentException(self::ONE_TO_ONE);
+			}
+			$target = $this->validUsers($ids, $user)[$ids[0]] ?? null;
+			try {
+				// Reuses the one-to-one the two users already have. Refuses a user that Nextcloud's
+				// sharing rules hide from this one: the same answer as an unknown user.
+				$room = $target === null ? null : $this->rooms->createOneToOneConversation($user, $target);
+			} catch (RoomNotFoundException|\InvalidArgumentException) {
+				$room = null;
+			}
+			if ($room === null) {
+				throw new InvalidToolArgumentException('Not found: user ' . $ids[0]);
+			}
+		} else {
+			$name = trim(self::string($arguments, 'name') ?? '');
+			if ($name === '') {
+				throw new InvalidToolArgumentException('Missing required argument: name');
+			}
+			if (mb_strlen($name) > self::MAX_NAME_LENGTH) {
+				throw new InvalidToolArgumentException('name must have at most ' . self::MAX_NAME_LENGTH . ' characters');
+			}
+			if ($this->talkConfig->isNotAllowedToCreateConversations($user)) {
+				throw new InvalidToolArgumentException('Not permitted: creating conversations');
+			}
+			$invitations = $ids === [] ? null : $this->invitations->validateInvitations(['users' => $ids], $user);
+			if ($invitations !== null && $invitations->hasInvalidInvitations()) {
+				throw new InvalidToolArgumentException('Not found: user ' . ($invitations->getInvalidList()['users'][0] ?? $ids[0]));
+			}
+
+			// The admin's defaults for new conversations, then the settings the admin forces.
+			$defaults = $this->defaults->getParameters();
+			$setting = fn (Parameter $parameter): int => $this->forced->forceParameter($parameter, (int)($defaults[$parameter->value] ?? 0));
+			$sip = $setting(Parameter::SIP_ENABLED);
+			// As Talk: a default SIP dial-in is dropped for a user who may not enable it, unless forced.
+			if ($sip !== Webinary::SIP_DISABLED && $this->forced->getForcedParameter(Parameter::SIP_ENABLED) === null
+				&& (!$this->talkConfig->isSIPConfigured() || !$this->talkConfig->canUserEnableSIP($user))) {
+				$sip = Webinary::SIP_DISABLED;
+			}
+			$room = $this->rooms->createConversation(
+				type: Room::TYPE_GROUP,
+				name: $name,
+				owner: $user,
+				readOnly: $setting(Parameter::READ_ONLY),
+				listable: $setting(Parameter::LISTABLE),
+				messageExpiration: $setting(Parameter::MESSAGE_EXPIRATION),
+				lobbyState: $setting(Parameter::LOBBY_STATE),
+				sipEnabled: $sip,
+				permissions: $setting(Parameter::PERMISSIONS),
+				recordingConsent: $setting(Parameter::RECORDING_CONSENT),
+				mentionPermissions: $setting(Parameter::MENTION_PERMISSIONS),
+			);
+			if ($invitations !== null) {
+				$this->participants->addInvitationList($room, $invitations, $user);
+			}
+		}
+		return ToolResult::data($this->conversation($room, $this->participants->getParticipant($room, $userId), $userId, $zone));
+	}
+
+	/**
+	 * The users among $ids that exist and are not Talk's bridge bot, by id.
+	 *
+	 * @param list<string> $ids
+	 * @return array<string, IUser>
+	 */
+	private function validUsers(array $ids, IUser $user): array {
+		return $this->invitations->validateInvitations(['users' => $ids], $user)->getUsers();
 	}
 
 	/**

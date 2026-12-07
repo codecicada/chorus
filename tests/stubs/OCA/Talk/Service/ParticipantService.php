@@ -9,8 +9,10 @@ declare(strict_types=1);
 
 namespace OCA\Talk\Service;
 
+use OCA\Talk\Model\InvitationList;
 use OCA\Talk\Participant;
 use OCA\Talk\Room;
+use OCP\IUser;
 
 /**
  * Stub of the Talk app (24.0.8), for unit tests only: the provider mocks it. Only what Chorus
@@ -25,6 +27,9 @@ class ParticipantService {
 	}
 
 	public function updateLastReadMessage(Participant $participant, int $lastReadMessage): void {
+	}
+
+	public function addInvitationList(Room $room, InvitationList $invitationList, ?IUser $addedBy = null): void {
 	}
 
 	public function ensureOneToOneRoomIsFilled(Room $room, ?string $enforceUserId = null): void {
