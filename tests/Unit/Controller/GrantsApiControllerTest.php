@@ -21,6 +21,7 @@ use OCP\AppFramework\Http\Attribute\AuthorizedAdminSetting;
 use OCP\AppFramework\Http\Attribute\CORS;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
+use OCP\AppFramework\Http\Attribute\PasswordConfirmationRequired;
 use OCP\AppFramework\Http\Attribute\PublicPage;
 use OCP\AppFramework\Http\Attribute\SubAdminRequired;
 use OCP\AppFramework\OCS\OCSBadRequestException;
@@ -112,6 +113,22 @@ class GrantsApiControllerTest extends TestCase {
 		foreach (['@NoAdminRequired', '@NoCSRFRequired', '@PublicPage', '@SubAdminRequired', '@AuthorizedAdminSetting', '@CORS'] as $annotation) {
 			$this->assertStringNotContainsString($annotation, $doc);
 		}
+	}
+
+	/**
+	 * Writes need a recent password confirmation (non-strict); reads need none.
+	 */
+	public function testWritesNeedPasswordConfirmation(): void {
+		$confirmed = [];
+		foreach (self::routes() as [$method]) {
+			$attributes = (new \ReflectionMethod(GrantsApiController::class, $method))->getAttributes(PasswordConfirmationRequired::class);
+			if ($attributes !== []) {
+				$this->assertCount(1, $attributes, $method);
+				$this->assertFalse($attributes[0]->newInstance()->getStrict(), $method . ' must use non-strict confirmation');
+				$confirmed[] = $method;
+			}
+		}
+		$this->assertSame(['set', 'remove', 'setFallback'], $confirmed);
 	}
 
 	public function testListsAllGrantsInOccShape(): void {

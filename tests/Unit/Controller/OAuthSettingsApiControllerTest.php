@@ -13,12 +13,14 @@ use OCA\Chorus\Controller\OAuthSettingsApiController;
 use OCA\Chorus\OAuth\OAuthConfig;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\PasswordConfirmationRequired;
 use OCP\AppFramework\Http\Attribute\PublicPage;
 use OCP\IRequest;
 use PHPUnit\Framework\TestCase;
 
 /**
- * spec: oauth, "OAuth switch". Nextcloud's middleware refuses non-admins: smoke checks the 403.
+ * spec: oauth, "OAuth switch". Nextcloud's middleware refuses non-admins and enforces the password
+ * confirmation: smoke checks both 403s.
  */
 class OAuthSettingsApiControllerTest extends TestCase {
 	private bool $enabled = false;
@@ -49,5 +51,12 @@ class OAuthSettingsApiControllerTest extends TestCase {
 			$routes[$method] = [$arguments['verb'], $arguments['url']];
 		}
 		$this->assertSame(['show' => ['GET', '/api/v1/oauth'], 'update' => ['POST', '/api/v1/oauth']], $routes);
+	}
+
+	public function testSwitchNeedsPasswordConfirmation(): void {
+		$update = (new \ReflectionMethod(OAuthSettingsApiController::class, 'update'))->getAttributes(PasswordConfirmationRequired::class);
+		$this->assertCount(1, $update);
+		$this->assertFalse($update[0]->newInstance()->getStrict());
+		$this->assertSame([], (new \ReflectionMethod(OAuthSettingsApiController::class, 'show'))->getAttributes(PasswordConfirmationRequired::class));
 	}
 }
