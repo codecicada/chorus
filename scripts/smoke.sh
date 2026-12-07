@@ -659,6 +659,10 @@ echo "ok   spreed tools refuse an unknown token and a read-only conversation"
 # --- News provider (spec: news-provider) ------------------------------------------------------
 # delete, for news_delete_feed and news_delete_folder.
 occ chorus:grant:set news delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set news"
+rpc 3 tools/list '{}' | jq -e '[.result.tools[] | select(.name == "news_mark_read" or .name == "news_mark_all_read") | {(.name): .annotations.destructiveHint}] | add
+	| . == {"news_mark_read": false, "news_mark_all_read": true}' >/dev/null \
+	|| fail "news_mark_all_read must be destructive, news_mark_read not"
+echo "ok   news_mark_all_read is destructive, news_mark_read is not"
 # news_add_feed subscribes to a two-item feed that this Nextcloud serves itself, from a public
 # share link. Nextcloud refuses to fetch local addresses
 # unless allow_local_remote_servers is set; the cleanup trap puts it back.
@@ -714,12 +718,16 @@ tool 118 news_set_starred "{\"itemIds\":[$NEWER],\"starred\":false}" >/dev/null
 tool 119 news_mark_unread "{\"itemIds\":[$OLDER]}" | jq -e '.structuredContent.marked == 1' >/dev/null || fail "news_mark_unread"
 echo "ok   news_set_starred, news_mark_unread"
 
-tool 120 news_mark_read "{\"feedId\":$NEWS_FEED_ID,\"newestItemId\":$OLDER}" >/dev/null || fail "news_mark_read feedId"
+tool 120 news_mark_all_read "{\"feedId\":$NEWS_FEED_ID,\"newestItemId\":$OLDER}" >/dev/null || fail "news_mark_all_read feedId"
 tool 121 news_list_items "{\"feedId\":$NEWS_FEED_ID}" | jq -e --argjson n "$NEWER" '.structuredContent.items | map(.id) == [$n]' >/dev/null \
-	|| fail "news_mark_read with newestItemId must leave newer items unread"
-tool 122 news_mark_read '{"all":true}' >/dev/null || fail "news_mark_read all"
-tool 123 news_list_items '{}' | jq -e '.structuredContent.items == []' >/dev/null || fail "news_mark_read all must leave no unread item"
-echo "ok   news_mark_read by feed with a ceiling, and all"
+	|| fail "news_mark_all_read with newestItemId must leave newer items unread"
+tool 125 news_mark_read '{"all":true}' | jq -e '.isError == true and (.content[0].text | contains("Use news_mark_all_read"))' >/dev/null \
+	|| fail "news_mark_read with all must point to news_mark_all_read"
+tool 126 news_list_items "{\"feedId\":$NEWS_FEED_ID}" | jq -e --argjson n "$NEWER" '.structuredContent.items | map(.id) == [$n]' >/dev/null \
+	|| fail "news_mark_read with all must change nothing"
+tool 122 news_mark_all_read '{"all":true}' >/dev/null || fail "news_mark_all_read all"
+tool 123 news_list_items '{}' | jq -e '.structuredContent.items == []' >/dev/null || fail "news_mark_all_read all must leave no unread item"
+echo "ok   news_mark_all_read by feed with a ceiling, and all; news_mark_read refuses all"
 
 tool 124 news_mark_read "{\"itemIds\":[$NEWER,999999]}" \
 	| jq -e '.isError == true and .content[0].text == "Not found: item 999999"' >/dev/null \
@@ -857,6 +865,10 @@ echo "ok   collectives_list_pages by title; an unknown collective is refused"
 # --- Shares provider (spec: shares-provider) --------------------------------------------------
 occ chorus:grant:set files_sharing delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set files_sharing"
 occ chorus:grant:set files_sharing delete --user="$SMOKE_USER" >/dev/null || fail "occ chorus:grant:set files_sharing for the second user"
+rpc 3 tools/list '{}' | jq -e '[.result.tools[] | select(.name == "files_sharing_share" or .name == "files_sharing_update_share") | {(.name): .annotations.destructiveHint}] | add
+	| . == {"files_sharing_share": true, "files_sharing_update_share": true}' >/dev/null \
+	|| fail "files_sharing_share and files_sharing_update_share must be destructive"
+echo "ok   files_sharing_share and files_sharing_update_share are destructive"
 # tool_as <id> <tool> <args>: tool, as the second user from the grants checks.
 tool_as() (
 	NC_USER=$SMOKE_USER

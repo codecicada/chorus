@@ -91,14 +91,21 @@ class NewsToolProvider implements IToolProvider {
 			),
 			new ToolDefinition(
 				'mark_read', 'Mark items read',
-				'Mark items read: the given items, or every item of a feed, of a folder or of all feeds. For a feed, a folder or all, only items up to newestItemId, by default the newest item now.',
+				'Mark the given items read. news_mark_unread undoes it. To mark a feed, a folder or everything read, use news_mark_all_read.',
+				// itemIds is checked in markRead, so a call with feedId, folderId or all gets pointed to mark_all_read.
+				$object(['itemIds' => $itemIds], []),
+				idempotent: true,
+			),
+			new ToolDefinition(
+				'mark_all_read', 'Mark a feed, a folder or everything read',
+				'Mark every item of a feed, of a folder or of all feeds read, up to newestItemId, by default the newest item now. Which items were unread is lost: this cannot be undone.',
 				$object([
-					'itemIds' => $itemIds,
 					'feedId' => $id('A feed id from news_list_feeds.'),
 					'folderId' => $id('A folder id from news_list_feeds.'),
 					'all' => ['type' => 'boolean', 'description' => 'true to mark every feed read.'],
 					'newestItemId' => $id('Leave newer items unread, for example the newestItemId of news_list_feeds.'),
 				], []),
+				destructive: true,
 				idempotent: true,
 			),
 			new ToolDefinition(
@@ -113,7 +120,7 @@ class NewsToolProvider implements IToolProvider {
 			),
 			new ToolDefinition(
 				'add_feed', 'Add a feed',
-				'Subscribe to a feed by its address (RSS or Atom; a web page that links to its feed also works) and load its items. Returns the feed as news_list_feeds lists it.',
+				'Subscribe to a feed by its address (RSS or Atom; a web page that links to its feed also works) and load its items. Returns the feed as news_list_feeds lists it. As in News, feeds the user deleted more than 10 minutes ago are purged first.',
 				$object([
 					'url' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 2048, 'description' => 'The feed\'s http or https address.'],
 					'folderId' => $id('Put the feed in this folder, from news_list_feeds. Default: no folder.'),
@@ -165,6 +172,7 @@ class NewsToolProvider implements IToolProvider {
 			'list_items' => $this->listItems($userId, $arguments, $zone),
 			'read_item' => ToolResult::data(self::fields($this->find($userId, self::int($arguments, 'id')), $zone, true)),
 			'mark_read' => $this->markRead($userId, $arguments),
+			'mark_all_read' => $this->markAllRead($userId, $arguments),
 			'mark_unread' => $this->changeItems($userId, $arguments, fn (int $id) => $this->items->read($userId, $id, false)),
 			'set_starred' => $this->setStarred($userId, $arguments),
 			'add_feed' => $this->addFeed($userId, $arguments),
@@ -219,13 +227,20 @@ class NewsToolProvider implements IToolProvider {
 	 * @param array<string, mixed> $arguments
 	 */
 	private function markRead(string $userId, array $arguments): ToolResult {
-		$all = self::bool($arguments, 'all') === true;
-		$targets = (int)isset($arguments['itemIds']) + (int)isset($arguments['feedId']) + (int)isset($arguments['folderId']) + (int)$all;
-		if ($targets !== 1) {
-			throw new InvalidToolArgumentException('Give exactly one of itemIds, feedId, folderId or all');
+		if (isset($arguments['feedId']) || isset($arguments['folderId']) || isset($arguments['all'])) {
+			throw new InvalidToolArgumentException('Use news_mark_all_read to mark a feed, a folder or everything read');
 		}
-		if (isset($arguments['itemIds'])) {
-			return $this->changeItems($userId, $arguments, fn (int $id) => $this->items->read($userId, $id, true));
+		return $this->changeItems($userId, $arguments, fn (int $id) => $this->items->read($userId, $id, true));
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private function markAllRead(string $userId, array $arguments): ToolResult {
+		$all = self::bool($arguments, 'all') === true;
+		$targets = (int)isset($arguments['feedId']) + (int)isset($arguments['folderId']) + (int)$all;
+		if ($targets !== 1 || isset($arguments['itemIds'])) {
+			throw new InvalidToolArgumentException('Give exactly one of feedId, folderId or all');
 		}
 
 		// As News's API: only items up to a ceiling, so items the client has not seen stay unread.

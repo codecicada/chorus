@@ -5,6 +5,19 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Changed
+
+- `files_sharing_share` and `files_sharing_update_share` are marked destructive and need the
+  `delete` grant on `files_sharing`: a share hands data to another person, and many clients skip
+  confirmation for tools that are not destructive. Raise a `write` grant to `delete` to keep
+  them.
+- `news_mark_read` takes `itemIds` only. The new `news_mark_all_read` marks a feed, a folder or
+  everything read; it is destructive, since which items were unread is lost, and needs the
+  `delete` grant on `news`. A `news_mark_read` call with `feedId`, `folderId` or `all` gives an
+  error naming the new tool.
+- `files_sharing_list_shares` says that a link's `url` opens it without signing in, and
+  `news_add_feed` says it first purges feeds deleted more than 10 minutes ago, as News does.
+
 ## 0.17.4 - 2026-12-07
 
 ### Security
