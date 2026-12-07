@@ -197,7 +197,11 @@ class TokenServiceTest extends TestCase {
 		$time->method('getTime')->willReturn($this->now);
 		$random = $this->createMock(ISecureRandom::class);
 		$random->method('generate')->willReturnCallback(fn (int $length): string => 'q' . (++$this->counter) . str_repeat('x', $length - 1 - strlen((string)$this->counter)));
-		$service = new TokenService($racing, $time, $random);
+		$alice = $this->createMock(IUser::class);
+		$alice->method('isEnabled')->willReturn(true);
+		$userManager = $this->createMock(IUserManager::class);
+		$userManager->method('get')->willReturn($alice);
+		$service = new TokenService($racing, $time, $random, $userManager);
 
 		$this->assertInvalidGrant(fn () => $service->refresh($first['refresh_token'], 'desk'));
 		$this->assertSame([], $racing->tokens);
