@@ -51,17 +51,21 @@ class GrantInput {
 		if (count(array_filter([$user !== null, $group !== null, $default])) !== 1) {
 			throw new InvalidGrantInputException('Give exactly one of --user, --group or --default');
 		}
+		// Nextcloud finds a user whatever the letter case of the id, while grants are looked up by
+		// the exact id, so the target is stored as the user's or group's own id, not as typed.
 		if ($user !== null) {
-			if (!$this->userManager->userExists($user)) {
+			$found = $this->userManager->get($user);
+			if ($found === null) {
 				throw new InvalidGrantInputException('Unknown user: ' . $user);
 			}
-			return [Grant::TARGET_USER, $user];
+			return [Grant::TARGET_USER, $found->getUID()];
 		}
 		if ($group !== null) {
-			if (!$this->groupManager->groupExists($group)) {
+			$found = $this->groupManager->get($group);
+			if ($found === null) {
 				throw new InvalidGrantInputException('Unknown group: ' . $group);
 			}
-			return [Grant::TARGET_GROUP, $group];
+			return [Grant::TARGET_GROUP, $found->getGID()];
 		}
 		return [Grant::TARGET_DEFAULT, null];
 	}

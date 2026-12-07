@@ -13,7 +13,9 @@ use OCA\Chorus\Grants\Grant;
 use OCA\Chorus\Grants\GrantInput;
 use OCA\Chorus\Grants\InvalidGrantInputException;
 use OCA\Chorus\Grants\Level;
+use OCP\IGroup;
 use OCP\IGroupManager;
+use OCP\IUser;
 use OCP\IUserManager;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -23,9 +25,24 @@ class GrantInputTest extends TestCase {
 
 	protected function setUp(): void {
 		$userManager = $this->createMock(IUserManager::class);
-		$userManager->method('userExists')->willReturnCallback(fn (string $uid): bool => $uid === 'alice');
+		$userManager->method('get')->willReturnCallback(function (string $uid): ?IUser {
+			// Nextcloud finds a user whatever the letter case of the id.
+			if (strtolower($uid) !== 'alice') {
+				return null;
+			}
+			$user = $this->createMock(IUser::class);
+			$user->method('getUID')->willReturn('alice');
+			return $user;
+		});
 		$groupManager = $this->createMock(IGroupManager::class);
-		$groupManager->method('groupExists')->willReturnCallback(fn (string $gid): bool => $gid === 'ops');
+		$groupManager->method('get')->willReturnCallback(function (string $gid): ?IGroup {
+			if ($gid !== 'ops') {
+				return null;
+			}
+			$group = $this->createMock(IGroup::class);
+			$group->method('getGID')->willReturn('ops');
+			return $group;
+		});
 		$this->input = new GrantInput($userManager, $groupManager);
 	}
 
@@ -55,6 +72,7 @@ class GrantInputTest extends TestCase {
 	public static function targets(): array {
 		return [
 			'user' => ['alice', null, false, [Grant::TARGET_USER, 'alice']],
+			'user typed with other letter case' => ['Alice', null, false, [Grant::TARGET_USER, 'alice']],
 			'group' => [null, 'ops', false, [Grant::TARGET_GROUP, 'ops']],
 			'default' => [null, null, true, [Grant::TARGET_DEFAULT, null]],
 		];
@@ -79,6 +97,7 @@ class GrantInputTest extends TestCase {
 			'user and group' => ['alice', 'ops', false, $count],
 			'unknown user' => ['nobody', null, false, 'Unknown user: nobody'],
 			'unknown group' => [null, 'nobody', false, 'Unknown group: nobody'],
+			'group typed with other letter case' => [null, 'Ops', false, 'Unknown group: Ops'],
 		];
 	}
 

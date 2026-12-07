@@ -26,8 +26,10 @@ use OCP\AppFramework\Http\Attribute\SubAdminRequired;
 use OCP\AppFramework\OCS\OCSBadRequestException;
 use OCP\AppFramework\OCSController;
 use OCP\IAppConfig;
+use OCP\IGroup;
 use OCP\IGroupManager;
 use OCP\IRequest;
+use OCP\IUser;
 use OCP\IUserManager;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -42,9 +44,24 @@ class GrantsApiControllerTest extends TestCase {
 	protected function setUp(): void {
 		$this->store = $this->createMock(GrantStore::class);
 		$userManager = $this->createMock(IUserManager::class);
-		$userManager->method('userExists')->willReturnCallback(fn (string $uid): bool => $uid === 'alice');
+		$userManager->method('get')->willReturnCallback(function (string $uid): ?IUser {
+			// Nextcloud finds a user whatever the letter case of the id.
+			if (strtolower($uid) !== 'alice') {
+				return null;
+			}
+			$user = $this->createMock(IUser::class);
+			$user->method('getUID')->willReturn('alice');
+			return $user;
+		});
 		$groupManager = $this->createMock(IGroupManager::class);
-		$groupManager->method('groupExists')->willReturnCallback(fn (string $gid): bool => $gid === 'ops');
+		$groupManager->method('get')->willReturnCallback(function (string $gid): ?IGroup {
+			if ($gid !== 'ops') {
+				return null;
+			}
+			$group = $this->createMock(IGroup::class);
+			$group->method('getGID')->willReturn('ops');
+			return $group;
+		});
 		$appConfig = $this->createMock(IAppConfig::class);
 		$appConfig->method('getValueString')->willReturnCallback(fn (string $app, string $key, string $default): string => $this->config[$key] ?? $default);
 		$appConfig->method('setValueString')->willReturnCallback(function (string $app, string $key, string $value): bool {

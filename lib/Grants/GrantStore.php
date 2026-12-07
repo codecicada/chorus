@@ -106,6 +106,17 @@ class GrantStore {
 	}
 
 	/**
+	 * Moves a grant to another target id of the same type, keeping its app and level. The old row
+	 * goes first, so a database that compares ids without letter case does not delete the new one.
+	 */
+	public function changeTargetId(Grant $grant, string $targetId): void {
+		$this->atomic(function () use ($grant, $targetId): void {
+			$this->remove($grant->targetType, $grant->targetId, $grant->appId);
+			$this->set($grant->targetType, $targetId, $grant->appId, $grant->level);
+		}, $this->db);
+	}
+
+	/**
 	 * Removes every grant of a user or a group.
 	 */
 	public function removeTarget(string $targetType, string $targetId): void {
