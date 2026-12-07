@@ -425,4 +425,24 @@ class NewsToolProviderTest extends TestCase {
 		$this->assertRefused('Not found: folder 999999', 'rename_folder', ['folderId' => 999999, 'name' => 'X']);
 		$this->assertRefused('Not found: folder 999999', 'delete_folder', ['folderId' => 999999]);
 	}
+
+	/**
+	 * Requirements: Bundled tools mark text by other people, and Open-world hints of bundled tools (security-model).
+	 */
+	public function testMarksUntrustedFieldsAndOpenWorldTools(): void {
+		$marks = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if ($tool->openWorld || $tool->untrusted !== []) {
+				$marks[$tool->name] = [$tool->openWorld, $tool->untrusted];
+			}
+		}
+		$this->assertSame([
+			'list_feeds' => [false, ['feeds[].title', 'feeds[].link', 'feeds[].lastUpdateError']],
+			'list_items' => [false, ['items[].title', 'items[].url', 'items[].author', 'items[].excerpt']],
+			'read_item' => [false, ['title', 'url', 'author', 'excerpt', 'body']],
+			'add_feed' => [true, ['title', 'link', 'lastUpdateError']],
+			'rename_feed' => [false, ['link', 'lastUpdateError']],
+			'move_feed' => [false, ['title', 'link', 'lastUpdateError']],
+		], $marks);
+	}
 }

@@ -277,4 +277,21 @@ class NotesToolProviderTest extends TestCase {
 		$this->assertRefused('Note is read-only: 11', 'delete', ['id' => 11]);
 		$this->assertRefused('Not found: note 404', 'delete', ['id' => 404]);
 	}
+
+	/**
+	 * Requirements: Bundled tools mark text by other people, and Open-world hints of bundled tools (security-model).
+	 */
+	public function testMarksUntrustedFieldsAndOpenWorldTools(): void {
+		$marks = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if ($tool->openWorld || $tool->untrusted !== []) {
+				$marks[$tool->name] = [$tool->openWorld, $tool->untrusted];
+			}
+		}
+		$this->assertSame([
+			'list' => [false, ['items[].title', 'items[].category']],
+			'read' => [false, ['title', 'category', 'content']],
+			'update' => [false, ['title', 'category', 'content']],
+		], $marks);
+	}
 }

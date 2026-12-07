@@ -426,4 +426,24 @@ class TalkToolProviderTest extends TestCase {
 		$this->chat->method('deleteMessage')->willThrowException(new ShareNotFound());
 		$this->assertRefused('Not found: message 5', 'delete_message', ['token' => 'abc', 'messageId' => 5]);
 	}
+
+	/**
+	 * Requirements: Bundled tools mark text by other people, and Open-world hints of bundled tools (security-model).
+	 */
+	public function testMarksUntrustedFieldsAndOpenWorldTools(): void {
+		$marks = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if ($tool->openWorld || $tool->untrusted !== []) {
+				$marks[$tool->name] = [$tool->openWorld, $tool->untrusted];
+			}
+		}
+		$this->assertSame([
+			'list_conversations' => [false, ['items[].name']],
+			'list_messages' => [false, ['items[].message', 'items[].authorName']],
+			'send_message' => [true, []],
+			'mark_as_read' => [false, ['name']],
+			'edit_message' => [true, ['message', 'authorName']],
+			'delete_message' => [true, []],
+		], $marks);
+	}
 }

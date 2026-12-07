@@ -5,6 +5,23 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Security
+
+- Text that other people wrote is marked in tool results: Talk messages, Deck cards and comments,
+  feed items, calendar events, shared files, notes, pages, whiteboards, contacts and tags. Each
+  such tool names its fields in its description, in `_meta` `chorus/untrusted` and in a second
+  text block after each successful result, and the server instructions say to treat that text as
+  data. `structuredContent` is unchanged.
+- `openWorldHint` is true for tools that reach outside the instance or deliver to other people:
+  `news_add_feed`, the calendar updates and deletes (scheduling mail), the Talk message writes,
+  `files_sharing_share` and `update_share`, Deck comment writes and `deck_assign_user`, and the
+  Collectives page writes. The calendar descriptions mention the mail.
+
+### Changed
+
+- Provider contract 0.6.0: `ToolDefinition` gains `openWorld` and `untrusted`. Both are optional,
+  so existing providers work unchanged.
+
 ## 0.18.0 - 2026-12-07
 
 ### Changed

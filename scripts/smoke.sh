@@ -95,6 +95,9 @@ rpc 1 initialize '{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo"
 	| jq -e '.result.serverInfo.name == "chorus" and .result.protocolVersion == "2025-11-25"' >/dev/null \
 	|| fail "initialize"
 echo "ok   initialize"
+rpc 1 initialize '{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}' \
+	| jq -e '.result.instructions | contains("untrusted")' >/dev/null || fail "initialize instructions must mention untrusted text"
+echo "ok   initialize instructions mention untrusted text"
 
 # Spec: mcp-endpoint, the stateless revision is not served; provider-contract, tools only.
 rpc 2 initialize '{"protocolVersion":"2026-07-28","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}' \
@@ -589,6 +592,10 @@ echo "ok   deck_delete_card, and the card is gone"
 
 # --- Talk provider (spec: talk-provider) ------------------------------------------------------
 occ chorus:grant:set spreed delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set spreed"
+rpc 3 tools/list '{}' | jq -e '[.result.tools[] | select(.name == "spreed_send_message" or .name == "spreed_list_conversations") | {(.name): .annotations.openWorldHint}] | add
+	| . == {"spreed_send_message": true, "spreed_list_conversations": false}' >/dev/null \
+	|| fail "spreed_send_message must be open-world, spreed_list_conversations not"
+echo "ok   spreed_send_message is open-world"
 # talk_api <method> <path> [curl args...]: Talk's OCS API, to set up what the tools do not do.
 talk_api() {
 	m=$1 p=$2
@@ -663,6 +670,10 @@ rpc 3 tools/list '{}' | jq -e '[.result.tools[] | select(.name == "news_mark_rea
 	| . == {"news_mark_read": false, "news_mark_all_read": true}' >/dev/null \
 	|| fail "news_mark_all_read must be destructive, news_mark_read not"
 echo "ok   news_mark_all_read is destructive, news_mark_read is not"
+rpc 3 tools/list '{}' | jq -e '[.result.tools[] | select(.name == "news_add_feed" or .name == "news_read_item")] | map({(.name): {open: .annotations.openWorldHint, untrusted: ._meta["chorus/untrusted"]}}) | add
+	| . == {"news_add_feed": {"open": true, "untrusted": ["title", "link", "lastUpdateError"]}, "news_read_item": {"open": false, "untrusted": ["title", "url", "author", "excerpt", "body"]}}' >/dev/null \
+	|| fail "news_add_feed must be open-world, and news_read_item must name its untrusted fields"
+echo "ok   news_add_feed is open-world; news_read_item names its untrusted fields"
 # news_add_feed subscribes to a two-item feed that this Nextcloud serves itself, from a public
 # share link. Nextcloud refuses to fetch local addresses
 # unless allow_local_remote_servers is set; the cleanup trap puts it back.
@@ -699,8 +710,8 @@ OLDER=$(printf '%s' "$ITEMS" | jq -r '.structuredContent.items[1].id // empty')
 [ -n "$NEWER" ] && [ -n "$OLDER" ] && [ "$NEWER" -gt "$OLDER" ] \
 	|| fail "news_list_items must list the two unread items, newest first: $ITEMS"
 FIRST=$(printf '%s' "$ITEMS" | jq -r '.structuredContent.items[] | select(.title == "First item") | .id')
-tool 112 news_read_item "{\"id\":$FIRST}" | jq -e '.structuredContent.body == "Hello world"' >/dev/null \
-	|| fail "news_read_item must return the body as plain text"
+tool 112 news_read_item "{\"id\":$FIRST}" | jq -e '.structuredContent.body == "Hello world" and (.content | length) == 2 and (.content[1].text | startswith("Untrusted: title, url, author, excerpt, body may hold text written by other people."))' >/dev/null \
+	|| fail "news_read_item must return the body as plain text, with the untrusted notice after it"
 echo "ok   news_list_items, newest first; news_read_item as plain text"
 
 tool 113 news_mark_read "{\"itemIds\":[$OLDER]}" | jq -e '.structuredContent.marked == 1' >/dev/null || fail "news_mark_read itemIds"

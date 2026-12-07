@@ -58,6 +58,7 @@ class ContactsToolProvider implements IToolProvider {
 				'list_address_books', 'List address books',
 				'List the user\'s address books, including address books shared with them, and whether each one is writable.',
 				$object([], []), readOnly: true,
+				untrusted: ['items[].name'],
 			),
 			new ToolDefinition(
 				'search', 'Search contacts',
@@ -68,6 +69,7 @@ class ContactsToolProvider implements IToolProvider {
 					'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => self::MAX_LIMIT, 'description' => 'At most this many contacts. Default 50.'],
 				], []),
 				readOnly: true,
+				untrusted: ['items[].name', 'items[].emails[]', 'items[].phones[]', 'items[].organization', 'items[].title', 'items[].note'],
 			),
 			new ToolDefinition(
 				'create_contact', 'Create a contact', 'Create a contact.',
@@ -78,6 +80,7 @@ class ContactsToolProvider implements IToolProvider {
 				'Change the given fields of a contact and keep the rest. An empty value removes a field.',
 				$object(['addressBook' => $addressBook, 'id' => $id] + $fields, ['addressBook', 'id']),
 				destructive: true, idempotent: true,
+				untrusted: ['name', 'emails[]', 'phones[]', 'organization', 'title', 'note'],
 			),
 			new ToolDefinition(
 				'delete_contact', 'Delete a contact',

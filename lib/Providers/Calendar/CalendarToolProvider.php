@@ -87,12 +87,14 @@ class CalendarToolProvider implements IToolProvider {
 				'list_calendars', 'List calendars',
 				'List the user\'s calendars, including calendars shared with them, and whether each one is writable.',
 				$object([], []), readOnly: true,
+				untrusted: ['items[].name'],
 			),
 			new ToolDefinition(
 				'list_events', 'List events',
 				'List the events that overlap a time range, sorted by start. Each occurrence of a recurring event is its own item, with the id of its series.',
 				$object(['from' => $time('Range start'), 'to' => $time('Range end'), 'calendar' => $calendar, 'query' => $query, 'limit' => $limit], ['from', 'to']),
 				readOnly: true,
+				untrusted: ['items[].summary', 'items[].location', 'items[].description'],
 			),
 			new ToolDefinition(
 				'create_event', 'Create an event',
@@ -101,21 +103,25 @@ class CalendarToolProvider implements IToolProvider {
 			),
 			new ToolDefinition(
 				'update_event', 'Update an event',
-				'Change the given fields of an event and keep the rest. An empty location or description removes it. For a recurring event, this changes the whole series.',
+				'Change the given fields of an event and keep the rest. An empty location or description removes it. For a recurring event, this changes the whole series. If you organise it and it has attendees, Nextcloud sends them the change, by email for external ones.',
 				$object(['calendar' => $calendar, 'id' => $eventId] + $eventFields, ['calendar', 'id']),
 				destructive: true, idempotent: true,
+				openWorld: true,
+				untrusted: ['summary', 'location', 'description'],
 			),
 			new ToolDefinition(
 				'delete_event', 'Delete an event',
-				'Delete an event, or a whole recurring series. It moves to the calendar trash bin.',
+				'Delete an event, or a whole recurring series. It moves to the calendar trash bin. If the event has attendees, Nextcloud sends them a cancellation, by email for external ones; for an invitation, the organiser gets your decline.',
 				$object(['calendar' => $calendar, 'id' => $eventId], ['calendar', 'id']),
 				destructive: true,
+				openWorld: true,
 			),
 			new ToolDefinition(
 				'list_tasks', 'List tasks',
 				'List tasks (to-dos), open ones only unless includeCompleted is true.',
 				$object(['calendar' => $calendar, 'query' => $query, 'includeCompleted' => ['type' => 'boolean', 'description' => 'Also list completed tasks.'], 'limit' => $limit], []),
 				readOnly: true,
+				untrusted: ['items[].summary', 'items[].description'],
 			),
 			new ToolDefinition(
 				'create_task', 'Create a task',
@@ -124,15 +130,18 @@ class CalendarToolProvider implements IToolProvider {
 			),
 			new ToolDefinition(
 				'update_task', 'Update a task',
-				'Change the given fields of a task and keep the rest. Set completed to true to complete it, false to reopen it.',
+				'Change the given fields of a task and keep the rest. Set completed to true to complete it, false to reopen it. If the task has attendees, Nextcloud sends them the change.',
 				$object(['calendar' => $calendar, 'id' => $taskId] + $taskFields + ['completed' => ['type' => 'boolean', 'description' => 'Whether the task is done.']], ['calendar', 'id']),
 				destructive: true, idempotent: true,
+				openWorld: true,
+				untrusted: ['summary', 'description'],
 			),
 			new ToolDefinition(
 				'delete_task', 'Delete a task',
-				'Delete a task. It moves to the calendar trash bin.',
+				'Delete a task. It moves to the calendar trash bin. If the task has attendees, Nextcloud sends them a cancellation.',
 				$object(['calendar' => $calendar, 'id' => $taskId], ['calendar', 'id']),
 				destructive: true,
+				openWorld: true,
 			),
 		];
 	}

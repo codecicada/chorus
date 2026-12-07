@@ -390,4 +390,25 @@ class CalendarToolProviderTest extends TestCase {
 		$this->assertRefused('Not found: task e1.ics', 'delete_task', ['calendar' => 'personal', 'id' => 'e1.ics']);
 		$this->assertRefused('Not found: event gone.ics', 'delete_event', ['calendar' => 'personal', 'id' => 'gone.ics']);
 	}
+
+	/**
+	 * Requirements: Bundled tools mark text by other people, and Open-world hints of bundled tools (security-model).
+	 */
+	public function testMarksUntrustedFieldsAndOpenWorldTools(): void {
+		$marks = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if ($tool->openWorld || $tool->untrusted !== []) {
+				$marks[$tool->name] = [$tool->openWorld, $tool->untrusted];
+			}
+		}
+		$this->assertSame([
+			'list_calendars' => [false, ['items[].name']],
+			'list_events' => [false, ['items[].summary', 'items[].location', 'items[].description']],
+			'update_event' => [true, ['summary', 'location', 'description']],
+			'delete_event' => [true, []],
+			'list_tasks' => [false, ['items[].summary', 'items[].description']],
+			'update_task' => [true, ['summary', 'description']],
+			'delete_task' => [true, []],
+		], $marks);
+	}
 }

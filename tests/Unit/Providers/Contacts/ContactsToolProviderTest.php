@@ -210,4 +210,21 @@ class ContactsToolProviderTest extends TestCase {
 		$this->books['own']->expects($this->once())->method('delete')->with(7)->willReturn(true);
 		$this->assertSame(['deleted' => 'ada.vcf'], $this->call('delete_contact', ['addressBook' => 'own', 'id' => 'ada.vcf'])['structuredContent']);
 	}
+
+	/**
+	 * Requirements: Bundled tools mark text by other people, and Open-world hints of bundled tools (security-model).
+	 */
+	public function testMarksUntrustedFieldsAndOpenWorldTools(): void {
+		$marks = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if ($tool->openWorld || $tool->untrusted !== []) {
+				$marks[$tool->name] = [$tool->openWorld, $tool->untrusted];
+			}
+		}
+		$this->assertSame([
+			'list_address_books' => [false, ['items[].name']],
+			'search' => [false, ['items[].name', 'items[].emails[]', 'items[].phones[]', 'items[].organization', 'items[].title', 'items[].note']],
+			'update_contact' => [false, ['name', 'emails[]', 'phones[]', 'organization', 'title', 'note']],
+		], $marks);
+	}
 }

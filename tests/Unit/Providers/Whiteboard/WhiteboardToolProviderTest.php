@@ -371,4 +371,20 @@ class WhiteboardToolProviderTest extends TestCase {
 		$this->assertSame(['elements', 'files', 'scrollToContent'], array_keys($board));
 		$this->assertSame(['gen1'], array_column($board['elements'], 'id'));
 	}
+
+	/**
+	 * Requirements: Bundled tools mark text by other people, and Open-world hints of bundled tools (security-model).
+	 */
+	public function testMarksUntrustedFieldsAndOpenWorldTools(): void {
+		$marks = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if ($tool->openWorld || $tool->untrusted !== []) {
+				$marks[$tool->name] = [$tool->openWorld, $tool->untrusted];
+			}
+		}
+		$this->assertSame([
+			'list' => [false, ['items[].path']],
+			'read' => [false, ['elements[].text', 'elements[].label']],
+		], $marks);
+	}
 }

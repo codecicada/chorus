@@ -61,12 +61,13 @@ class DeckToolProvider implements IToolProvider {
 		$userId = ['type' => 'string', 'minLength' => 1, 'maxLength' => 64, 'description' => 'Nextcloud user id, for example from a card\'s assignedUsers.'];
 
 		return [
-			new ToolDefinition('list_boards', 'List boards', 'List the user\'s Deck boards.', $object([], []), readOnly: true),
+			new ToolDefinition('list_boards', 'List boards', 'List the user\'s Deck boards.', $object([], []), readOnly: true, untrusted: ['items[].title']),
 			new ToolDefinition(
 				'list_cards', 'List cards',
 				'List the stacks (columns) of a board in order, each with its cards. Archived cards are left out.',
 				$object(['boardId' => $id('Board id from deck_list_boards.')], ['boardId']),
 				readOnly: true,
+				untrusted: ['items[].title', 'items[].cards[].title', 'items[].cards[].description', 'items[].cards[].labels[]'],
 			),
 			new ToolDefinition(
 				'create_card', 'Create a card', 'Add a card to the top of a stack.',
@@ -89,10 +90,12 @@ class DeckToolProvider implements IToolProvider {
 					'archived' => ['type' => 'boolean', 'description' => 'Whether the card is archived.'],
 				], ['id']),
 				destructive: true, idempotent: true,
+				untrusted: ['title', 'description', 'labels[]'],
 			),
 			new ToolDefinition(
 				'move_card', 'Move a card', 'Move a card to a stack, at a position (0 is the top).',
 				$object(['id' => $cardId, 'stackId' => $stackId, 'order' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Position in the stack. Default 0, the top.']], ['id', 'stackId']),
+				untrusted: ['title', 'description', 'labels[]'],
 			),
 			new ToolDefinition(
 				'delete_card', 'Delete a card', 'Delete a card. Deck keeps deleted cards for a while and can restore them.',
@@ -103,6 +106,7 @@ class DeckToolProvider implements IToolProvider {
 				'list_comments', 'List card comments', 'List the comments on a card, newest first.',
 				$object(['cardId' => $cardId, 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200, 'description' => 'At most this many comments. Default 50.']], ['cardId']),
 				readOnly: true,
+				untrusted: ['items[].message', 'items[].authorName'],
 			),
 			new ToolDefinition(
 				'add_comment', 'Comment on a card', 'Add a comment to a card. Mention someone with @ and their user id.',
@@ -111,6 +115,7 @@ class DeckToolProvider implements IToolProvider {
 					'message' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 1000, 'description' => 'The comment, in plain text.'],
 					'replyTo' => $id('Id of the comment this one answers.'),
 				], ['cardId', 'message']),
+				openWorld: true,
 			),
 			new ToolDefinition(
 				'update_comment', 'Edit a comment', 'Replace the text of a comment. Only its author can.',
@@ -120,6 +125,7 @@ class DeckToolProvider implements IToolProvider {
 					'message' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 1000, 'description' => 'The new text.'],
 				], ['cardId', 'commentId', 'message']),
 				destructive: true, idempotent: true,
+				openWorld: true,
 			),
 			new ToolDefinition(
 				'delete_comment', 'Delete a comment', 'Delete a comment. Only its author can.',
@@ -131,12 +137,15 @@ class DeckToolProvider implements IToolProvider {
 				'Assign a user to a card. The user must be able to reach the board; Deck notifies them. Assigning someone already assigned changes nothing.',
 				$object(['cardId' => $cardId, 'userId' => $userId], ['cardId', 'userId']),
 				idempotent: true,
+				openWorld: true,
+				untrusted: ['title', 'description', 'labels[]'],
 			),
 			new ToolDefinition(
 				'unassign_user', 'Remove a user from a card',
 				'Remove a user\'s assignment from a card. Removing someone not assigned changes nothing.',
 				$object(['cardId' => $cardId, 'userId' => $userId], ['cardId', 'userId']),
 				idempotent: true,
+				untrusted: ['title', 'description', 'labels[]'],
 			),
 		];
 	}

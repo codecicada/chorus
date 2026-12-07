@@ -50,8 +50,8 @@ class FilesToolProvider implements IToolProvider {
 		$pathOnly = ['type' => 'object', 'properties' => ['path' => $path], 'required' => ['path']];
 
 		return [
-			new ToolDefinition('list', 'List a folder', 'List the files and folders in one folder.', $pathOnly, readOnly: true),
-			new ToolDefinition('read', 'Read a text file', 'Read a UTF-8 text file of at most 1 MiB.', $pathOnly, readOnly: true),
+			new ToolDefinition('list', 'List a folder', 'List the files and folders in one folder.', $pathOnly, readOnly: true, untrusted: ['items[].name']),
+			new ToolDefinition('read', 'Read a text file', 'Read a UTF-8 text file of at most 1 MiB.', $pathOnly, readOnly: true, untrusted: ['*']),
 			new ToolDefinition(
 				'write',
 				'Write a text file',
@@ -90,6 +90,7 @@ class FilesToolProvider implements IToolProvider {
 					],
 				],
 				readOnly: true,
+				untrusted: ['items[].name', 'items[].path'],
 			),
 		];
 	}

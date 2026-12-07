@@ -272,4 +272,23 @@ class CollectivesToolProviderTest extends TestCase {
 		$this->pages->method('findAll')->willThrowException(new MissingDependencyException('circles'));
 		$this->assertRefused('Collectives needs the Teams app (circles), which is not enabled', 'list_pages', ['collectiveId' => 3]);
 	}
+
+	/**
+	 * Requirements: Bundled tools mark text by other people, and Open-world hints of bundled tools (security-model).
+	 */
+	public function testMarksUntrustedFieldsAndOpenWorldTools(): void {
+		$marks = [];
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if ($tool->openWorld || $tool->untrusted !== []) {
+				$marks[$tool->name] = [$tool->openWorld, $tool->untrusted];
+			}
+		}
+		$this->assertSame([
+			'list_collectives' => [false, ['items[].name', 'items[].emoji']],
+			'list_pages' => [false, ['items[].title', 'items[].emoji', 'items[].lastUser']],
+			'read_page' => [false, ['title', 'emoji', 'lastUser', 'content']],
+			'create_page' => [true, []],
+			'update_page' => [true, []],
+		], $marks);
+	}
 }

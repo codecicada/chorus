@@ -53,17 +53,19 @@ class CollectivesToolProvider implements IToolProvider {
 		$object = static fn (array $properties, array $required): array => ['type' => 'object', 'properties' => $properties, 'required' => $required];
 
 		return [
-			new ToolDefinition('list_collectives', 'List collectives', 'List the collectives the user is a member of, and whether the user may edit each.', $object([], []), readOnly: true),
+			new ToolDefinition('list_collectives', 'List collectives', 'List the collectives the user is a member of, and whether the user may edit each.', $object([], []), readOnly: true, untrusted: ['items[].name', 'items[].emoji']),
 			new ToolDefinition(
 				'list_pages', 'List pages',
 				'List the pages of a collective. The landing page has parentId 0; other pages name their parent page. Pass query to keep pages whose title contains it.',
 				$object(['collectiveId' => $collectiveId, 'query' => ['type' => 'string', 'minLength' => 1, 'description' => 'Part of a page title, any case.']], ['collectiveId']),
 				readOnly: true,
+				untrusted: ['items[].title', 'items[].emoji', 'items[].lastUser'],
 			),
 			new ToolDefinition(
 				'read_page', 'Read a page', 'Read a page\'s Markdown, with the etag that collectives_update_page needs.',
 				$object(['collectiveId' => $collectiveId, 'pageId' => $pageId], ['collectiveId', 'pageId']),
 				readOnly: true,
+				untrusted: ['title', 'emoji', 'lastUser', 'content'],
 			),
 			new ToolDefinition(
 				'create_page', 'Create a page', 'Create a page in a collective, under the landing page or under parentId, optionally with Markdown content.',
@@ -73,12 +75,14 @@ class CollectivesToolProvider implements IToolProvider {
 					'parentId' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Id of the parent page. Default: the landing page.'],
 					'content' => $content,
 				], ['collectiveId', 'title']),
+				openWorld: true,
 			),
 			new ToolDefinition(
 				'update_page', 'Update a page',
 				'Replace the whole content of a page. Needs the etag from collectives_read_page. If someone is editing the page, their editor asks them to resolve the change.',
 				$object(['collectiveId' => $collectiveId, 'pageId' => $pageId, 'etag' => ['type' => 'string', 'minLength' => 1, 'description' => 'The etag from collectives_read_page.'], 'content' => $content], ['collectiveId', 'pageId', 'etag', 'content']),
 				destructive: true, idempotent: true,
+				openWorld: true,
 			),
 		];
 	}
