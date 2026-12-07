@@ -17,7 +17,10 @@ use OCA\Chorus\Tools\SchemaValidator;
 use OCA\Talk\Chat\ChatManager;
 use OCA\Talk\Chat\MessageParser;
 use OCA\Talk\Chat\Notifier;
+use OCA\Talk\Chat\ReactionManager;
 use OCA\Talk\Exceptions\ParticipantNotFoundException;
+use OCA\Talk\Exceptions\ReactionAlreadyExistsException;
+use OCA\Talk\Exceptions\ReactionNotSupportedException;
 use OCA\Talk\Exceptions\RoomNotFoundException;
 use OCA\Talk\Manager;
 use OCA\Talk\Model\Attendee;
@@ -32,10 +35,12 @@ use OCP\Comments\IComment;
 use OCP\Comments\MessageTooLongException;
 use OCP\Comments\NotFoundException;
 use OCP\IDateTimeZone;
+use OCP\IEmojiHelper;
 use OCP\IL10N;
 use OCP\IUser;
 use OCP\L10N\IFactory;
 use OCP\Share\Exceptions\ShareNotFound;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -48,6 +53,7 @@ class TalkToolProviderTest extends TestCase {
 	private ChatManager&MockObject $chat;
 	private MessageParser&MockObject $parser;
 	private Notifier&MockObject $notifier;
+	private ReactionManager&MockObject $reactions;
 	private TalkToolProvider $provider;
 	private ToolContext $context;
 	private string $userZone = 'UTC';
@@ -62,6 +68,9 @@ class TalkToolProviderTest extends TestCase {
 		$this->parser = $this->createMock(MessageParser::class);
 		$this->parser->method('createMessage')->willReturnCallback(fn (Room $room, ?Participant $participant, IComment $comment): Message => $this->messages[$comment->getId()]);
 		$this->notifier = $this->createMock(Notifier::class);
+		$this->reactions = $this->createMock(ReactionManager::class);
+		$emoji = $this->createMock(IEmojiHelper::class);
+		$emoji->method('isValidSingleEmoji')->willReturnCallback(static fn (string $s): bool => in_array($s, ['👍', '🎉'], true));
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getDateTime')->willReturnCallback(static fn (): \DateTime => new \DateTime(self::NOW));
 		$zone = $this->createMock(IDateTimeZone::class);
@@ -71,7 +80,7 @@ class TalkToolProviderTest extends TestCase {
 		$user = $this->createMock(IUser::class);
 		$user->method('getUID')->willReturn('alice');
 		$this->context = new ToolContext($user);
-		$this->provider = new TalkToolProvider($this->manager, $this->participants, $this->rooms, $this->chat, $this->parser, $this->notifier, $time, $zone, $l10n);
+		$this->provider = new TalkToolProvider($this->manager, $this->participants, $this->rooms, $this->chat, $this->parser, $this->notifier, $this->reactions, $emoji, $time, $zone, $l10n);
 	}
 
 	private function room(string $token = 'abc', int $type = Room::TYPE_GROUP, string $name = 'Team', int $readOnly = Room::READ_WRITE, int $lobby = Webinary::LOBBY_NONE, bool $federated = false, int $lastMessageId = 9, ?string $lastActivity = null): Room&MockObject {
@@ -91,6 +100,7 @@ class TalkToolProviderTest extends TestCase {
 		$attendee = $this->createMock(Attendee::class);
 		$attendee->method('getActorType')->willReturn(Attendee::ACTOR_USERS);
 		$attendee->method('getActorId')->willReturn('alice');
+		$attendee->method('getDisplayName')->willReturn('Alice');
 		$attendee->method('getLastReadMessage')->willReturn($lastRead);
 		$attendee->method('getLastMentionMessage')->willReturn($lastMention);
 		$participant = $this->createMock(Participant::class);
@@ -105,7 +115,7 @@ class TalkToolProviderTest extends TestCase {
 	 *
 	 * @param array<string, array<string, mixed>> $parameters
 	 */
-	private function comment(int $id, string $text = 'Hello', string $author = 'alice', string $verb = ChatManager::VERB_MESSAGE, int $parent = 0, string $created = '2026-12-01T11:00:00+00:00', string $type = 'comment', bool $visible = true, ?string $expires = null, array $parameters = [], string $actorType = Attendee::ACTOR_USERS, bool $replyable = true): IComment&MockObject {
+	private function comment(int $id, string $text = 'Hello', string $author = 'alice', string $verb = ChatManager::VERB_MESSAGE, int $parent = 0, string $created = '2026-12-01T11:00:00+00:00', string $type = 'comment', bool $visible = true, ?string $expires = null, array $parameters = [], string $actorType = Attendee::ACTOR_USERS, bool $replyable = true, array $reactions = []): IComment&MockObject {
 		$comment = $this->createMock(IComment::class);
 		$comment->method('getId')->willReturn((string)$id);
 		$comment->method('getActorType')->willReturn($actorType);
@@ -113,6 +123,7 @@ class TalkToolProviderTest extends TestCase {
 		$comment->method('getVerb')->willReturn($verb);
 		$comment->method('getParentId')->willReturn((string)$parent);
 		$comment->method('getCreationDateTime')->willReturn(new \DateTime($created));
+		$comment->method('getReactions')->willReturn($reactions);
 		$message = $this->createMock(Message::class);
 		$message->method('getComment')->willReturn($comment);
 		$message->method('getMessage')->willReturn($text);
@@ -163,7 +174,7 @@ class TalkToolProviderTest extends TestCase {
 		}
 	}
 
-	public function testPublishesSixToolsWithHonestHints(): void {
+	public function testPublishesMessageAndReactionToolsWithHonestHints(): void {
 		$hints = [];
 		foreach ($this->provider->getTools($this->context) as $tool) {
 			$hints[$tool->name] = [$tool->readOnly, $tool->destructive, $tool->idempotent];
@@ -175,7 +186,14 @@ class TalkToolProviderTest extends TestCase {
 			'mark_as_read' => [false, false, true],
 			'edit_message' => [false, true, true],
 			'delete_message' => [false, true, false],
+			'add_reaction' => [false, false, true],
+			'remove_reaction' => [false, false, false],
 		], $hints);
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if (str_ends_with($tool->name, '_reaction')) {
+				$this->assertTrue($tool->openWorld, $tool->name);
+			}
+		}
 	}
 
 	public function testAWriteGrantAllowsReadingSendingAndMarkingRead(): void {
@@ -185,7 +203,7 @@ class TalkToolProviderTest extends TestCase {
 				$allowed[] = $tool->name;
 			}
 		}
-		$this->assertSame(['list_conversations', 'list_messages', 'send_message', 'mark_as_read'], $allowed);
+		$this->assertSame(['list_conversations', 'list_messages', 'send_message', 'mark_as_read', 'add_reaction', 'remove_reaction'], $allowed);
 	}
 
 	public function testMessageToolsRequireAToken(): void {
@@ -250,9 +268,9 @@ class TalkToolProviderTest extends TestCase {
 		]);
 		$this->participants->expects($this->never())->method('updateLastReadMessage');
 
-		$this->assertSame(['items' => [
-			['id' => 1, 'author' => 'alice', 'authorName' => 'Alice', 'message' => 'Hello', 'created' => '2026-12-01T06:00:00-05:00', 'replyTo' => null],
-			['id' => 5, 'author' => 'bob', 'authorName' => 'Bob', 'message' => 'Hi @Alice, see plan.md', 'created' => '2026-12-01T06:30:00-05:00', 'replyTo' => 1],
+		$this->assertEquals(['items' => [
+			['id' => 1, 'author' => 'alice', 'authorName' => 'Alice', 'message' => 'Hello', 'created' => '2026-12-01T06:00:00-05:00', 'replyTo' => null, 'reactions' => new \stdClass(), 'myReactions' => []],
+			['id' => 5, 'author' => 'bob', 'authorName' => 'Bob', 'message' => 'Hi @Alice, see plan.md', 'created' => '2026-12-01T06:30:00-05:00', 'replyTo' => 1, 'reactions' => new \stdClass(), 'myReactions' => []],
 		]], $this->call('list_messages', ['token' => 'abc'])['structuredContent']);
 	}
 
@@ -287,8 +305,8 @@ class TalkToolProviderTest extends TestCase {
 		$this->chat->expects($this->once())->method('sendMessage')
 			->with($room, $participant, Attendee::ACTOR_USERS, 'alice', 'Hello from Chorus', $this->isInstanceOf(\DateTime::class), null)
 			->willReturn($this->comment(10, 'Hello from Chorus'));
-		$this->assertSame(
-			['id' => 10, 'author' => 'alice', 'authorName' => 'Alice', 'message' => 'Hello from Chorus', 'created' => '2026-12-01T11:00:00+00:00', 'replyTo' => null],
+		$this->assertEquals(
+			['id' => 10, 'author' => 'alice', 'authorName' => 'Alice', 'message' => 'Hello from Chorus', 'created' => '2026-12-01T11:00:00+00:00', 'replyTo' => null, 'reactions' => new \stdClass(), 'myReactions' => []],
 			$this->call('send_message', ['token' => 'abc', 'message' => 'Hello from Chorus'])['structuredContent'],
 		);
 	}
@@ -444,6 +462,139 @@ class TalkToolProviderTest extends TestCase {
 			'mark_as_read' => [false, ['name']],
 			'edit_message' => [true, ['message', 'authorName']],
 			'delete_message' => [true, []],
+			'add_reaction' => [true, ['message', 'authorName']],
+			'remove_reaction' => [true, ['message', 'authorName']],
 		], $marks);
+	}
+
+	private function reacting(?Room $room = null, int $permissions = Attendee::PERMISSIONS_CHAT | Attendee::PERMISSIONS_REACT, bool $moderator = false): Participant {
+		return $this->open($room ?? $this->room(), $this->participant($moderator, $permissions));
+	}
+
+	public function testListMessagesShowsReactions(): void {
+		$participant = $this->open($this->room());
+		$this->chat->method('getHistory')->willReturn([
+			$this->comment(5, 'Ship it', 'bob', reactions: ['👍' => 2, '🎉' => 1]),
+			$this->comment(4, 'Hello'),
+		]);
+		$this->reactions->expects($this->once())->method('getReactionsByActorForMessages')
+			->with($participant, [5, 4])->willReturn([5 => ['👍']]);
+
+		$items = $this->call('list_messages', ['token' => 'abc'])['structuredContent']['items'];
+		$this->assertEquals([new \stdClass(), (object)['👍' => 2, '🎉' => 1]], array_column($items, 'reactions'));
+		$this->assertSame([[], ['👍']], array_column($items, 'myReactions'));
+		$this->assertSame('{"👍":2,"🎉":1}', json_encode($items[1]['reactions'], JSON_UNESCAPED_UNICODE));
+		$this->assertSame('{}', json_encode($items[0]['reactions']));
+	}
+
+	public function testAddReaction(): void {
+		$room = $this->room();
+		$this->reacting($room);
+		$this->chat->method('getComment')->with($room, '7')->willReturnOnConsecutiveCalls(
+			$this->comment(7, 'Ship it', 'bob'),
+			$this->comment(7, 'Ship it', 'bob', reactions: ['👍' => 1]),
+		);
+		$this->reactions->expects($this->once())->method('addReactionMessage')
+			->with($room, Attendee::ACTOR_USERS, 'alice', 'Alice', 7, '👍');
+		$this->reactions->method('getReactionsByActorForMessages')->willReturn([7 => ['👍']]);
+
+		$result = $this->call('add_reaction', ['token' => 'abc', 'messageId' => 7, 'reaction' => '👍'])['structuredContent'];
+		$this->assertSame(7, $result['id']);
+		$this->assertEquals((object)['👍' => 1], $result['reactions']);
+		$this->assertSame(['👍'], $result['myReactions']);
+	}
+
+	public function testAddingAReactionTwiceChangesNothing(): void {
+		$this->reacting();
+		$this->chat->method('getComment')->willReturn($this->comment(7, 'Ship it', 'bob', reactions: ['👍' => 1]));
+		$this->reactions->method('addReactionMessage')->willThrowException(new ReactionAlreadyExistsException());
+		$this->reactions->method('getReactionsByActorForMessages')->willReturn([7 => ['👍']]);
+
+		$result = $this->call('add_reaction', ['token' => 'abc', 'messageId' => 7, 'reaction' => '👍']);
+		$this->assertFalse($result['isError'] ?? false);
+		$this->assertEquals((object)['👍' => 1], $result['structuredContent']['reactions']);
+	}
+
+	public function testRemoveReaction(): void {
+		$room = $this->room();
+		$this->reacting($room);
+		$this->chat->method('getComment')->willReturn($this->comment(7, 'Ship it', 'bob'));
+		$this->reactions->expects($this->once())->method('deleteReactionMessage')
+			->with($room, Attendee::ACTOR_USERS, 'alice', 'Alice', 7, '👍');
+
+		$result = $this->call('remove_reaction', ['token' => 'abc', 'messageId' => 7, 'reaction' => '👍'])['structuredContent'];
+		$this->assertSame([], $result['myReactions']);
+		$this->assertEquals(new \stdClass(), $result['reactions']);
+	}
+
+	public function testRemovingAReactionNotGiven(): void {
+		$this->reacting();
+		$this->chat->method('getComment')->willReturn($this->comment(7, 'Ship it', 'bob'));
+		$this->reactions->method('deleteReactionMessage')->willThrowException(new NotFoundException());
+		$this->assertRefused('Not found: reaction 🎉 on message 7', 'remove_reaction', ['token' => 'abc', 'messageId' => 7, 'reaction' => '🎉']);
+	}
+
+	/**
+	 * @return array<string, array{string, \Closure(self): void}>
+	 */
+	public static function refusedReactions(): array {
+		return [
+			'read-only' => ['Read-only: conversation abc', static function (self $t): void {
+				$t->reacting($t->room(readOnly: Room::READ_ONLY));
+			}],
+			'changelog' => ['Read-only: conversation abc', static function (self $t): void {
+				$t->reacting($t->room(type: Room::TYPE_CHANGELOG));
+			}],
+			'lobby' => ['Not permitted: conversation abc', static function (self $t): void {
+				$t->reacting($t->room(lobby: Webinary::LOBBY_NON_MODERATORS));
+			}],
+			'no react permission' => ['Not permitted: conversation abc', static function (self $t): void {
+				$t->reacting(permissions: Attendee::PERMISSIONS_CHAT);
+			}],
+			'unknown message' => ['Not found: message 7', static function (self $t): void {
+				$t->reacting();
+				$t->chat->method('getComment')->willThrowException(new NotFoundException());
+			}],
+			'system message' => ['Not a chat message: 7', static function (self $t): void {
+				$t->reacting();
+				$t->chat->method('getComment')->willReturn($t->comment(7, 'Bob joined', 'bob', verb: 'system'));
+			}],
+			'deleted message' => ['Not a chat message: 7', static function (self $t): void {
+				$t->reacting();
+				$t->chat->method('getComment')->willReturn($t->comment(7, 'gone', verb: ChatManager::VERB_MESSAGE_DELETED));
+			}],
+			'not an emoji' => ['Not a single emoji: ok', static function (self $t): void {
+				$t->reacting();
+				$t->chat->method('getComment')->willReturn($t->comment(7, 'Ship it', 'bob'));
+			}],
+		];
+	}
+
+	/** @param \Closure(self): void $given */
+	#[DataProvider('refusedReactions')]
+	public function testReactionsFollowTalksRules(string $error, \Closure $given): void {
+		$given($this);
+		$this->reactions->expects($this->never())->method('addReactionMessage');
+		$this->reactions->expects($this->never())->method('deleteReactionMessage');
+		$reaction = $error === 'Not a single emoji: ok' ? 'ok' : '👍';
+		foreach (['add_reaction', 'remove_reaction'] as $tool) {
+			$this->assertRefused($error, $tool, ['token' => 'abc', 'messageId' => 7, 'reaction' => $reaction]);
+		}
+	}
+
+	public function testReactionsNotSupportedByTheDatabase(): void {
+		$this->reacting();
+		$this->chat->method('getComment')->willReturn($this->comment(7, 'Ship it', 'bob'));
+		$this->reactions->method('addReactionMessage')->willThrowException(new ReactionNotSupportedException());
+		$this->assertRefused('Not supported: reactions', 'add_reaction', ['token' => 'abc', 'messageId' => 7, 'reaction' => '👍']);
+	}
+
+	public function testReactionIsAtMost32Characters(): void {
+		$validator = new SchemaValidator();
+		foreach ($this->provider->getTools($this->context) as $tool) {
+			if (str_ends_with($tool->name, '_reaction')) {
+				$this->assertSame('reaction must be at most 32 characters long', $validator->validate($tool->inputSchema, ['token' => 'abc', 'messageId' => 7, 'reaction' => str_repeat('a', 33)]), $tool->name);
+			}
+		}
 	}
 }

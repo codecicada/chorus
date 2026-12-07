@@ -5,6 +5,12 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Talk reactions: `spreed_add_reaction` and `spreed_remove_reaction` react to a chat message with
+  one emoji, or take the user's own reaction back, with Talk's react permission, read-only and
+  lobby rules. Every returned message gains `reactions` (emoji to count) and `myReactions`.
+
 ### Security
 
 - Whiteboard element `id`, `from` and `to` accept at most 255 characters, like the 4096 limit on

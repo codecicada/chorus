@@ -67,6 +67,8 @@ class BundledHintsTest extends TestCase {
 		'spreed_mark_as_read' => [false, false, true, false],
 		'spreed_edit_message' => [false, true, true, true],
 		'spreed_delete_message' => [false, true, false, true],
+		'spreed_add_reaction' => [false, false, true, true],
+		'spreed_remove_reaction' => [false, false, false, true],
 		'news_list_feeds' => [true, false, false, false],
 		'news_list_items' => [true, false, false, false],
 		'news_read_item' => [true, false, false, false],

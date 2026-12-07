@@ -731,6 +731,31 @@ tool 97 spreed_mark_as_read "{\"token\":\"$TALK_TOKEN\"}" | jq -e '.structuredCo
 	|| fail "spreed_mark_as_read must leave no unread message"
 echo "ok   spreed_mark_as_read"
 
+# Reactions (spec: talk-provider, "Add a reaction", "Remove a reaction" and "Reactions follow Talk's rules").
+REACT="{\"token\":\"$TALK_TOKEN\",\"messageId\":$MSG_ID,\"reaction\":\"👍\"}"
+tool 710 spreed_add_reaction "$REACT" \
+	| jq -e --argjson m "$MSG_ID" '.structuredContent.id == $m and .structuredContent.reactions == {"👍": 1} and .structuredContent.myReactions == ["👍"]' >/dev/null \
+	|| fail "spreed_add_reaction must return the message with the reaction"
+tool 711 spreed_add_reaction "$REACT" | jq -e '.structuredContent.reactions == {"👍": 1}' >/dev/null \
+	|| fail "reacting twice with the same emoji must change nothing"
+tool 712 spreed_list_messages "{\"token\":\"$TALK_TOKEN\"}" \
+	| jq -e --argjson a "$MSG_ID" --argjson b "$REPLY_ID" '.structuredContent.items
+		| (map(select(.id == $a))[0] | .reactions == {"👍": 1} and .myReactions == ["👍"])
+		and (map(select(.id == $b))[0] | .reactions == {} and .myReactions == [])' >/dev/null \
+	|| fail "spreed_list_messages must show reactions, and {} and [] without any"
+tool 713 spreed_remove_reaction "$REACT" | jq -e '.structuredContent.reactions == {} and .structuredContent.myReactions == []' >/dev/null \
+	|| fail "spreed_remove_reaction must take the reaction back"
+tool 714 spreed_remove_reaction "$REACT" \
+	| jq -e --arg t "Not found: reaction 👍 on message $MSG_ID" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "removing a reaction not given must give Not found"
+tool 715 spreed_add_reaction "{\"token\":\"$TALK_TOKEN\",\"messageId\":$MSG_ID,\"reaction\":\"ok\"}" \
+	| jq -e '.isError == true and .content[0].text == "Not a single emoji: ok"' >/dev/null \
+	|| fail "spreed_add_reaction must refuse a reaction that is not one emoji"
+tool 716 spreed_add_reaction "{\"token\":\"$TALK_TOKEN\",\"messageId\":$SYSTEM_ID,\"reaction\":\"👍\"}" \
+	| jq -e --arg t "Not a chat message: $SYSTEM_ID" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "spreed_add_reaction must refuse a system message"
+echo "ok   spreed_add_reaction and spreed_remove_reaction, as Talk"
+
 tool 98 spreed_delete_message "{\"token\":\"$TALK_TOKEN\",\"messageId\":$REPLY_ID}" \
 	| jq -e --argjson m "$REPLY_ID" '.structuredContent.deleted == $m' >/dev/null || fail "spreed_delete_message"
 tool 99 spreed_list_messages "{\"token\":\"$TALK_TOKEN\"}" | jq -e --argjson a "$MSG_ID" '.structuredContent.items | map(.id) == [$a]' >/dev/null \

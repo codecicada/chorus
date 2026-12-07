@@ -19,7 +19,11 @@ use OCA\Chorus\Provider\ToolResult;
 use OCA\Talk\Chat\ChatManager;
 use OCA\Talk\Chat\MessageParser;
 use OCA\Talk\Chat\Notifier;
+use OCA\Talk\Chat\ReactionManager;
 use OCA\Talk\Exceptions\ParticipantNotFoundException;
+use OCA\Talk\Exceptions\ReactionAlreadyExistsException;
+use OCA\Talk\Exceptions\ReactionNotSupportedException;
+use OCA\Talk\Exceptions\ReactionOutOfContextException;
 use OCA\Talk\Exceptions\RoomNotFoundException;
 use OCA\Talk\Manager;
 use OCA\Talk\Model\Attendee;
@@ -34,6 +38,7 @@ use OCP\Comments\IComment;
 use OCP\Comments\MessageTooLongException;
 use OCP\Comments\NotFoundException;
 use OCP\IDateTimeZone;
+use OCP\IEmojiHelper;
 use OCP\IL10N;
 use OCP\L10N\IFactory;
 use OCP\Share\Exceptions\ShareNotFound;
@@ -43,7 +48,8 @@ use OCP\Share\Exceptions\ShareNotFound;
  *
  * OCP\Talk only creates and deletes conversations, so this calls Talk's internal
  * OCA\Talk\Manager, Service\ParticipantService, Service\RoomService, Chat\ChatManager,
- * Chat\MessageParser and Chat\Notifier (written against Talk 24.0.8, checked on 25.0.8).
+ * Chat\MessageParser, Chat\Notifier and Chat\ReactionManager (written against Talk 24.0.8,
+ * checked on 25.0.8).
  * ChatManager checks nothing itself: Talk's InjectionMiddleware and ChatController check
  * participation, read-only rooms, the chat permission, the lobby and who may change a message, so
  * this provider makes the same checks. Chorus builds it only for users with Talk enabled, so these
@@ -68,6 +74,8 @@ class TalkToolProvider implements IToolProvider {
 		private ChatManager $chat,
 		private MessageParser $parser,
 		private Notifier $notifier,
+		private ReactionManager $reactions,
+		private IEmojiHelper $emoji,
 		private ITimeFactory $time,
 		private IDateTimeZone $dateTimeZone,
 		private IFactory $l10n,
@@ -78,6 +86,7 @@ class TalkToolProvider implements IToolProvider {
 		$token = ['type' => 'string', 'minLength' => 1, 'description' => 'Conversation token from spreed_list_conversations.'];
 		$messageId = ['type' => 'integer', 'minimum' => 1, 'description' => 'Message id from spreed_list_messages.'];
 		$message = ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MAX_LENGTH, 'description' => 'The message, in plain text or Markdown. Mention someone with @ and their user id.'];
+		$reaction = ['type' => 'string', 'minLength' => 1, 'maxLength' => 32, 'description' => 'One emoji, for example 👍.'];
 		$object = static fn (array $properties, array $required): array => ['type' => 'object', 'properties' => $properties, 'required' => $required];
 
 		return [
@@ -128,6 +137,22 @@ class TalkToolProvider implements IToolProvider {
 				destructive: true,
 				openWorld: true,
 			),
+			new ToolDefinition(
+				'add_reaction', 'React to a message',
+				'React to a chat message with one emoji, as the user. Reacting again with the same emoji changes nothing. The author is notified.',
+				$object(['token' => $token, 'messageId' => $messageId, 'reaction' => $reaction], ['token', 'messageId', 'reaction']),
+				destructive: false, idempotent: true,
+				openWorld: true,
+				untrusted: ['message', 'authorName'],
+			),
+			new ToolDefinition(
+				'remove_reaction', 'Remove a reaction',
+				'Take back the user\'s own emoji reaction to a chat message.',
+				$object(['token' => $token, 'messageId' => $messageId, 'reaction' => $reaction], ['token', 'messageId', 'reaction']),
+				destructive: false,
+				openWorld: true,
+				untrusted: ['message', 'authorName'],
+			),
 		];
 	}
 
@@ -138,7 +163,7 @@ class TalkToolProvider implements IToolProvider {
 		if ($name === 'list_conversations') {
 			return $this->listConversations($userId, $zone);
 		}
-		if (!in_array($name, ['list_messages', 'send_message', 'mark_as_read', 'edit_message', 'delete_message'], true)) {
+		if (!in_array($name, ['list_messages', 'send_message', 'mark_as_read', 'edit_message', 'delete_message', 'add_reaction', 'remove_reaction'], true)) {
 			throw new InvalidToolArgumentException('Unknown tool: ' . $name);
 		}
 
@@ -163,6 +188,7 @@ class TalkToolProvider implements IToolProvider {
 			'mark_as_read' => $this->markAsRead($room, $participant, $userId, $zone),
 			'edit_message' => $this->editMessage($room, $participant, $arguments, $zone),
 			'delete_message' => $this->deleteMessage($room, $participant, $arguments),
+			'add_reaction', 'remove_reaction' => $this->react($room, $participant, $arguments, $name === 'add_reaction', $zone),
 		};
 	}
 
@@ -216,7 +242,7 @@ class TalkToolProvider implements IToolProvider {
 
 		$l = $this->l10n->get('spreed');
 		$now = $this->time->getDateTime();
-		$messages = [];
+		$listed = [];
 		// getHistory() returns the newest first, from before $before, or the latest when it is 0.
 		foreach ($this->chat->getHistory($room, $before, $limit, false) as $comment) {
 			$message = $this->parse($room, $participant, $comment, $l);
@@ -224,8 +250,10 @@ class TalkToolProvider implements IToolProvider {
 			if (($expires !== null && $expires < $now) || !$message->getVisibility() || $message->getMessageType() !== 'comment') {
 				continue;
 			}
-			$messages[] = self::fields($message, $comment, $zone);
+			$listed[] = [$message, $comment];
 		}
+		$mine = $listed === [] ? [] : $this->reactions->getReactionsByActorForMessages($participant, array_map(static fn (array $m): int => (int)$m[1]->getId(), $listed));
+		$messages = array_map(static fn (array $m): array => self::fields($m[0], $m[1], $zone, $mine[(int)$m[1]->getId()] ?? []), $listed);
 		return ToolResult::list(array_reverse($messages));
 	}
 
@@ -266,7 +294,7 @@ class TalkToolProvider implements IToolProvider {
 		} catch (MessageTooLongException) {
 			throw self::tooLong();
 		}
-		return ToolResult::data(self::fields($this->parse($room, $participant, $comment), $comment, $zone));
+		return ToolResult::data(self::fields($this->parse($room, $participant, $comment), $comment, $zone, []));
 	}
 
 	private function markAsRead(Room $room, Participant $participant, string $userId, \DateTimeZone $zone): ToolResult {
@@ -303,7 +331,7 @@ class TalkToolProvider implements IToolProvider {
 			throw $e;
 		}
 		$comment = $this->chat->getComment($room, (string)$id);
-		return ToolResult::data(self::fields($this->parse($room, $participant, $comment), $comment, $zone));
+		return ToolResult::data($this->withMine($room, $participant, $comment, $zone));
 	}
 
 	/**
@@ -319,6 +347,69 @@ class TalkToolProvider implements IToolProvider {
 			throw new InvalidToolArgumentException('Not found: message ' . $id);
 		}
 		return ToolResult::data(['deleted' => $id]);
+	}
+
+	/**
+	 * Adds or removes the user's reaction. As Talk's ReactionController, which runs
+	 * RequireModeratorOrNoLobby, RequirePermission(react) and RequireReadWriteConversation; then
+	 * ReactionManager checks the message and the comments manager the emoji.
+	 *
+	 * @param array<string, mixed> $arguments
+	 */
+	private function react(Room $room, Participant $participant, array $arguments, bool $add, \DateTimeZone $zone): ToolResult {
+		$id = self::int($arguments, 'messageId');
+		$reaction = self::string($arguments, 'reaction');
+		if ($reaction === null || $reaction === '') {
+			throw new InvalidToolArgumentException('Missing required argument: reaction');
+		}
+		if (self::isReadOnly($room)) {
+			throw new InvalidToolArgumentException('Read-only: conversation ' . $room->getToken());
+		}
+		$this->checkLobby($room, $participant);
+		if (!($participant->getPermissions() & Attendee::PERMISSIONS_REACT)) {
+			throw new InvalidToolArgumentException('Not permitted: conversation ' . $room->getToken());
+		}
+		// ChatManager::getComment() only finds messages of this conversation, so a message of
+		// another one is not found rather than out of context.
+		try {
+			$comment = $this->chat->getComment($room, (string)$id);
+		} catch (NotFoundException) {
+			throw new InvalidToolArgumentException('Not found: message ' . $id);
+		}
+		if (!self::isChatMessage($comment)) {
+			throw new InvalidToolArgumentException('Not a chat message: ' . $id);
+		}
+		if (!$this->emoji->isValidSingleEmoji($reaction)) {
+			throw new InvalidToolArgumentException('Not a single emoji: ' . $reaction);
+		}
+
+		$attendee = $participant->getAttendee();
+		try {
+			if ($add) {
+				$this->reactions->addReactionMessage($room, $attendee->getActorType(), $attendee->getActorId(), $attendee->getDisplayName(), $id, $reaction);
+			} else {
+				$this->reactions->deleteReactionMessage($room, $attendee->getActorType(), $attendee->getActorId(), $attendee->getDisplayName(), $id, $reaction);
+			}
+		} catch (ReactionAlreadyExistsException) {
+			// As Talk: the reaction is there already, so nothing changes.
+		} catch (NotFoundException) {
+			throw new InvalidToolArgumentException('Not found: reaction ' . $reaction . ' on message ' . $id);
+		} catch (ReactionNotSupportedException) {
+			throw new InvalidToolArgumentException('Not supported: reactions');
+		} catch (ReactionOutOfContextException) {
+			throw new InvalidToolArgumentException('Not a chat message: ' . $id);
+		}
+		$comment = $this->chat->getComment($room, (string)$id);
+		return ToolResult::data($this->withMine($room, $participant, $comment, $zone));
+	}
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	private function withMine(Room $room, Participant $participant, IComment $comment, \DateTimeZone $zone): array {
+		$id = (int)$comment->getId();
+		$mine = $this->reactions->getReactionsByActorForMessages($participant, [$id]);
+		return self::fields($this->parse($room, $participant, $comment), $comment, $zone, $mine[$id] ?? []);
 	}
 
 	/**
@@ -377,9 +468,10 @@ class TalkToolProvider implements IToolProvider {
 	}
 
 	/**
-	 * @return array{id: int, author: string, authorName: string, message: string, created: ?string, replyTo: ?int}
+	 * @param list<string> $mine the emoji the user reacted with
+	 * @return array{id: int, author: string, authorName: string, message: string, created: ?string, replyTo: ?int, reactions: \stdClass, myReactions: list<string>}
 	 */
-	private static function fields(Message $message, IComment $comment, \DateTimeZone $zone): array {
+	private static function fields(Message $message, IComment $comment, \DateTimeZone $zone, array $mine): array {
 		// MessageParser leaves placeholders such as {mention-user1} or {file} in the text.
 		$replace = [];
 		foreach ($message->getMessageParameters() as $key => $parameter) {
@@ -395,6 +487,9 @@ class TalkToolProvider implements IToolProvider {
 			'message' => strtr($message->getMessage(), $replace),
 			'created' => self::format($comment->getCreationDateTime(), $zone),
 			'replyTo' => $parent > 0 ? $parent : null,
+			// An object even when empty, as Talk's own API returns it.
+			'reactions' => (object)$comment->getReactions(),
+			'myReactions' => array_values($mine),
 		];
 	}
 
