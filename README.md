@@ -44,7 +44,9 @@ docker compose up -d
 
 Then point your MCP client at `http://localhost:8080/index.php/apps/chorus/mcp` with HTTP Basic
 auth. Use `admin` and an app password from *Settings → Security*. A client that accepts only
-OAuth needs [OAuth sign-in](#oauth-sign-in) turned on.
+OAuth needs [OAuth sign-in](#oauth-sign-in) turned on. Every request must carry an
+`Authorization` header, Basic with an app password or a Bearer token: the endpoint refuses a
+Nextcloud browser session on its own, so a web page cannot call it with the user's cookie.
 
 ## OAuth sign-in
 
