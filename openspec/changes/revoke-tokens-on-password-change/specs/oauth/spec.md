@@ -2,7 +2,7 @@
 
 ### Requirement: Tokens only for enabled users
 
-The token endpoint SHALL answer 400 `invalid_grant` and issue no token when the code or refresh token belongs to a user who is disabled or no longer exists. A refused refresh token SHALL also end every token of its grant.
+The token endpoint SHALL answer 400 `invalid_grant` and issue no token when the code or refresh token belongs to a user who is disabled or no longer exists. A refresh token of a disabled user SHALL also end every token of its grant.
 
 #### Scenario: Code of a disabled user
 

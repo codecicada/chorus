@@ -46,7 +46,7 @@ class OAuthLifecycleTest extends TestCase {
 	}
 
 	private function tokens(): TokenService {
-		return new TokenService($this->store, $this->time, $this->createMock(ISecureRandom::class));
+		return new TokenService($this->store, $this->time, $this->createMock(ISecureRandom::class), $this->createMock(IUserManager::class));
 	}
 
 	public function testRevokeAUsersTokens(): void {

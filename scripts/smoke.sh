@@ -163,7 +163,7 @@ cleanup() {
 	if [ -n "${OAUTH_WAS:-}" ]; then
 		occ chorus:oauth:revoke "$NC_USER" >/dev/null 2>&1 || true
 		occ config:app:delete chorus oauth_enabled >/dev/null 2>&1 || true
-		rm -f "${OJAR:-}"
+		rm -f "${OJAR:-}" "${SJAR:-}"
 	fi
 	[ -z "${SEARCH_DIR:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/remote.php/dav/files/$NC_USER/$SEARCH_DIR" 2>/dev/null || true
@@ -1134,6 +1134,49 @@ token_request --data grant_type=refresh_token --data-urlencode "refresh_token=$R
 mcp_bearer "$ACCESS2" ping
 [ "$o_status" = "401" ] || fail "after refresh token reuse, the grant's access token still works ($o_status)"
 echo "ok   refresh rotates; a reused refresh token ends the grant"
+
+# Spec: oauth, "Token lifecycle" and "Tokens only for enabled users": a password reset and a
+# disable end the user's tokens, and re-enabling the user does not bring them back.
+SJAR=$(mktemp)
+# smoke_user_tokens: signs the second user in with the browser, approves the client and exchanges
+# the code; sets S_ACCESS and S_REFRESH.
+smoke_user_tokens() {
+	: >"$SJAR"
+	token=$(curl -sS -c "$SJAR" -b "$SJAR" "$NC_URL/login" | sed -n 's/.*data-requesttoken="\([^"]*\)".*/\1/p' | head -n 1)
+	status=$(curl -sS -o /dev/null -w '%{http_code}' -c "$SJAR" -b "$SJAR" -H "Origin: $NC_URL" \
+		--data-urlencode "user=$SMOKE_USER" --data-urlencode "password=$SMOKE_USER_PASSWORD" --data-urlencode "requesttoken=$token" "$NC_URL/login")
+	[ "$status" = "303" ] || fail "browser sign-in of $SMOKE_USER returned $status, expected 303"
+	admin_jar=$OJAR
+	OJAR=$SJAR
+	authorize_code
+	OJAR=$admin_jar
+	exchange
+	[ "$o_status" = "200" ] || fail "code exchange for $SMOKE_USER: $o_status $o_body"
+	S_ACCESS=$(printf '%s' "$o_body" | jq -r '.access_token')
+	S_REFRESH=$(printf '%s' "$o_body" | jq -r '.refresh_token')
+	mcp_bearer "$S_ACCESS" ping
+	[ "$o_status" = "200" ] || fail "ping with a token of $SMOKE_USER returned $o_status"
+}
+# smoke_user_tokens_ended <why>: the access token gets 401 and the refresh token invalid_grant.
+smoke_user_tokens_ended() {
+	mcp_bearer "$S_ACCESS" ping
+	[ "$o_status" = "401" ] || fail "after $1, the access token got $o_status, expected 401"
+	token_request --data grant_type=refresh_token --data-urlencode "refresh_token=$S_REFRESH" --data-urlencode "client_id=$CLIENT_ID"
+	[ "$o_status" = "400" ] && printf '%s' "$o_body" | jq -e '.error == "invalid_grant"' >/dev/null \
+		|| fail "after $1, the refresh token got $o_status $o_body, expected 400 invalid_grant"
+}
+smoke_user_tokens
+SMOKE_USER_PASSWORD="Smoke-$$-$(date +%s)-reset-Kp3z"
+api_admin -X PUT --data key=password --data-urlencode "value=$SMOKE_USER_PASSWORD" "$NC_URL/ocs/v2.php/cloud/users/$SMOKE_USER"
+[ "$api_status" = "200" ] || fail "admin password reset of $SMOKE_USER returned $api_status: $api_body"
+smoke_user_tokens_ended "a password reset"
+smoke_user_tokens
+occ user:disable "$SMOKE_USER" >/dev/null || fail "occ user:disable"
+smoke_user_tokens_ended "a disable"
+occ user:enable "$SMOKE_USER" >/dev/null || fail "occ user:enable"
+smoke_user_tokens_ended "a disable and enable"
+smoke_user_tokens
+echo "ok   a password reset and a disable end the user's tokens; re-enabling does not bring them back"
 
 authorize_code
 exchange

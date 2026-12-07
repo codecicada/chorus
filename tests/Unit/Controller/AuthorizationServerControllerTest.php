@@ -26,6 +26,7 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IRequest;
 use OCP\ISession;
 use OCP\IUser;
+use OCP\IUserManager;
 use OCP\IUserSession;
 use OCP\Security\ISecureRandom;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -45,6 +46,7 @@ class AuthorizationServerControllerTest extends TestCase {
 	private bool $enabled = true;
 	private ?IUser $user = null;
 	private bool $hasChorus = true;
+	private bool $aliceEnabled = true;
 	/** @var array<string, mixed> */
 	private array $params = [];
 	/** @var array<string, mixed> */
@@ -92,11 +94,17 @@ class AuthorizationServerControllerTest extends TestCase {
 		$random = $this->createMock(ISecureRandom::class);
 		$random->method('generate')->willReturnCallback(fn (int $length): string => str_pad('r' . (++$this->counter), $length, 'x'));
 
+		$userManager = $this->createMock(IUserManager::class);
+		$userManager->method('get')->willReturnCallback(function (string $uid): ?IUser {
+			$user = $this->createMock(IUser::class);
+			$user->method('isEnabled')->willReturn($this->aliceEnabled);
+			return $uid === 'alice' ? $user : null;
+		});
 		return new AuthorizationServerController(
 			$request,
 			$this->store,
 			new ClientRegistration($this->store, $time, $random),
-			new TokenService($this->store, $time, $random),
+			new TokenService($this->store, $time, $random, $userManager),
 			$config,
 			$urls,
 			$userSession,
@@ -274,6 +282,16 @@ class AuthorizationServerControllerTest extends TestCase {
 		$this->assertNotSame($tokens['access_token'], $this->json($response)['access_token']);
 		$headers = (new \ReflectionProperty(Response::class, 'headers'))->getValue($response);
 		$this->assertSame('no-store', $headers['Cache-Control']);
+	}
+
+	public function testNoTokensForADisabledUser(): void {
+		$tokens = $this->approveAndExchange();
+		$this->aliceEnabled = false;
+
+		$this->params = ['grant_type' => 'refresh_token', 'refresh_token' => $tokens['refresh_token'], 'client_id' => 'desk'];
+		$response = $this->controller()->token();
+		$this->assertSame('invalid_grant', $this->json($response, Http::STATUS_BAD_REQUEST)['error']);
+		$this->assertSame([], $this->store->tokens);
 	}
 
 	public function testTokenErrors(): void {

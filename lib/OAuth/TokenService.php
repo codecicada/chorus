@@ -10,10 +10,12 @@ declare(strict_types=1);
 namespace OCA\Chorus\OAuth;
 
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\IUserManager;
 use OCP\Security\ISecureRandom;
 
 /**
- * Codes and tokens (spec: oauth, "Consent", "Token request", "Refresh", "Bearer token at the endpoint").
+ * Codes and tokens (spec: oauth, "Consent", "Token request", "Refresh", "Bearer token at the endpoint",
+ * "Tokens only for enabled users").
  *
  * Codes and tokens are random strings stored only as SHA-256 hashes. They are Chorus's own: no
  * Nextcloud token is created, so they work at the MCP endpoint only.
@@ -30,6 +32,7 @@ class TokenService {
 		private IOAuthStore $store,
 		private ITimeFactory $time,
 		private ISecureRandom $random,
+		private IUserManager $users,
 	) {
 	}
 
@@ -51,6 +54,9 @@ class TokenService {
 			|| !hash_equals($stored->codeChallenge, self::challengeOf($verifier))) {
 			throw new OAuthError('invalid_grant', 'The code is invalid, expired or already used, or does not match');
 		}
+		if (!$this->isActiveUser($stored->userId)) {
+			throw new OAuthError('invalid_grant', 'The user is disabled or no longer exists');
+		}
 		return $this->issueTokens($this->random->generate(32, ISecureRandom::CHAR_ALPHANUMERIC), $stored->clientId, $stored->userId);
 	}
 
@@ -65,6 +71,16 @@ class TokenService {
 		}
 		if ($stored->expiresAt < $this->time->getTime()) {
 			throw new OAuthError('invalid_grant', 'The refresh token has expired');
+		}
+		$user = $this->users->get($stored->userId);
+		if ($user === null || !$user->isEnabled()) {
+			// Normally the listeners already deleted a disabled user's tokens; end the grant if they
+			// could not. A missing user may be a user backend that is briefly unreachable, so the grant
+			// stays: deleting the user deletes it.
+			if ($user !== null) {
+				$this->store->deleteGrant($stored->grantId);
+			}
+			throw new OAuthError('invalid_grant', 'The user is disabled or no longer exists');
 		}
 		if ($stored->used || !$this->store->markUsed($hash)) {
 			// A refresh token used twice was stolen or replayed: end the whole grant (OAuth 2.1, 4.3.1).
@@ -93,6 +109,11 @@ class TokenService {
 	 */
 	public function revokeUser(string $userId): int {
 		return $this->store->deleteUser($userId);
+	}
+
+	private function isActiveUser(string $userId): bool {
+		$user = $this->users->get($userId);
+		return $user !== null && $user->isEnabled();
 	}
 
 	private function issueTokens(string $grantId, string $clientId, string $userId): TokenPair {

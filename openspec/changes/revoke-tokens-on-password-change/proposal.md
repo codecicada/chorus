@@ -2,7 +2,7 @@
 
 - A password change or reset ends every Chorus code and token of the user.
 - Disabling a user ends them too, so re-enabling the user does not bring them back.
-- The token endpoint issues nothing for a disabled or deleted user, and ends that grant.
+- The token endpoint issues nothing for a disabled or deleted user, and ends a disabled user's grant.
 
 ## Why
 

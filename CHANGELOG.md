@@ -16,6 +16,10 @@ and versions follow [semantic versioning](https://semver.org).
   `news_add_feed`, the calendar updates and deletes (scheduling mail), the Talk message writes,
   `files_sharing_share` and `update_share`, Deck comment writes and `deck_assign_user`, and the
   Collectives page writes. The calendar descriptions mention the mail.
+- A password change or reset, and disabling a user, end every Chorus OAuth code and token of the
+  user, so re-enabling the user does not bring them back. The token endpoint answers
+  `invalid_grant` for a disabled or deleted user and issues nothing; a refused refresh token
+  of a disabled user also ends its grant.
 
 ### Changed
 
