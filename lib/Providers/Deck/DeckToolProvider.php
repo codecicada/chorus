@@ -41,6 +41,10 @@ use OCP\IDateTimeZone;
  */
 class DeckToolProvider implements IToolProvider {
 	private const ISO_8601 = '/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/';
+	/** deck_list_cards lists at most this many cards in one call. */
+	private const MAX_CARDS = 500;
+	/** deck_list_cards cuts each card description to this many characters. */
+	private const MAX_DESCRIPTION = 10000;
 
 	public function __construct(
 		private BoardService $boards,
@@ -64,8 +68,11 @@ class DeckToolProvider implements IToolProvider {
 			new ToolDefinition('list_boards', 'List boards', 'List the user\'s Deck boards.', $object([], []), readOnly: true, untrusted: ['items[].title']),
 			new ToolDefinition(
 				'list_cards', 'List cards',
-				'List the stacks (columns) of a board in order, each with its cards. Archived cards are left out.',
-				$object(['boardId' => $id('Board id from deck_list_boards.')], ['boardId']),
+				'List the stacks (columns) of a board in order, each with its cards. Archived cards are left out. At most '
+					. self::MAX_CARDS . ' cards are listed, stacks past that with no cards, and each description is cut to '
+					. self::MAX_DESCRIPTION . ' characters; truncated says when. Pass stackId to page through a large board one stack at a time; one stack also shows at most ' . self::MAX_CARDS . ' cards.'
+					. ' Do not write a cut description back with deck_update_card: that drops the rest.',
+				$object(['boardId' => $id('Board id from deck_list_boards.'), 'stackId' => $id('List only this stack (column) of the board.')], ['boardId']),
 				readOnly: true,
 				untrusted: ['items[].title', 'items[].cards[].title', 'items[].cards[].description', 'items[].cards[].labels[]'],
 			),
@@ -175,7 +182,7 @@ class DeckToolProvider implements IToolProvider {
 		try {
 			return match ($name) {
 				'list_boards' => $this->listBoards(),
-				'list_cards' => $this->listCards($id, $zone),
+				'list_cards' => $this->listCards($id, isset($arguments['stackId']) ? self::int($arguments, 'stackId') : null, $zone),
 				'create_card' => $this->createCard($userId, $id, $arguments, $zone),
 				'update_card' => $this->updateCard($id, $arguments, $zone),
 				'move_card' => $this->moveCard($id, self::int($arguments, 'stackId'), $arguments['order'] ?? 0, $zone),
@@ -214,17 +221,43 @@ class DeckToolProvider implements IToolProvider {
 		return ToolResult::list($boards);
 	}
 
-	private function listCards(int $boardId, \DateTimeZone $zone): ToolResult {
+	/**
+	 * The board's stacks with their cards, bounded: at most MAX_CARDS cards, filled in stack and
+	 * card order, and each description cut to MAX_DESCRIPTION characters.
+	 */
+	private function listCards(int $boardId, ?int $stackId, \DateTimeZone $zone): ToolResult {
 		$stacks = array_map(static fn (\JsonSerializable $stack): array => $stack->jsonSerialize(), $this->stacks->findAll($boardId));
+		if ($stackId !== null) {
+			$stacks = array_filter($stacks, static fn (array $stack): bool => (int)($stack['id'] ?? 0) === $stackId);
+			if ($stacks === []) {
+				throw new InvalidToolArgumentException('Not found: stack ' . $stackId);
+			}
+		}
 		usort($stacks, static fn (array $a, array $b): int => [(int)($a['order'] ?? 0), (int)($a['id'] ?? 0)] <=> [(int)($b['order'] ?? 0), (int)($b['id'] ?? 0)]);
-		return ToolResult::list(array_map(static fn (array $stack): array => [
-			'id' => (int)($stack['id'] ?? 0),
-			'title' => (string)($stack['title'] ?? ''),
-			'cards' => array_values(array_map(
-				static fn (Card $card): array => self::fields($card, $zone),
-				array_filter(is_array($stack['cards'] ?? null) ? $stack['cards'] : [], static fn ($card): bool => $card instanceof Card && !$card->getArchived()),
-			)),
-		], $stacks));
+		$left = self::MAX_CARDS;
+		$truncated = false;
+		$items = [];
+		foreach ($stacks as $stack) {
+			$cards = [];
+			foreach (is_array($stack['cards'] ?? null) ? $stack['cards'] : [] as $card) {
+				if (!$card instanceof Card || $card->getArchived()) {
+					continue;
+				}
+				if ($left === 0) {
+					$truncated = true;
+					break;
+				}
+				$left--;
+				$fields = self::fields($card, $zone);
+				if ($fields['description'] !== null && mb_strlen($fields['description']) > self::MAX_DESCRIPTION) {
+					$fields['description'] = mb_substr($fields['description'], 0, self::MAX_DESCRIPTION);
+					$truncated = true;
+				}
+				$cards[] = $fields;
+			}
+			$items[] = ['id' => (int)($stack['id'] ?? 0), 'title' => (string)($stack['title'] ?? ''), 'cards' => $cards];
+		}
+		return ToolResult::data(['items' => $items, 'truncated' => $truncated]);
 	}
 
 	/**

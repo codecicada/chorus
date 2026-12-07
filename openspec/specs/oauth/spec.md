@@ -9,7 +9,7 @@ Chorus is its own OAuth 2.1 authorization server, and its tokens work only at th
 
 ### Requirement: OAuth switch
 
-OAuth SHALL be off unless the boolean app config `oauth_enabled` of `chorus` is true. An admin SHALL switch it on the admin page or with occ. While it is off, every OAuth route SHALL answer HTTP 404 and the endpoint SHALL accept no Bearer token.
+OAuth SHALL be off unless the boolean app config `oauth_enabled` of `chorus` is true. An admin SHALL switch it on the admin page or with occ. Switching it through the admin API SHALL need a password confirmation in the last 30 minutes (Nextcloud's non-strict password confirmation): a fresh sign-in counts, Basic auth with an app password never does. While it is off, every OAuth route SHALL answer HTTP 404 and the endpoint SHALL accept no Bearer token.
 
 #### Scenario: Off by default
 
@@ -23,6 +23,12 @@ OAuth SHALL be off unless the boolean app config `oauth_enabled` of `chorus` is 
 - **WHEN** `root` turns OAuth on
 - **THEN** `oauth_enabled` is true
 - **AND** a non-admin who sends the same request gets 403
+
+#### Scenario: Switch without a recent password confirmation
+
+- **GIVEN** admin `root` signed in with Basic auth and an app password
+- **WHEN** `root` sends `POST /ocs/v2.php/apps/chorus/api/v1/oauth` with `enabled=true`
+- **THEN** the response is HTTP 403 with message `Password confirmation is required` and `oauth_enabled` is unchanged
 
 ### Requirement: Protected resource metadata
 
@@ -152,7 +158,7 @@ The consent form SHALL post with Nextcloud's CSRF token. Approving SHALL redirec
 
 ### Requirement: Bearer token at the endpoint
 
-With OAuth on, a valid, unexpired Chorus access token in `Authorization: Bearer` SHALL sign its user in at the MCP endpoint, if Chorus is enabled for that user. Chorus tokens SHALL work at the MCP endpoint only, not as Nextcloud credentials.
+With OAuth on, a valid, unexpired Chorus access token in `Authorization: Bearer` SHALL sign its user in at the MCP endpoint, if the user exists, is enabled and has Chorus enabled. Chorus tokens SHALL work at the MCP endpoint only, not as Nextcloud credentials.
 
 #### Scenario: Call a tool with a token
 
@@ -170,9 +176,15 @@ With OAuth on, a valid, unexpired Chorus access token in `Authorization: Bearer`
 - **WHEN** a client sends an access token older than one hour
 - **THEN** the response status is 401
 
+#### Scenario: Disabled user
+
+- **GIVEN** client `Desk` holds an unexpired access token of `alice` and `alice` is disabled
+- **WHEN** it POSTs `tools/list` with that token
+- **THEN** the response status is 401
+
 ### Requirement: Token lifecycle
 
-Deleting a user SHALL delete their codes and tokens. `occ chorus:oauth:revoke <user>` SHALL delete every code and token of the user. A daily job SHALL delete expired codes and tokens, and clients older than a day with no live code or token.
+Deleting a user SHALL delete their codes and tokens. A change or reset of a user's password, and disabling a user, SHALL delete every code and token of the user; a failure to delete them SHALL be logged and SHALL NOT stop the password change or the disable. `occ chorus:oauth:revoke <user>` SHALL delete every code and token of the user. A daily job SHALL delete expired codes and tokens, and clients older than a day with no live code or token.
 
 #### Scenario: Revoke a user's tokens
 
@@ -185,8 +197,46 @@ Deleting a user SHALL delete their codes and tokens. `occ chorus:oauth:revoke <u
 - **WHEN** user `alice` is deleted
 - **THEN** no code or token of `alice` is left
 
+#### Scenario: Password changed
+
+- **GIVEN** `alice` holds tokens for two clients
+- **WHEN** `alice` changes her password, or an admin runs `occ user:resetpassword alice`
+- **THEN** no code or token of `alice` is left
+- **AND** each client's access token gets 401 at the MCP endpoint and its refresh token gets 400 `invalid_grant`
+
+#### Scenario: User disabled
+
+- **GIVEN** `alice` holds tokens for client `Desk`
+- **WHEN** an admin disables `alice` and later enables her again
+- **THEN** no code or token of `alice` is left
+- **AND** `Desk` must ask for consent again
+
+#### Scenario: Revocation fails
+
+- **GIVEN** the Chorus tables cannot be written
+- **WHEN** `alice` changes her password
+- **THEN** the password change succeeds and the error is logged
+
 #### Scenario: Cleanup
 
 - **GIVEN** a client registered two days ago that never got a token
 - **WHEN** the daily job runs
 - **THEN** the client is gone
+
+### Requirement: Tokens only for enabled users
+
+The token endpoint SHALL answer 400 `invalid_grant` and issue no token when the code or refresh token belongs to a user who is disabled or no longer exists. A refresh token of a disabled user SHALL also end every token of its grant.
+
+#### Scenario: Code of a disabled user
+
+- **GIVEN** client `Desk` holds a code of `alice` and an admin disabled `alice`
+- **WHEN** the client posts the code
+- **THEN** the response status is 400 with `error` `invalid_grant`
+- **AND** no token is issued
+
+#### Scenario: Refresh for a disabled user
+
+- **GIVEN** client `Desk` holds a refresh token of `alice` and `alice` is disabled
+- **WHEN** the client posts the refresh token
+- **THEN** the response status is 400 with `error` `invalid_grant`
+- **AND** no token is issued and every token of that grant stops working

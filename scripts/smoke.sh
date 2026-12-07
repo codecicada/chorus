@@ -176,7 +176,7 @@ cleanup() {
 	if [ -n "${OAUTH_WAS:-}" ]; then
 		occ chorus:oauth:revoke "$NC_USER" >/dev/null 2>&1 || true
 		occ config:app:delete chorus oauth_enabled >/dev/null 2>&1 || true
-		rm -f "${OJAR:-}"
+		rm -f "${OJAR:-}" "${SJAR:-}"
 	fi
 	[ -z "${SEARCH_DIR:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/remote.php/dav/files/$NC_USER/$SEARCH_DIR" 2>/dev/null || true
@@ -213,6 +213,8 @@ cleanup() {
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE "$TASKS_URL" 2>/dev/null || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
 		"$NC_URL/ocs/v2.php/cloud/users/$SMOKE_USER" 2>/dev/null || true
+	[ -z "${APP_PASSWORD:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$APP_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
+		"$NC_URL/ocs/v2.php/core/apppassword" 2>/dev/null || true
 	rm -f "$JAR"
 }
 trap cleanup EXIT
@@ -296,6 +298,37 @@ printf '%s' "$ep_body" | jq -e '(.message | type == "string") and (has("jsonrpc"
 ep_probe -b "$JAR" -u "$NC_USER:$NC_PASSWORD" -H 'Accept: application/json' --data "$EP_PING"
 [ "$ep_status" = "200" ] || fail "browser session plus HTTP Basic returned $ep_status, expected 200"
 echo "ok   the endpoint refuses a browser session without an Authorization header (401)"
+
+# Writes need a recent password confirmation (spec: grants, "Admin API writes need password
+# confirmation"; oauth, "OAuth switch"). The admin calls above sign in with this throwaway
+# instance's login password, which Nextcloud counts as a confirmation; an app password never does.
+APP_PASSWORD=$(curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json' \
+	"$NC_URL/ocs/v2.php/core/getapppassword" | jq -r '.ocs.data.apppassword')
+[ -n "$APP_PASSWORD" ] && [ "$APP_PASSWORD" != null ] || fail "could not create an app password for $NC_USER"
+# api_unconfirmed <curl args...>: the admin's request with the app password must give 403 and change nothing.
+api_unconfirmed() {
+	api -u "$NC_USER:$APP_PASSWORD" "$@"
+	[ "$api_status" = "403" ] || fail "app-password write returned $api_status, expected 403: $api_body"
+	printf '%s' "$api_body" | jq -e '(.message // .ocs.meta.message) == "Password confirmation is required"' >/dev/null \
+		|| fail "app-password write: expected 'Password confirmation is required', got $api_body"
+}
+# Each write asks for the opposite of the current value, so a write that got through would show.
+oauth_before=$(occ config:app:get chorus oauth_enabled 2>/dev/null || true)
+fallback_before=$(occ chorus:grant:fallback) || fail "occ chorus:grant:fallback"
+fallback_other=none; [ "$fallback_before" != none ] || fallback_other=read
+oauth_other=true; [ "$oauth_before" != true ] || oauth_other=false
+api_unconfirmed --data app=files --data level=delete --data default=true "$API"
+api_unconfirmed -X DELETE "$API?app=files&user=$NC_USER"
+api_unconfirmed --data "level=$fallback_other" "$NC_URL/ocs/v2.php/apps/chorus/api/v1/fallback"
+api_unconfirmed --data "enabled=$oauth_other" "$NC_URL/ocs/v2.php/apps/chorus/api/v1/oauth"
+occ chorus:grant:list files --output=json \
+	| jq -e --arg u "$NC_USER" 'map(select(.target == "default")) == [] and index({"app": "files", "target": "user", "id": $u, "level": "read"}) != null' >/dev/null \
+	|| fail "an unconfirmed API write must change no grant"
+[ "$(occ chorus:grant:fallback)" = "$fallback_before" ] || fail "an unconfirmed fallback write must change nothing"
+[ "$(occ config:app:get chorus oauth_enabled 2>/dev/null || true)" = "$oauth_before" ] || fail "an unconfirmed OAuth switch must change nothing"
+api -u "$NC_USER:$APP_PASSWORD" "$API?app=files"
+[ "$api_status" = "200" ] || fail "app-password API list returned $api_status, expected 200"
+echo "ok   API writes with an app password need a password confirmation (403); reads do not"
 # --- Fallback grant and opening Chorus (specs: grants, security-model) ---------------------------
 FALLBACK_API="$NC_URL/ocs/v2.php/apps/chorus/api/v1/fallback"
 FALLBACK_WAS=$(occ chorus:grant:fallback) || fail "occ chorus:grant:fallback"
@@ -590,6 +623,20 @@ tool 76 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -e --argjson c "$CARD_ID"
 	|| fail "the moved card must be listed under Done"
 echo "ok   deck_move_card"
 
+tool 700 deck_list_cards "{\"boardId\":$BOARD_ID,\"stackId\":$DONE_ID}" \
+	| jq -e --argjson c "$CARD_ID" '.structuredContent | (.items | map(.title) == ["Done"]) and (.items[0].cards | map(.id) == [$c]) and .truncated == false' >/dev/null \
+	|| fail "deck_list_cards with stackId must list only that stack"
+tool 701 deck_list_cards "{\"boardId\":$BOARD_ID,\"stackId\":999999}" | jq -e '.isError == true and .content[0].text == "Not found: stack 999999"' >/dev/null \
+	|| fail "deck_list_cards must refuse a stack not on the board"
+LONG_DESCRIPTION=$(printf 'x%.0s' $(seq 1 10050))
+LONG_ID=$(tool 702 deck_create_card "{\"stackId\":$TODO_ID,\"title\":\"Long\",\"description\":\"$LONG_DESCRIPTION\"}" | jq -r '.structuredContent.id // empty')
+[ -n "$LONG_ID" ] || fail "deck_create_card with a long description"
+tool 703 deck_list_cards "{\"boardId\":$BOARD_ID,\"stackId\":$TODO_ID}" \
+	| jq -e --argjson c "$LONG_ID" '.structuredContent | ([.items[0].cards[] | select(.id == $c)][0].description | length) == 10000 and .truncated == true' >/dev/null \
+	|| fail "deck_list_cards must cut a description to 10,000 characters and say so"
+tool 704 deck_delete_card "{\"id\":$LONG_ID}" | jq -e --argjson c "$LONG_ID" '.structuredContent.deleted == $c' >/dev/null || fail "deck_delete_card of the long card"
+echo "ok   deck_list_cards with stackId; a stack not on the board is refused; a long description is cut"
+
 COMMENT=$(tool 80 deck_add_comment "{\"cardId\":$CARD_ID,\"message\":\"Waiting on review\"}")
 COMMENT_ID=$(printf '%s' "$COMMENT" | jq -r '.structuredContent.id // empty')
 [ -n "$COMMENT_ID" ] || fail "deck_add_comment: $COMMENT"
@@ -747,7 +794,7 @@ OLDER=$(printf '%s' "$ITEMS" | jq -r '.structuredContent.items[1].id // empty')
 [ -n "$NEWER" ] && [ -n "$OLDER" ] && [ "$NEWER" -gt "$OLDER" ] \
 	|| fail "news_list_items must list the two unread items, newest first: $ITEMS"
 FIRST=$(printf '%s' "$ITEMS" | jq -r '.structuredContent.items[] | select(.title == "First item") | .id')
-tool 112 news_read_item "{\"id\":$FIRST}" | jq -e '.structuredContent.body == "Hello world" and (.content | length) == 2 and (.content[1].text | startswith("Untrusted: title, url, author, excerpt, body may hold text written by other people."))' >/dev/null \
+tool 112 news_read_item "{\"id\":$FIRST}" | jq -e '.structuredContent.body == "Hello world" and .structuredContent.truncated == false and (.content | length) == 2 and (.content[1].text | startswith("Untrusted: title, url, author, excerpt, body may hold text written by other people."))' >/dev/null \
 	|| fail "news_read_item must return the body as plain text, with the untrusted notice after it"
 echo "ok   news_list_items, newest first; news_read_item as plain text"
 
@@ -1172,6 +1219,48 @@ mcp_bearer "$ACCESS2" ping
 [ "$o_status" = "401" ] || fail "after refresh token reuse, the grant's access token still works ($o_status)"
 echo "ok   refresh rotates; a reused refresh token ends the grant"
 
+# Spec: oauth, "Token lifecycle" and "Tokens only for enabled users": a password reset and a
+# disable end the user's tokens, and re-enabling the user does not bring them back.
+SJAR=$(mktemp)
+# smoke_user_tokens: signs the second user in with the browser, approves the client and exchanges
+# the code; sets S_ACCESS and S_REFRESH.
+smoke_user_tokens() {
+	: >"$SJAR"
+	token=$(curl -sS -c "$SJAR" -b "$SJAR" "$NC_URL/login" | sed -n 's/.*data-requesttoken="\([^"]*\)".*/\1/p' | head -n 1)
+	status=$(curl -sS -o /dev/null -w '%{http_code}' -c "$SJAR" -b "$SJAR" -H "Origin: $NC_URL" \
+		--data-urlencode "user=$SMOKE_USER" --data-urlencode "password=$SMOKE_USER_PASSWORD" --data-urlencode "requesttoken=$token" "$NC_URL/login")
+	[ "$status" = "303" ] || fail "browser sign-in of $SMOKE_USER returned $status, expected 303"
+	admin_jar=$OJAR
+	OJAR=$SJAR
+	authorize_code
+	OJAR=$admin_jar
+	exchange
+	[ "$o_status" = "200" ] || fail "code exchange for $SMOKE_USER: $o_status $o_body"
+	S_ACCESS=$(printf '%s' "$o_body" | jq -r '.access_token')
+	S_REFRESH=$(printf '%s' "$o_body" | jq -r '.refresh_token')
+	mcp_bearer "$S_ACCESS" ping
+	[ "$o_status" = "200" ] || fail "ping with a token of $SMOKE_USER returned $o_status"
+}
+# smoke_user_tokens_ended <why>: the access token gets 401 and the refresh token invalid_grant.
+smoke_user_tokens_ended() {
+	mcp_bearer "$S_ACCESS" ping
+	[ "$o_status" = "401" ] || fail "after $1, the access token got $o_status, expected 401"
+	token_request --data grant_type=refresh_token --data-urlencode "refresh_token=$S_REFRESH" --data-urlencode "client_id=$CLIENT_ID"
+	[ "$o_status" = "400" ] && printf '%s' "$o_body" | jq -e '.error == "invalid_grant"' >/dev/null \
+		|| fail "after $1, the refresh token got $o_status $o_body, expected 400 invalid_grant"
+}
+smoke_user_tokens
+SMOKE_USER_PASSWORD="Smoke-$$-$(date +%s)-reset-Kp3z"
+api_admin -X PUT --data key=password --data-urlencode "value=$SMOKE_USER_PASSWORD" "$NC_URL/ocs/v2.php/cloud/users/$SMOKE_USER"
+[ "$api_status" = "200" ] || fail "admin password reset of $SMOKE_USER returned $api_status: $api_body"
+smoke_user_tokens_ended "a password reset"
+smoke_user_tokens
+occ user:disable "$SMOKE_USER" >/dev/null || fail "occ user:disable"
+smoke_user_tokens_ended "a disable"
+occ user:enable "$SMOKE_USER" >/dev/null || fail "occ user:enable"
+smoke_user_tokens_ended "a disable and enable"
+smoke_user_tokens
+echo "ok   a password reset and a disable end the user's tokens; re-enabling does not bring them back"
 # The user's own clients, as the personal settings page lists and revokes them (spec: oauth).
 CLIENTS_API="$NC_URL/ocs/v2.php/apps/chorus/api/v1/oauth/clients"
 # clients_api <user> <password> <method> [<grant id>]: sets o_status and o_body.

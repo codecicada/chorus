@@ -87,16 +87,16 @@ Levels are `none`, `read`, `write` and `delete`, and each includes the ones belo
 `read` if it is read-only, `delete` if it is destructive (`files_write` can overwrite, so it needs
 `delete`), and `write` otherwise.
 
-The settings page uses an admin-only OCS API, which scripts can call too. It takes the same
-target options as `occ` and refuses the same input with the same messages. Send
-`OCS-APIRequest: true`:
+The settings page uses an admin-only OCS API. It takes the same target options as `occ` and
+refuses the same input with the same messages. Changes through it (set, remove, the fallback
+grant and the OAuth switch) need a password confirmation in the last 30 minutes, which the page
+asks for. An app password never counts as one: a script signed in with an app password can list
+grants, and gets 403 `Password confirmation is required` on changes. Scripts change grants with
+`occ`. Send `OCS-APIRequest: true`:
 
 ```bash
 API=https://cloud.example.com/ocs/v2.php/apps/chorus/api/v1/grants
-grants() { curl -u admin:APP_PASSWORD -H 'OCS-APIRequest: true' -H 'Accept: application/json' "$@"; }
-grants "$API?app=files"                                              # list
-grants --data app=files --data level=write --data group=staff "$API"  # set
-grants -X DELETE "$API?app=files&user=alice"                         # remove
+curl -u admin:APP_PASSWORD -H 'OCS-APIRequest: true' -H 'Accept: application/json' "$API?app=files"
 ```
 
 The fallback grant has its own route, `/api/v1/fallback`: `GET` returns `{"level": ...}`, and
