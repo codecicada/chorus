@@ -235,21 +235,21 @@ class SharesToolProviderTest extends TestCase {
 		}
 		$this->assertSame([
 			'list_shares' => [true, false, false],
-			'share' => [false, false, false],
-			'update_share' => [false, false, true],
+			'share' => [false, true, false],
+			'update_share' => [false, true, true],
 			'unshare' => [false, true, false],
 		], $hints);
 		$this->assertSame(['user', 'group'], $schemas['share']['properties']['shareType']['enum']);
 	}
 
-	public function testAWriteGrantCannotUnshare(): void {
+	public function testAWriteGrantOnlyLists(): void {
 		$allowed = [];
 		foreach ($this->provider->getTools($this->context) as $tool) {
 			if (Level::Write->allows(Level::forTool($tool))) {
 				$allowed[] = $tool->name;
 			}
 		}
-		$this->assertSame(['list_shares', 'share', 'update_share'], $allowed);
+		$this->assertSame(['list_shares'], $allowed);
 	}
 
 	public function testListSharesByMeOfEveryTypeWithoutPasswords(): void {

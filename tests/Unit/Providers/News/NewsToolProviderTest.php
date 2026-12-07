@@ -117,7 +117,7 @@ class NewsToolProviderTest extends TestCase {
 		}
 	}
 
-	public function testPublishesThirteenToolsWithHonestHints(): void {
+	public function testPublishesFourteenToolsWithHonestHints(): void {
 		$hints = [];
 		foreach ($this->provider->getTools($this->context) as $tool) {
 			$hints[$tool->name] = [$tool->readOnly, $tool->destructive, $tool->idempotent];
@@ -127,6 +127,7 @@ class NewsToolProviderTest extends TestCase {
 			'list_items' => [true, false, false],
 			'read_item' => [true, false, false],
 			'mark_read' => [false, false, true],
+			'mark_all_read' => [false, true, true],
 			'mark_unread' => [false, false, true],
 			'set_starred' => [false, false, true],
 			'add_feed' => [false, false, false],
@@ -139,9 +140,9 @@ class NewsToolProviderTest extends TestCase {
 		], $hints);
 	}
 
-	public function testAWriteGrantAllowsEveryToolButTheDeletes(): void {
+	public function testAWriteGrantAllowsEveryToolButTheDeletesAndMarkAllRead(): void {
 		foreach ($this->provider->getTools($this->context) as $tool) {
-			$this->assertSame(!in_array($tool->name, ['delete_feed', 'delete_folder'], true), Level::Write->allows(Level::forTool($tool)), $tool->name);
+			$this->assertSame(!in_array($tool->name, ['mark_all_read', 'delete_feed', 'delete_folder'], true), Level::Write->allows(Level::forTool($tool)), $tool->name);
 		}
 	}
 
@@ -243,30 +244,42 @@ class NewsToolProviderTest extends TestCase {
 		$this->feeds->expects($this->once())->method('read')->with('alice', 1, 42)->willReturn(3);
 		$this->folders->expects($this->once())->method('read')->with('alice', 3, 10)->willReturn(1);
 		$this->items->expects($this->once())->method('readAll')->with('alice', 42)->willReturn(5);
-		$this->assertSame(['marked' => 3], $this->call('mark_read', ['feedId' => 1])['structuredContent']);
-		$this->assertSame(['marked' => 1], $this->call('mark_read', ['folderId' => 3, 'newestItemId' => 10])['structuredContent']);
-		$this->assertSame(['marked' => 5], $this->call('mark_read', ['all' => true])['structuredContent']);
+		$this->assertSame(['marked' => 3], $this->call('mark_all_read', ['feedId' => 1])['structuredContent']);
+		$this->assertSame(['marked' => 1], $this->call('mark_all_read', ['folderId' => 3, 'newestItemId' => 10])['structuredContent']);
+		$this->assertSame(['marked' => 5], $this->call('mark_all_read', ['all' => true])['structuredContent']);
 	}
 
 	public function testMarkAllReadWithoutItems(): void {
 		$this->items->method('newest')->willThrowException(new ServiceNotFoundException());
 		$this->items->expects($this->never())->method('readAll');
-		$this->assertSame(['marked' => 0], $this->call('mark_read', ['all' => true])['structuredContent']);
+		$this->assertSame(['marked' => 0], $this->call('mark_all_read', ['all' => true])['structuredContent']);
 	}
 
-	public function testMarkReadNeedsExactlyOneTarget(): void {
-		$message = 'Give exactly one of itemIds, feedId, folderId or all';
-		$this->assertRefused($message, 'mark_read', []);
-		$this->assertRefused($message, 'mark_read', ['feedId' => 1, 'all' => true]);
-		$this->assertRefused($message, 'mark_read', ['all' => false]);
+	public function testMarkReadTakesOnlyItemIds(): void {
+		$this->items->expects($this->never())->method('readAll');
+		$this->feeds->expects($this->never())->method('read');
+		$this->folders->expects($this->never())->method('read');
+		$message = 'Use news_mark_all_read to mark a feed, a folder or everything read';
+		$this->assertRefused($message, 'mark_read', ['all' => true]);
+		$this->assertRefused($message, 'mark_read', ['feedId' => 1]);
+		$this->assertRefused($message, 'mark_read', ['itemIds' => [1], 'folderId' => 3]);
+		$this->assertRefused('Missing required argument: itemIds', 'mark_read', []);
+	}
+
+	public function testMarkAllReadNeedsExactlyOneTarget(): void {
+		$message = 'Give exactly one of feedId, folderId or all';
+		$this->assertRefused($message, 'mark_all_read', []);
+		$this->assertRefused($message, 'mark_all_read', ['feedId' => 1, 'all' => true]);
+		$this->assertRefused($message, 'mark_all_read', ['all' => false]);
+		$this->assertRefused($message, 'mark_all_read', ['itemIds' => [1]]);
 	}
 
 	public function testUnknownFeedOrFolder(): void {
 		$this->items->method('newest')->willReturn($this->item(42));
 		$this->feeds->method('read')->willThrowException(new ServiceNotFoundException());
 		$this->folders->method('read')->willThrowException(new ServiceNotFoundException());
-		$this->assertRefused('Not found: feed 9', 'mark_read', ['feedId' => 9]);
-		$this->assertRefused('Not found: folder 9', 'mark_read', ['folderId' => 9]);
+		$this->assertRefused('Not found: feed 9', 'mark_all_read', ['feedId' => 9]);
+		$this->assertRefused('Not found: folder 9', 'mark_all_read', ['folderId' => 9]);
 	}
 
 	public function testSetStarred(): void {

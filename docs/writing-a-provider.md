@@ -122,6 +122,11 @@ In short (the spec has the details and the exact messages):
 - **Annotations.** Your hints become MCP tool annotations. Set them honestly: clients use them
   to decide when to ask the user, and Chorus uses them to decide who may call the tool. A tool
   that deletes or overwrites data without `destructive` is open to users who only have `write`.
+  Bundled providers set `destructive` when a tool deletes data, replaces data the client cannot
+  restore with your own tools, or hands data to another person (a share). A change your tools
+  can undo, such as a rename, a move or marking chosen items read, stays at `write`. Split a tool
+  in two when one argument turns an undoable change into one that is not, as
+  `news_mark_read` and `news_mark_all_read` do.
 
 ## Incubated providers
 
