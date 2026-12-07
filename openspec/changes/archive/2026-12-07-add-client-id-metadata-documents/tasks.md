@@ -46,14 +46,14 @@
 - [x] 3.1 Add `tests/fixtures/oauth-client-metadata.json`, whose `client_id` is its `raw.githubusercontent.com` URL on `main`
   - tdd: no — fixture
   - Acceptance: valid JSON; `client_id` equals the URL; one loopback redirect URI
-- [ ] 3.2 In `scripts/smoke.sh`, turn registration off and on, check the metadata, refuse `https://app.example/`, and, when the fixture URL answers 200, sign in, exchange and refresh with it; otherwise print that the fetch check is skipped
+- [x] 3.2 In `scripts/smoke.sh`, turn registration off and on, check the metadata, refuse `https://app.example/`, and, when the fixture URL answers 200, sign in, exchange and refresh with it; otherwise print that the fetch check is skipped
   - tdd: no — smoke runs in CI
   - Verify: `docker compose up -d && ./scripts/smoke.sh`
   - Acceptance: smoke passes on NC 34 and NC 35
 - [x] 3.3 Add an Unreleased entry to `CHANGELOG.md` and document documents and the switch in `README.md`
   - tdd: no — docs
   - Acceptance: matches the delta spec
-- [ ] 3.4 Run `./scripts/dev.sh composer lint`, the whole unit suite and `openspec validate add-client-id-metadata-documents --strict`
+- [x] 3.4 Run `./scripts/dev.sh composer lint`, the whole unit suite and `openspec validate add-client-id-metadata-documents --strict`
   - tdd: no — checks
   - Acceptance: all pass
 
