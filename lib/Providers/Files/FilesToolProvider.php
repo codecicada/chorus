@@ -63,8 +63,9 @@ class FilesToolProvider implements IToolProvider {
 				],
 				destructive: true,
 				idempotent: true,
+				openWorld: false,
 			),
-			new ToolDefinition('create_folder', 'Create a folder', 'Create a folder. The parent folder must exist.', $pathOnly),
+			new ToolDefinition('create_folder', 'Create a folder', 'Create a folder. The parent folder must exist.', $pathOnly, destructive: false, openWorld: false),
 			new ToolDefinition(
 				'delete',
 				'Delete a file or folder',
@@ -72,6 +73,7 @@ class FilesToolProvider implements IToolProvider {
 				$pathOnly,
 				destructive: true,
 				idempotent: true,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'search',

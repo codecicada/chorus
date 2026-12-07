@@ -24,8 +24,12 @@ and versions follow [semantic versioning](https://semver.org).
 
 ### Changed
 
-- Provider contract 0.6.0: `ToolDefinition` gains `openWorld` and `untrusted`. Both are optional,
-  so existing providers work unchanged.
+- Provider contract 0.7.0, breaking. `ToolDefinition` gains `openWorld` and `untrusted` (0.6.0),
+  and missing hints now fail closed: `destructive` and `openWorld` default to `!readOnly`, as
+  MCP's own annotation defaults do. A third-party write tool without hints now needs the
+  `delete` grant and publishes `destructiveHint` and `openWorldHint` true. Provider authors: set
+  `destructive` and `openWorld` explicitly on every write tool. Bundled tools state their hints
+  and keep their grant levels and annotations.
 
 ## 0.18.0 - 2026-12-07
 

@@ -56,13 +56,25 @@ A provider SHALL implement `getTools(ToolContext): list<ToolDefinition>` and `ca
 
 ### Requirement: ToolDefinition
 
-A `ToolDefinition` SHALL carry a name, a title, a description, an input schema, the hints `readOnly`, `destructive`, `idempotent` and `openWorld`, and `untrusted`, a list of result field paths that may hold text written by someone other than the user. Each hint SHALL default to false and `untrusted` to an empty list. A field path SHALL name a `structuredContent` field, with `[]` for list items, for example `items[].message`; `*` SHALL mean the whole result.
+A `ToolDefinition` SHALL carry a name, a title, a description, an input schema, the hints `readOnly`, `destructive`, `idempotent` and `openWorld`, and `untrusted`: result field paths that may hold text by someone other than the user. `readOnly` and `idempotent` SHALL default to false, `untrusted` to empty, `destructive` and `openWorld` to `not readOnly`. A path SHALL name a `structuredContent` field, `[]` marking list items (`items[].message`); `*` SHALL mean the whole result.
 
 #### Scenario: Hints default to false
 
-- **WHEN** a provider creates a `ToolDefinition` without hints
-- **THEN** `readOnly`, `destructive`, `idempotent` and `openWorld` are false
+- **WHEN** a provider creates a `ToolDefinition` with `readOnly` true and no other hint
+- **THEN** `destructive`, `idempotent` and `openWorld` are false
 - **AND** `untrusted` is empty
+
+#### Scenario: Write tool without hints
+
+- **WHEN** a provider creates a `ToolDefinition` without hints
+- **THEN** `readOnly` and `idempotent` are false
+- **AND** `destructive` and `openWorld` are true
+- **AND** `untrusted` is empty
+
+#### Scenario: Explicit hints win
+
+- **WHEN** a provider creates a `ToolDefinition` with `destructive` false and `openWorld` false
+- **THEN** `destructive` and `openWorld` are false
 
 ### Requirement: Published tool entries
 
@@ -80,7 +92,7 @@ Chorus SHALL publish the annotations `title` (the tool title), `readOnlyHint` (=
 
 #### Scenario: A read-only tool
 
-- **GIVEN** a tool with title `Echo`, `readOnly` true and the other hints false
+- **GIVEN** a tool with title `Echo`, `readOnly` true and the other hints left out
 - **WHEN** a user lists tools
 - **THEN** its annotations are `{"title": "Echo", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}`
 
@@ -101,6 +113,12 @@ Chorus SHALL publish the annotations `title` (the tool title), `readOnlyHint` (=
 - **GIVEN** a tool with `openWorld` true
 - **WHEN** a user lists tools
 - **THEN** `openWorldHint` is true
+
+#### Scenario: A write tool without hints
+
+- **GIVEN** a tool with no hints
+- **WHEN** a user lists tools
+- **THEN** `readOnlyHint` is false, `destructiveHint` is true, `idempotentHint` is false and `openWorldHint` is true
 
 ### Requirement: ToolResult
 
@@ -402,16 +420,16 @@ Chorus MAY carry a provider for an app in `lib/Providers/<App>/`, listed in its 
 
 ### Requirement: Contract version
 
-The contract SHALL carry a semantic version in `Contract::VERSION`, today `0.6.0`. Chorus SHALL advertise it in the OCS capabilities as `chorus.providerContract`. Before 1.0.0, a minor version MAY break the contract. Each break SHALL raise the version and have a CHANGELOG entry.
+The contract SHALL carry a semantic version in `Contract::VERSION`, today `0.7.0`. Chorus SHALL advertise it in the OCS capabilities as `chorus.providerContract`. Before 1.0.0, a minor version MAY break the contract. Each break SHALL raise the version and have a CHANGELOG entry.
 
 #### Scenario: A provider app reads the version
 
 - **WHEN** a client reads the OCS capabilities
-- **THEN** `chorus.providerContract` is `0.6.0`
+- **THEN** `chorus.providerContract` is `0.7.0`
 
 ### Requirement: Hints set the grant level
 
-A tool's grant level SHALL follow from its hints: `read` when `readOnly` is true; otherwise `delete` when `destructive` is true; otherwise `write`. Chorus lists and runs a tool only for users whose grant on the app reaches that level (see the `grants` capability).
+A tool's grant level SHALL follow from its hints, after defaults: `read` when `readOnly` is true; otherwise `delete` when `destructive` is true; otherwise `write`. Chorus lists and runs a tool only for users whose grant on the app reaches that level (see the `grants` capability).
 
 #### Scenario: Read-only tool
 
@@ -428,10 +446,15 @@ A tool's grant level SHALL follow from its hints: `read` when `readOnly` is true
 - **GIVEN** a tool with `readOnly` false and `destructive` true
 - **THEN** its level is `delete`
 
-#### Scenario: Tool without hints
+#### Scenario: Non-destructive write tool
 
 - **GIVEN** a tool with `readOnly` false and `destructive` false
 - **THEN** its level is `write`
+
+#### Scenario: Tool without hints
+
+- **GIVEN** a tool with no hints
+- **THEN** its level is `delete`
 
 ### Requirement: Invalid input schemas are dropped
 
@@ -525,3 +548,12 @@ Chorus SHALL drop a tool whose `untrusted` is not a list of non-empty strings, a
 - **GIVEN** tool `demo_read` with `untrusted` `[""]`
 - **WHEN** a user lists tools
 - **THEN** `demo_read` is not listed and one warning names `demo_read` and app `demo`
+
+### Requirement: Bundled tools state their hints
+
+Every bundled write tool SHALL state `destructive` and `openWorld` where they are false, so the defaults change no bundled tool's level or annotations.
+
+#### Scenario: Bundled hints are unchanged
+
+- **WHEN** the bundled providers list their tools
+- **THEN** each tool's `readOnly`, `destructive`, `idempotent` and `openWorld` equal their values under contract 0.6.0, for example `files_write` destructive and closed-world, `files_create_folder` neither
