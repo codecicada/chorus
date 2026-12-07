@@ -27,10 +27,15 @@ use OCP\IUserSession;
 /**
  * Signs the user in at the MCP endpoint (spec: mcp-endpoint, "Signed-in users only").
  *
- * The endpoint is a public page, so it does this itself: a user Nextcloud already signed in (app
- * password or browser session) passes; with OAuth on, a Chorus access token signs its user in for
- * this request only. Every other request gets the 401 or login redirect Nextcloud's own sign-in
- * gives, plus an OAuth challenge while OAuth is on.
+ * The endpoint is a public page, so it does this itself: a user Nextcloud signed in with HTTP Basic
+ * (an app password) passes; with OAuth on, a Chorus access token signs its user in for this request
+ * only. Every other request gets the 401 or login redirect Nextcloud's own sign-in gives, plus an
+ * OAuth challenge while OAuth is on.
+ *
+ * A browser session alone is refused. The page has no CSRF check, and a browser sends its session
+ * cookie with any request, a cross-site one included. It adds an Authorization header cross-site
+ * only from a script, which needs a CORS preflight Chorus never answers. So a request must carry a
+ * Basic or Bearer header of its own, whoever Nextcloud signed in.
  *
  * A token sign-in also puts the user id into this request's session, as Nextcloud's own token
  * login does: some apps' services (Deck's) take their user from the session's user_id when they
@@ -61,12 +66,14 @@ class SignIn {
 	 * @return IUser|Response the signed-in user, or the response that refuses the request
 	 */
 	public function signIn(IRequest $request): IUser|Response {
+		if (!self::carriesCredentials($request)) {
+			return $this->refuse($request, false);
+		}
 		$user = $this->userSession->getUser();
 		$badToken = false;
 		if ($user === null) {
-			$authorization = $request->getHeader('Authorization');
-			if (str_starts_with($authorization, 'Bearer ')) {
-				$user = $this->config->isEnabled() ? $this->userOfToken(trim(substr($authorization, 7))) : null;
+			if (preg_match('/^Bearer\s(.*)$/is', $request->getHeader('Authorization'), $match) === 1) {
+				$user = $this->config->isEnabled() ? $this->userOfToken(trim($match[1])) : null;
 				if ($user === null) {
 					$badToken = true;
 				} else {
@@ -95,6 +102,18 @@ class SignIn {
 			$this->session->remove('user_id');
 			$this->sessionUserSet = false;
 		}
+	}
+
+	/**
+	 * Whether the request carries credentials of its own: an Authorization header with the Basic or
+	 * Bearer scheme, or the Basic credentials a web server took from that header and passed on only
+	 * as PHP_AUTH_USER, which Nextcloud's own Basic login reads too.
+	 */
+	private static function carriesCredentials(IRequest $request): bool {
+		if (preg_match('/^(Basic|Bearer)\s/i', $request->getHeader('Authorization')) === 1) {
+			return true;
+		}
+		return !empty($request->server['PHP_AUTH_USER']);
 	}
 
 	private function userOfToken(string $token): ?IUser {

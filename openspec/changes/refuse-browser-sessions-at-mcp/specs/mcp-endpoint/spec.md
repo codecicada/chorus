@@ -2,7 +2,7 @@
 
 ### Requirement: Signed-in users only
 
-Chorus SHALL handle a request only for a user signed in by its `Authorization` header: HTTP Basic with an app password, or, with OAuth on, a Chorus access token as Bearer. A browser session alone SHALL NOT sign a user in. Any other request SHALL get HTTP 401 with a body `{"message": "..."}`, not a JSON-RPC error, and, with OAuth on, `WWW-Authenticate: Bearer resource_metadata="<url>"`. If its `Accept` header contains `html`, it SHALL instead be redirected to the login page.
+Chorus SHALL handle a request only for a signed-in user, and only if it carries an `Authorization` header of scheme `Basic` (an app password) or `Bearer` (with OAuth on, a Chorus access token). A browser session alone SHALL NOT suffice. Any other request SHALL get HTTP 401 with a body `{"message": "..."}`, not a JSON-RPC error, and, with OAuth on, `WWW-Authenticate: Bearer resource_metadata="<url>"`. If its `Accept` header contains `html`, it SHALL instead be redirected to the login page.
 
 #### Scenario: No credentials
 
