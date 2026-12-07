@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.19.0 - 2026-12-07
+
 ### Security
 
 - Text that other people wrote is marked in tool results: Talk messages, Deck cards and comments,
