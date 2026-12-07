@@ -11,13 +11,13 @@ differ.
 ## The contract
 
 All contract types live in the `OCA\Chorus\Provider` namespace (`lib/Provider/`), at contract
-version `0.6.0`:
+version `0.7.0`:
 
 | Type | Role |
 |---|---|
 | `RegisterToolProvidersEvent` | Chorus dispatches it to collect providers. Apps call `register($appId, $providerClass)`, its only method for apps. |
 | `IToolProvider` | `getTools(ToolContext): list<ToolDefinition>` and `callTool(string, array, ToolContext): ToolResult`. |
-| `ToolDefinition` | Name, title, description, JSON Schema, the hints `readOnly`, `destructive`, `idempotent`, `openWorld`, and `untrusted`, the result fields that may hold text written by other people. |
+| `ToolDefinition` | Name, title, description, JSON Schema, the hints `readOnly`, `destructive`, `idempotent`, `openWorld`, and `untrusted`, the result fields that may hold text written by other people. `destructive` and `openWorld` default to `!readOnly`. |
 | `ToolResult` | `text()`, `data()`, `list()` or `error()`. |
 | `ToolContext` | The calling user. |
 | `InvalidToolArgumentException` | Thrown by a provider for a wrong argument. The client sees the message. |
@@ -58,6 +58,8 @@ class DeckToolProvider implements \OCA\Chorus\Provider\IToolProvider {
             ['type' => 'object', 'required' => ['stackId', 'title'], 'properties' => [
                 'stackId' => ['type' => 'integer'], 'title' => ['type' => 'string'],
             ]],
+            destructive: false,
+            openWorld: false,
         )];
     }
 
@@ -101,7 +103,8 @@ In short (the spec has the details and the exact messages):
 - **App access.** Your tools are listed and run only for users who have your app enabled.
 - **Grants.** An admin grants each user `none`, `read`, `write` or `delete` on your app; with no
   grant a user has `read`. Your hints set the level a tool needs: `readOnly` needs `read`,
-  `destructive` needs `delete`, anything else needs `write`. A tool above the user's grant is
+  `destructive` needs `delete`, anything else needs `write`. A write tool that leaves out
+  `destructive` counts as destructive and needs `delete`. A tool above the user's grant is
   not listed, and a call to it is refused as unknown before it reaches your provider. You do not
   check grants yourself, and `ToolContext` does not carry them. Since contract `0.3.0`.
 - **Identity.** `callTool` runs as the signed-in user, so your services apply that user's
@@ -121,13 +124,18 @@ In short (the spec has the details and the exact messages):
   generic tool error and the details go to the Nextcloud log.
 - **Annotations.** Your hints become MCP tool annotations. Set them honestly: clients use them
   to decide when to ask the user, and Chorus uses them to decide who may call the tool. A tool
-  that deletes or overwrites data without `destructive` is open to users who only have `write`.
+  that deletes or overwrites data but sets `destructive: false` is open to users who only have
+  `write`.
   Bundled providers set `destructive` when a tool deletes data, replaces data the client cannot
   restore with your own tools, or hands data to another person (a share). A change your tools
   can undo, such as a rename, a move or marking chosen items read, stays at `write`. Split a tool
   in two when one argument turns an undoable change into one that is not, as
   `news_mark_read` and `news_mark_all_read` do. Set `openWorld` when a tool makes a request
   outside the instance, or sends a message, mail or notification to other people.
+  Missing hints fail closed: `destructive` and `openWorld` default to `!readOnly`, so a write
+  tool that leaves them out needs `delete` and is published with `destructiveHint` and
+  `openWorldHint` true, as MCP itself assumes. Set both on every write tool. Since contract
+  `0.7.0`; before it, both defaulted to false.
 - **Untrusted text.** Name in `untrusted` the result fields that may hold text someone other than
   the user wrote, such as `items[].message`, or `*` for a whole `text()` result. Chorus names them
   in the description and adds a notice after each successful result, so the model treats that

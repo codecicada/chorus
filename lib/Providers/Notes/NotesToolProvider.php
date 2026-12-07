@@ -66,12 +66,15 @@ class NotesToolProvider implements IToolProvider {
 				'create', 'Create a note',
 				'Create a note. Without a title, the title comes from the first line of the content.',
 				$object($fields, []),
+				destructive: false,
+				openWorld: false,
 			),
 			new ToolDefinition(
 				'update', 'Update a note',
 				'Change the given fields of a note and keep the rest. Content replaces the whole note.',
 				$object(['id' => $id] + $fields, ['id']),
 				destructive: true, idempotent: true,
+				openWorld: false,
 				untrusted: ['title', 'category', 'content'],
 			),
 			new ToolDefinition(
@@ -79,6 +82,7 @@ class NotesToolProvider implements IToolProvider {
 				'Delete a note. Its file goes to the trash bin when the Deleted files app is enabled.',
 				$object(['id' => $id], ['id']),
 				destructive: true,
+				openWorld: false,
 			),
 		];
 	}
