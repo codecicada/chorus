@@ -7,7 +7,7 @@ See [GOVERNANCE.md](GOVERNANCE.md) for what each role means.
 | Name | GitHub |
 |---|---|
 | Yannick Lescure | [@yannicklescure](https://github.com/yannicklescure) |
-| Georges Chami | [@gchami](https://github.com/gchami) |
+| Georges Chami | [@gch90](https://github.com/gch90) |
 
 With two core maintainers, the rules in GOVERNANCE.md apply in full: nobody merges their own pull
 request, and an OpenSpec change or a change to GOVERNANCE.md needs both core maintainers.
