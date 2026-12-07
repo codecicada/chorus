@@ -32,6 +32,10 @@ and versions follow [semantic versioning](https://semver.org).
   password never counts as a confirmation: scripts signed in with one get 403 `Password
   confirmation is required` on writes and change grants with occ instead. Reads and the occ
   commands are unchanged.
+- A password change or reset, and disabling a user, end every Chorus OAuth code and token of the
+  user, so re-enabling the user does not bring them back. The token endpoint answers
+  `invalid_grant` for a disabled or deleted user and issues nothing; a refused refresh token
+  of a disabled user also ends its grant.
 
 ### Changed
 
