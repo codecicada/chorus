@@ -2,7 +2,7 @@
 
 ### Requirement: Admin API writes need password confirmation
 
-`POST` and `DELETE /api/v1/grants` and `POST /api/v1/fallback` SHALL need a password confirmation in the last 30 minutes (Nextcloud's non-strict password confirmation), and SHALL otherwise be refused with HTTP 403 and message `Password confirmation is required`, changing nothing. A fresh login or Basic auth with the login password counts; Basic auth with an app password does not. `GET` routes and occ commands SHALL need none.
+`POST` and `DELETE /api/v1/grants` and `POST /api/v1/fallback` SHALL need a password confirmation in the last 30 minutes (Nextcloud's non-strict password confirmation), and SHALL otherwise be refused with HTTP 403 and message `Password confirmation is required`, changing nothing. A fresh sign-in counts; Basic auth with an app password never does. `GET` routes and occ commands SHALL need none.
 
 #### Scenario: Grant write with an app password
 
@@ -17,11 +17,11 @@
 - **WHEN** the admin sends `POST /api/v1/fallback` with `level=none`
 - **THEN** the response is HTTP 403 with message `Password confirmation is required` and the fallback is unchanged
 
-#### Scenario: Write with the login password
+#### Scenario: Write after a fresh sign-in
 
-- **GIVEN** an admin signed in with Basic auth and the login password
-- **WHEN** the admin sends `POST /api/v1/grants` with `app=files`, `level=delete`, `group=ops`
-- **THEN** `ops` has grant `delete` on `files`
+- **GIVEN** an admin who signed in through the login form less than 30 minutes ago
+- **WHEN** the admin's browser session sends `DELETE /api/v1/grants` with `app=files`, `default=true` and a valid `requesttoken`
+- **THEN** the request succeeds
 
 ### Requirement: Settings page confirms the password
 

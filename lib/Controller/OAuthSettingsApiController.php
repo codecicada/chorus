@@ -12,6 +12,7 @@ namespace OCA\Chorus\Controller;
 use OCA\Chorus\AppInfo\Application;
 use OCA\Chorus\OAuth\OAuthConfig;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
+use OCP\AppFramework\Http\Attribute\PasswordConfirmationRequired;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\OCSController;
 use OCP\IRequest;
@@ -19,7 +20,8 @@ use OCP\IRequest;
 /**
  * The OAuth switch on the admin page: /ocs/v2.php/apps/chorus/api/v1/oauth (spec: oauth, "OAuth switch").
  *
- * Admin only and CSRF-protected, as GrantsApiController.
+ * Admin only and CSRF-protected, as GrantsApiController; turning it on or off needs a recent
+ * password confirmation, as the grant writes do.
  */
 class OAuthSettingsApiController extends OCSController {
 	public function __construct(
@@ -45,6 +47,7 @@ class OAuthSettingsApiController extends OCSController {
 	 * @return DataResponse<array{enabled: bool}>
 	 */
 	#[ApiRoute(verb: 'POST', url: '/api/v1/oauth')]
+	#[PasswordConfirmationRequired(strict: false)]
 	public function update(bool $enabled): DataResponse {
 		$this->config->setEnabled($enabled);
 		return new DataResponse(['enabled' => $this->config->isEnabled()]);

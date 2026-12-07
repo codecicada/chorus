@@ -16,6 +16,7 @@ use OCA\Chorus\Grants\GrantInput;
 use OCA\Chorus\Grants\GrantStore;
 use OCA\Chorus\Grants\InvalidGrantInputException;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
+use OCP\AppFramework\Http\Attribute\PasswordConfirmationRequired;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\OCS\OCSBadRequestException;
 use OCP\AppFramework\OCSController;
@@ -27,8 +28,9 @@ use OCP\IRequest;
  *
  * Every route is admin only and CSRF-protected because none opts out: Nextcloud's security
  * middleware refuses non-admins, and refuses a browser-session request that carries neither a
- * valid requesttoken nor the OCS-APIRequest header. Input goes through GrantInput, so refusals
- * match the occ commands word for word.
+ * valid requesttoken nor the OCS-APIRequest header. Writes also need a password confirmation in
+ * the last 30 minutes (non-strict: a fresh sign-in counts, an app password never does). Input goes
+ * through GrantInput, so refusals match the occ commands word for word.
  */
 class GrantsApiController extends OCSController {
 	public function __construct(
@@ -63,6 +65,7 @@ class GrantsApiController extends OCSController {
 	 * @throws OCSBadRequestException
 	 */
 	#[ApiRoute(verb: 'POST', url: '/api/v1/grants')]
+	#[PasswordConfirmationRequired(strict: false)]
 	public function set(string $app = '', string $level = '', ?string $user = null, ?string $group = null, bool $default = false): DataResponse {
 		try {
 			$appId = $this->grantInput->app($app);
@@ -83,6 +86,7 @@ class GrantsApiController extends OCSController {
 	 * @throws OCSBadRequestException
 	 */
 	#[ApiRoute(verb: 'DELETE', url: '/api/v1/grants')]
+	#[PasswordConfirmationRequired(strict: false)]
 	public function remove(string $app = '', ?string $user = null, ?string $group = null, bool $default = false): DataResponse {
 		try {
 			$appId = $this->grantInput->app($app);
@@ -110,6 +114,7 @@ class GrantsApiController extends OCSController {
 	 * @throws OCSBadRequestException
 	 */
 	#[ApiRoute(verb: 'POST', url: '/api/v1/fallback')]
+	#[PasswordConfirmationRequired(strict: false)]
 	public function setFallback(string $level = ''): DataResponse {
 		try {
 			return new DataResponse(['level' => $this->fallbackGrant->set($level)->value]);

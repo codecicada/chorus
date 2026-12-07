@@ -16,6 +16,12 @@ and versions follow [semantic versioning](https://semver.org).
   `news_add_feed`, the calendar updates and deletes (scheduling mail), the Talk message writes,
   `files_sharing_share` and `update_share`, Deck comment writes and `deck_assign_user`, and the
   Collectives page writes. The calendar descriptions mention the mail.
+- Setting or removing a grant, setting the fallback grant and switching OAuth through the admin
+  API need a password confirmation in the last 30 minutes (Nextcloud's non-strict password
+  confirmation). The admin page asks for the password when the last confirmation is older. An app
+  password never counts as a confirmation: scripts signed in with one get 403 `Password
+  confirmation is required` on writes and change grants with occ instead. Reads and the occ
+  commands are unchanged.
 
 ### Changed
 

@@ -2,7 +2,7 @@
 
 ### Requirement: OAuth switch
 
-OAuth SHALL be off unless the boolean app config `oauth_enabled` of `chorus` is true. An admin SHALL switch it on the admin page or with occ. Switching it through the admin API SHALL need a password confirmation in the last 30 minutes (Nextcloud's non-strict password confirmation): a fresh login or Basic auth with the login password counts, Basic auth with an app password does not. While it is off, every OAuth route SHALL answer HTTP 404 and the endpoint SHALL accept no Bearer token.
+OAuth SHALL be off unless the boolean app config `oauth_enabled` of `chorus` is true. An admin SHALL switch it on the admin page or with occ. Switching it through the admin API SHALL need a password confirmation in the last 30 minutes (Nextcloud's non-strict password confirmation): a fresh sign-in counts, Basic auth with an app password never does. While it is off, every OAuth route SHALL answer HTTP 404 and the endpoint SHALL accept no Bearer token.
 
 #### Scenario: Off by default
 

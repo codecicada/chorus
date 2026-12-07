@@ -15,4 +15,4 @@ A stolen admin session, or an XSS elsewhere on the instance, can widen every use
 
 ## Impact
 
-Admin API clients that sign in with an app password get 403 on writes; Basic auth with the login password still works. The admin page shows Nextcloud's password dialog when the last confirmation is older than 30 minutes.
+Admin API clients that sign in with an app password get 403 on writes and use occ instead. The admin page shows Nextcloud's password dialog when the last confirmation is older than 30 minutes.

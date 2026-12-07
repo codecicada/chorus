@@ -68,5 +68,6 @@
 		data-app="<?php p($l->t('App')); ?>"
 		data-target="<?php p($l->t('For')); ?>"
 		data-level="<?php p($l->t('Level')); ?>"
-		data-saved="<?php p($l->t('Saved')); ?>"></div>
+		data-saved="<?php p($l->t('Saved')); ?>"
+		data-confirm-password="<?php p($l->t('Confirm your password to save this change. If no password prompt appears, reload the page and try again.')); ?>"></div>
 </div>

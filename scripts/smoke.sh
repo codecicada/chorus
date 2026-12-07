@@ -200,6 +200,8 @@ cleanup() {
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE "$TASKS_URL" 2>/dev/null || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
 		"$NC_URL/ocs/v2.php/cloud/users/$SMOKE_USER" 2>/dev/null || true
+	[ -z "${APP_PASSWORD:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$APP_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
+		"$NC_URL/ocs/v2.php/core/apppassword" 2>/dev/null || true
 	rm -f "$JAR"
 }
 trap cleanup EXIT
@@ -274,6 +276,37 @@ status=$(curl -sS -o /dev/null -w '%{http_code}' -b "$JAR" -H 'Accept: applicati
 	-X DELETE "$API?app=files&default=true")
 [ "$status" = "200" ] || fail "browser-session API call with the requesttoken returned $status, expected 200"
 echo "ok   API refuses a browser-session call without CSRF token or OCS-APIRequest (412), accepts one with the token"
+
+# Writes need a recent password confirmation (spec: grants, "Admin API writes need password
+# confirmation"; oauth, "OAuth switch"). The admin calls above sign in with this throwaway
+# instance's login password, which Nextcloud counts as a confirmation; an app password never does.
+APP_PASSWORD=$(curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json' \
+	"$NC_URL/ocs/v2.php/core/getapppassword" | jq -r '.ocs.data.apppassword')
+[ -n "$APP_PASSWORD" ] && [ "$APP_PASSWORD" != null ] || fail "could not create an app password for $NC_USER"
+# api_unconfirmed <curl args...>: the admin's request with the app password must give 403 and change nothing.
+api_unconfirmed() {
+	api -u "$NC_USER:$APP_PASSWORD" "$@"
+	[ "$api_status" = "403" ] || fail "app-password write returned $api_status, expected 403: $api_body"
+	printf '%s' "$api_body" | jq -e '(.message // .ocs.meta.message) == "Password confirmation is required"' >/dev/null \
+		|| fail "app-password write: expected 'Password confirmation is required', got $api_body"
+}
+# Each write asks for the opposite of the current value, so a write that got through would show.
+oauth_before=$(occ config:app:get chorus oauth_enabled 2>/dev/null || true)
+fallback_before=$(occ chorus:grant:fallback) || fail "occ chorus:grant:fallback"
+fallback_other=none; [ "$fallback_before" != none ] || fallback_other=read
+oauth_other=true; [ "$oauth_before" != true ] || oauth_other=false
+api_unconfirmed --data app=files --data level=delete --data default=true "$API"
+api_unconfirmed -X DELETE "$API?app=files&user=$NC_USER"
+api_unconfirmed --data "level=$fallback_other" "$NC_URL/ocs/v2.php/apps/chorus/api/v1/fallback"
+api_unconfirmed --data "enabled=$oauth_other" "$NC_URL/ocs/v2.php/apps/chorus/api/v1/oauth"
+occ chorus:grant:list files --output=json \
+	| jq -e --arg u "$NC_USER" 'map(select(.target == "default")) == [] and index({"app": "files", "target": "user", "id": $u, "level": "read"}) != null' >/dev/null \
+	|| fail "an unconfirmed API write must change no grant"
+[ "$(occ chorus:grant:fallback)" = "$fallback_before" ] || fail "an unconfirmed fallback write must change nothing"
+[ "$(occ config:app:get chorus oauth_enabled 2>/dev/null || true)" = "$oauth_before" ] || fail "an unconfirmed OAuth switch must change nothing"
+api -u "$NC_USER:$APP_PASSWORD" "$API?app=files"
+[ "$api_status" = "200" ] || fail "app-password API list returned $api_status, expected 200"
+echo "ok   API writes with an app password need a password confirmation (403); reads do not"
 # --- Fallback grant and opening Chorus (specs: grants, security-model) ---------------------------
 FALLBACK_API="$NC_URL/ocs/v2.php/apps/chorus/api/v1/fallback"
 FALLBACK_WAS=$(occ chorus:grant:fallback) || fail "occ chorus:grant:fallback"

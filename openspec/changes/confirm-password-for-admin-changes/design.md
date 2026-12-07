@@ -12,8 +12,8 @@
 
 ## Consequences
 
-- A form login or Basic auth with the login password counts as a fresh confirmation, so the smoke script and scripted admin calls keep working.
-- Basic auth with an app password never confirms: such a client cannot change grants or the OAuth switch through the API. It must use occ, or the login password.
+- A form login counts as a fresh confirmation, so the page works without a prompt for 30 minutes after sign-in. Nextcloud also counts Basic auth with the login password, which the throwaway smoke instance uses; the docs do not recommend it, since the security model keeps login passwords away from Chorus routes.
+- Basic auth with an app password never confirms: such a client can still read, but cannot change grants or the OAuth switch through the API. Scripts use occ. The README example changes accordingly.
 - Users of backends that cannot confirm a password (SSO) pass, as everywhere in Nextcloud.
 
 ## Alternatives
