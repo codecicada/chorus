@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.20.0 - 2026-12-08
+
 ### Added
 
 - Talk reactions: `spreed_add_reaction` and `spreed_remove_reaction` react to a chat message with
@@ -26,7 +28,6 @@ and versions follow [semantic versioning](https://semver.org).
   API (`registration`) or with `occ config:app:set chorus oauth_registration_enabled`. While it
   is off, `/oauth/register` is 404 and the metadata has no `registration_endpoint`; clients that
   registered before keep working. Registration stays on by default.
-
 - Whiteboard element `id`, `from` and `to` accept at most 255 characters, like the 4096 limit on
   element `text`. A longer value is a tool error and the board is unchanged.
 
