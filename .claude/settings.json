@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "openspec-steward": {
+      "source": {
+        "source": "github",
+        "repo": "codecicada/openspec-steward",
+        "ref": "v0.11.1"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "openspec-steward@openspec-steward": true
+  }
+}
