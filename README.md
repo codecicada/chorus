@@ -4,8 +4,6 @@ Chorus turns your Nextcloud into an MCP server. Claude, ChatGPT and other
 [Model Context Protocol](https://modelcontextprotocol.io) clients can then read and change your
 data in Nextcloud apps, as you and with your permissions.
 
-**Status: early development.** Do not install it on a production instance yet.
-
 ## Why Chorus
 
 - **Native.** Chorus is a Nextcloud app. It needs no extra container, no Python and no separate
@@ -165,7 +163,8 @@ installed. Until your app ships its provider, it can live in this repository und
    it on)**
 5. Input validation against the JSON Schema of each tool. **(done: the common keywords; see the
    provider guide)**
-6. First release in the Nextcloud app store, once there are two maintainers.
+6. Releases in the Nextcloud app store, code-signed and published from GitHub releases. **(in
+   progress: see [RELEASING.md](RELEASING.md))**
 
 ## Get involved
 

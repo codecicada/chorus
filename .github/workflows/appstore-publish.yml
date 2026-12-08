@@ -1,0 +1,138 @@
+# SPDX-FileCopyrightText: 2026 Chorus contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: App Store publish
+
+# Runs when a GitHub release is published (see RELEASING.md). Builds the package
+# with scripts/package.sh, code-signs it with `occ integrity:sign-app`, attaches
+# chorus-X.Y.Z.tar.gz to the release, and uploads it to apps.nextcloud.com.
+#
+# Secrets (set by a maintainer, never committed):
+#   APP_PRIVATE_KEY  the app's private key (chorus.key), PEM text
+#   APPSTORE_TOKEN   the apps.nextcloud.com API token
+# Without both, the workflow attaches an unsigned package and skips code signing
+# and the store upload.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: appstore-publish-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+env:
+  APP_ID: chorus
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the release tag matches info.xml
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' appinfo/info.xml | head -n 1)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Release tag $TAG does not match info.xml version $version (expected v$version)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Check the App Store secrets
+        id: secrets
+        env:
+          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+          APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
+        run: |
+          if [ -n "$APP_PRIVATE_KEY" ] && [ -n "$APPSTORE_TOKEN" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::APP_PRIVATE_KEY or APPSTORE_TOKEN is not set: attaching an unsigned package, skipping code signing and the App Store upload"
+          fi
+
+      - name: Build the package
+        run: ./scripts/package.sh HEAD
+
+      - uses: shivammathur/setup-php@v2
+        if: steps.secrets.outputs.publish == 'true'
+        with:
+          php-version: '8.3'
+          coverage: none
+          # occ refuses to run without the modules Nextcloud checks for.
+          extensions: gd, zip, intl, mbstring, xml, curl, pcntl
+          ini-values: memory_limit=512M
+
+      # Same approach as Nextcloud's appstore-build-publish template: occ from a
+      # server release signs the unpacked app (writes appinfo/signature.json)
+      # with the app key and the certificate Nextcloud issued for the app id.
+      # The signed folder is then packed again under the same name.
+      - name: Code-sign the package
+        if: steps.secrets.outputs.publish == 'true'
+        env:
+          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          key="$RUNNER_TEMP/$APP_ID.key"
+          crt="$RUNNER_TEMP/$APP_ID.crt"
+          stage="$RUNNER_TEMP/stage"
+          umask 077
+          printf '%s\n' "$APP_PRIVATE_KEY" > "$key"
+          umask 022
+          curl -fsSL --retry 3 -o "$crt" \
+            "https://raw.githubusercontent.com/nextcloud/app-certificate-requests/master/$APP_ID/$APP_ID.crt"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nextcloud.tar.bz2" \
+            https://download.nextcloud.com/server/releases/latest.tar.bz2
+          tar -xjf "$RUNNER_TEMP/nextcloud.tar.bz2" -C "$RUNNER_TEMP"
+          mkdir -p "$stage"
+          tar -xzf "build/$APP_ID-$VERSION.tar.gz" -C "$stage"
+          php "$RUNNER_TEMP/nextcloud/occ" integrity:sign-app \
+            --privateKey="$key" --certificate="$crt" --path="$stage/$APP_ID"
+          rm -f "$key"
+          test -s "$stage/$APP_ID/appinfo/signature.json"
+          tar -czf "build/$APP_ID-$VERSION.tar.gz" -C "$stage" "$APP_ID"
+
+      - name: Check the package
+        env:
+          SIGNED: ${{ steps.secrets.outputs.publish }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          pkg="build/$APP_ID-$VERSION.tar.gz"
+          tar -tzf "$pkg" > "$RUNNER_TEMP/entries"
+          grep -qx "$APP_ID/appinfo/info.xml" "$RUNNER_TEMP/entries"
+          if grep -qvx "$APP_ID/.*" "$RUNNER_TEMP/entries"; then
+            echo "::error::$pkg has entries outside $APP_ID/"
+            exit 1
+          fi
+          tar -xOzf "$pkg" "$APP_ID/appinfo/info.xml" | grep -q "<version>$VERSION</version>"
+          if [ "$SIGNED" = "true" ]; then
+            grep -qx "$APP_ID/appinfo/signature.json" "$RUNNER_TEMP/entries"
+          fi
+          sha256sum "$pkg"
+
+      - name: Attach the package to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh release upload "$TAG" --clobber "build/$APP_ID-$VERSION.tar.gz"
+
+      - name: Upload to the App Store
+        if: steps.secrets.outputs.publish == 'true'
+        uses: nextcloud-libraries/nextcloud-appstore-push-action@a011fe619bcf6e77ddebc96f9908e1af4071b9c1 # v1.0.3
+        with:
+          app_name: ${{ env.APP_ID }}
+          appstore_token: ${{ secrets.APPSTORE_TOKEN }}
+          download_url: https://github.com/${{ github.repository }}/releases/download/${{ github.event.release.tag_name }}/${{ env.APP_ID }}-${{ steps.version.outputs.version }}.tar.gz
+          app_private_key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      # The push action writes the key to the workspace; remove it either way.
+      - name: Remove key files
+        if: always()
+        run: rm -f "$GITHUB_WORKSPACE/$APP_ID.key" "$RUNNER_TEMP/$APP_ID.key"
