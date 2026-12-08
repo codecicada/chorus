@@ -45,6 +45,7 @@ package into a fresh Nextcloud, the way an operator would (`custom_apps/chorus`,
 `www-data`, directories 750, files 640, `occ app:enable chorus`), then runs the smoke test. It
 uses `docker-compose.package.yml`, apart from the development setup; remove it afterwards with
 `docker compose -f docker-compose.package.yml down -v`. CI runs both on every pull request.
+Maintainers cut releases as described in [RELEASING.md](RELEASING.md).
 
 ## Pull requests
 

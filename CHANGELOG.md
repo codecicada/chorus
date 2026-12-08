@@ -5,6 +5,12 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Changed
+
+- Releases are published as GitHub releases and on the Nextcloud App Store, with a code-signed
+  package. [RELEASING.md](RELEASING.md) describes the steps. The app description no longer calls
+  Chorus early development.
+
 ## 0.20.0 - 2026-12-08
 
 ### Added
