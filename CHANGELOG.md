@@ -5,6 +5,10 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Changed
+
+- The app store lists Code Cicada as the author, with its contact address.
+
 ## 0.20.1 - 2026-12-10
 
 ### Changed
