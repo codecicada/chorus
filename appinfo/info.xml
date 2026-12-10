@@ -15,7 +15,7 @@ read and change your data in Nextcloud apps, as you and with your permissions.
 Each Nextcloud app can register its own tools with Chorus. Chorus handles the protocol, the
 sign-in and the permission checks.
     ]]></description>
-    <version>0.20.1</version>
+    <version>0.20.2</version>
     <licence>agpl</licence>
     <author mail="contact@codecicada.com" homepage="https://github.com/codecicada">Code Cicada</author>
     <namespace>Chorus</namespace>
