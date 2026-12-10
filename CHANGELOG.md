@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.20.1 - 2026-12-10
+
 ### Changed
 
 - Releases are published as GitHub releases and on the Nextcloud App Store, with a code-signed
