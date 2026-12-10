@@ -19,6 +19,7 @@ sign-in and the permission checks.
     <licence>agpl</licence>
     <author homepage="https://github.com/codecicada/chorus">Chorus contributors</author>
     <namespace>Chorus</namespace>
+    <category>ai</category>
     <category>integration</category>
     <category>tools</category>
     <website>https://github.com/codecicada/chorus</website>

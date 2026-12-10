@@ -5,6 +5,10 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Changed
+
+- The app store lists Chorus under AI as well as Integration and Tools.
+
 ## 0.20.1 - 2026-12-10
 
 ### Changed
