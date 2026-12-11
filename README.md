@@ -1,9 +1,15 @@
-# Chorus for Nextcloud
+<p align="center">
+  <img src=".github/readme-logo.svg" alt="Chorus logo" width="96" height="96">
+</p>
 
-[![CI](https://github.com/codecicada/chorus/actions/workflows/ci.yml/badge.svg)](https://github.com/codecicada/chorus/actions/workflows/ci.yml)
-[![Nextcloud App Store](https://img.shields.io/badge/App%20Store-chorus-0082c9?logo=nextcloud&logoColor=white)](https://apps.nextcloud.com/apps/chorus)
-![Nextcloud 34–35](https://img.shields.io/badge/Nextcloud-34%E2%80%9335-0082c9?logo=nextcloud&logoColor=white)
-![PHP ≥ 8.2](https://img.shields.io/badge/PHP-%E2%89%A5%208.2-777bb4?logo=php&logoColor=white)
+<h1 align="center">Chorus for Nextcloud</h1>
+
+<p align="center">
+  <a href="https://github.com/codecicada/chorus/actions/workflows/ci.yml"><img src="https://github.com/codecicada/chorus/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://apps.nextcloud.com/apps/chorus"><img src="https://img.shields.io/badge/App%20Store-chorus-0082c9?logo=nextcloud&logoColor=white" alt="Nextcloud App Store"></a>
+  <img src="https://img.shields.io/badge/Nextcloud-34%E2%80%9335-0082c9?logo=nextcloud&logoColor=white" alt="Nextcloud 34–35">
+  <img src="https://img.shields.io/badge/PHP-%E2%89%A5%208.2-777bb4?logo=php&logoColor=white" alt="PHP ≥ 8.2">
+</p>
 
 Chorus turns your Nextcloud into an MCP server. Claude, ChatGPT and other
 [Model Context Protocol](https://modelcontextprotocol.io) clients can then read and change your

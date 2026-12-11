@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- SPDX-FileCopyrightText: 2026 Chorus contributors -->
+  <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+  <!-- README logo: the app icon glyph (img/app.svg), three singers, with a music note, in
+       white on a Nextcloud-blue tile, so it shows on both light and dark GitHub themes. -->
+  <rect width="128" height="128" rx="28" fill="#0082c9"/>
+  <g fill="#fff" transform="translate(14 22) scale(4.4)">
+    <circle cx="4" cy="11" r="2.5"/>
+    <circle cx="10" cy="7" r="2.5"/>
+    <circle cx="16" cy="11" r="2.5"/>
+    <path d="M1 18c0-2 1.3-3.5 3-3.5s3 1.5 3 3.5zM7 14c0-2 1.3-3.5 3-3.5s3 1.5 3 3.5v4H7zM13 18c0-2 1.3-3.5 3-3.5s3 1.5 3 3.5z"/>
+  </g>
+  <g fill="#fff">
+    <ellipse cx="98" cy="40" rx="7" ry="5.5" transform="rotate(-20 98 40)"/>
+    <path d="M103 39V14l13 5v7l-8.5-3V39z"/>
+  </g>
+</svg>
