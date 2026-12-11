@@ -1,5 +1,10 @@
 # Chorus for Nextcloud
 
+[![CI](https://github.com/codecicada/chorus/actions/workflows/ci.yml/badge.svg)](https://github.com/codecicada/chorus/actions/workflows/ci.yml)
+[![Nextcloud App Store](https://img.shields.io/badge/App%20Store-chorus-0082c9?logo=nextcloud&logoColor=white)](https://apps.nextcloud.com/apps/chorus)
+![Nextcloud 34–35](https://img.shields.io/badge/Nextcloud-34%E2%80%9335-0082c9?logo=nextcloud&logoColor=white)
+![PHP ≥ 8.2](https://img.shields.io/badge/PHP-%E2%89%A5%208.2-777bb4?logo=php&logoColor=white)
+
 Chorus turns your Nextcloud into an MCP server. Claude, ChatGPT and other
 [Model Context Protocol](https://modelcontextprotocol.io) clients can then read and change your
 data in Nextcloud apps, as you and with your permissions.
@@ -31,7 +36,26 @@ MCP client ──HTTP──▶ /index.php/apps/chorus/mcp
 Tools are named `<app>_<tool>`, for example `files_read` or `deck_create_card`. Every tool runs as
 the signed-in user, so the app's normal permission checks apply.
 
-## Try it
+## Install
+
+Chorus is on the [Nextcloud App Store](https://apps.nextcloud.com/apps/chorus). It needs
+Nextcloud 34 or 35 and PHP 8.2 or later.
+
+1. As an admin, open **Apps** in Nextcloud, search for **Chorus** (categories *AI*,
+   *Integration* and *Tools*) and click **Download and enable**. Or run
+   `occ app:install chorus`.
+2. Decide who gets which tools before users connect: every user starts with read-only tools on
+   every app. See [Grants](#grants) and [Open Chorus to more users](#open-chorus-to-more-users).
+3. Point your MCP client at `https://<your-nextcloud>/index.php/apps/chorus/mcp`. Sign in with
+   an app password from *Settings → Security* (HTTP Basic), or turn on
+   [OAuth sign-in](#oauth-sign-in) for clients that accept only OAuth.
+
+Nextcloud then offers updates on the Apps page like any other app. Each release is also attached
+to its [GitHub release](https://github.com/codecicada/chorus/releases) as `chorus-X.Y.Z.tar.gz`,
+code-signed: unpack it into `custom_apps/` as `chorus/` and run `occ app:enable chorus` (or
+`occ upgrade` for an update). [RELEASING.md](RELEASING.md) covers how releases are made.
+
+## Try it locally
 
 You need Docker.
 
@@ -163,8 +187,8 @@ installed. Until your app ships its provider, it can live in this repository und
    it on)**
 5. Input validation against the JSON Schema of each tool. **(done: the common keywords; see the
    provider guide)**
-6. Releases in the Nextcloud app store, code-signed and published from GitHub releases. **(in
-   progress: see [RELEASING.md](RELEASING.md))**
+6. Releases in the Nextcloud app store, code-signed and published from GitHub releases. **(done:
+   [apps.nextcloud.com/apps/chorus](https://apps.nextcloud.com/apps/chorus))**
 
 ## Get involved
 
