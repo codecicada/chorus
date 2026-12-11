@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- SPDX-FileCopyrightText: 2026 Chorus contributors -->
+  <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+  <!-- README logo: five insect wings standing as the bars of a sound meter, a chorus of
+       insects, in white on a Nextcloud-blue tile so it shows on light and dark themes. -->
+  <rect width="128" height="128" rx="28" fill="#0082c9"/>
+  <path fill="#fff" d="M28 79.5C37.6 68.7 33.3 48.5 28 48.5C22.7 48.5 18.4 68.7 28 79.5ZM46 89.5C55.6 71.7 51.3 38.5 46 38.5C40.7 38.5 36.4 71.7 46 89.5ZM64 100C73.6 74.8 69.3 28 64 28C58.7 28 54.4 74.8 64 100ZM82 89.5C91.6 71.7 87.3 38.5 82 38.5C76.7 38.5 72.4 71.7 82 89.5ZM100 79.5C109.6 68.7 105.3 48.5 100 48.5C94.7 48.5 90.4 68.7 100 79.5Z"/>
+</svg>
