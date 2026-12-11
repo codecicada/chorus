@@ -39,7 +39,7 @@ versioned provider contract. Chorus handles the protocol, the sign-in and the pe
 
 **Community-run.** No company owns Chorus and no paid product sits on top of it.
     ]]></description>
-    <version>0.20.2</version>
+    <version>0.20.3</version>
     <licence>agpl</licence>
     <author homepage="https://github.com/codecicada/chorus">Chorus contributors</author>
     <namespace>Chorus</namespace>

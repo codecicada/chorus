@@ -5,6 +5,14 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.20.3 - 2026-12-10
+
+### Changed
+
+- The app store summary leads with what Chorus is: a native MCP server for Nextcloud, with no
+  extra container, that Claude, ChatGPT and other AI agents use to reach your apps.
+- The README has a logo and installs Chorus from the App Store.
+
 ## 0.20.2 - 2026-12-10
 
 ### Changed
