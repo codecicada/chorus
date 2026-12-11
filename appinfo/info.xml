@@ -7,7 +7,7 @@
       xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
     <id>chorus</id>
     <name>Chorus</name>
-    <summary>Let AI agents use your Nextcloud apps through the Model Context Protocol (MCP)</summary>
+    <summary>Native MCP server for Nextcloud, no extra container: Claude, ChatGPT and other AI agents use your apps</summary>
     <description><![CDATA[
 Chorus turns your Nextcloud into an MCP server. Claude, ChatGPT and other Model Context Protocol
 clients can then read and change your data in Nextcloud apps, as you and with your permissions.
