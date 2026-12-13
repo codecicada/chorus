@@ -18,6 +18,7 @@ use OCA\Chorus\Provider\ToolDefinition;
 use OCA\Chorus\Provider\ToolResult;
 use OCA\Deck\BadRequestException;
 use OCA\Deck\Db\Card;
+use OCA\Deck\Db\Stack;
 use OCA\Deck\Model\OptionalNullableValue;
 use OCA\Deck\NoPermissionException;
 use OCA\Deck\NotFoundException;
@@ -62,6 +63,7 @@ class DeckToolProvider implements IToolProvider {
 		$stackId = $id('Stack (column) id from deck_list_cards.');
 		$duedate = ['type' => 'string', 'description' => 'Due date: an ISO 8601 date or date-time, for example "2026-12-10" or "2026-12-10T17:00:00-05:00".'];
 		$object = static fn (array $properties, array $required): array => ['type' => 'object', 'properties' => $properties, 'required' => $required];
+		$stackTitle = ['type' => 'string', 'minLength' => 1, 'maxLength' => 100, 'description' => 'Title.'];
 		$userId = ['type' => 'string', 'minLength' => 1, 'maxLength' => 64, 'description' => 'Nextcloud user id, for example from a card\'s assignedUsers.'];
 
 		return [
@@ -165,6 +167,38 @@ class DeckToolProvider implements IToolProvider {
 				openWorld: false,
 				untrusted: ['title', 'description', 'labels[]'],
 			),
+			new ToolDefinition(
+				'create_stack', 'Create a stack',
+				'Add a stack (column) to a board, at a position (0 is the first). Default: after the last stack.',
+				$object([
+					'boardId' => $id('Board id from deck_list_boards.'),
+					'title' => $stackTitle,
+					'order' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Position among the board\'s stacks. Default: last.'],
+				], ['boardId', 'title']),
+				destructive: false,
+				openWorld: false,
+			),
+			new ToolDefinition(
+				'update_stack', 'Rename a stack', 'Change the title of a stack (column) and keep its position.',
+				$object(['id' => $stackId, 'title' => $stackTitle], ['id', 'title']),
+				destructive: true, idempotent: true,
+				openWorld: false,
+			),
+			new ToolDefinition(
+				'move_stack', 'Move a stack',
+				'Move a stack (column) to a position among its board\'s stacks (0 is the first). A position past the last stack puts it last.',
+				$object(['id' => $stackId, 'order' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Position among the board\'s stacks.']], ['id', 'order']),
+				destructive: false,
+				openWorld: false,
+				untrusted: ['title'],
+			),
+			new ToolDefinition(
+				'delete_stack', 'Delete a stack',
+				'Delete a stack (column) with all its cards. Deck keeps deleted stacks for a while and can restore them.',
+				$object(['id' => $stackId], ['id']),
+				destructive: true,
+				openWorld: false,
+			),
 		];
 	}
 
@@ -175,6 +209,8 @@ class DeckToolProvider implements IToolProvider {
 		[$kind, $id] = match ($name) {
 			'list_cards' => ['board', self::int($arguments, 'boardId')],
 			'create_card' => ['stack', self::int($arguments, 'stackId')],
+			'create_stack' => ['board', self::int($arguments, 'boardId')],
+			'update_stack', 'move_stack', 'delete_stack' => ['stack', self::int($arguments, 'id')],
 			'update_card', 'move_card', 'delete_card' => ['card', self::int($arguments, 'id')],
 			'list_comments', 'add_comment', 'update_comment', 'delete_comment', 'assign_user', 'unassign_user' => ['card', self::int($arguments, 'cardId')],
 			default => ['board', 0],
@@ -193,6 +229,10 @@ class DeckToolProvider implements IToolProvider {
 				'delete_comment' => $this->deleteComment($id, self::int($arguments, 'commentId')),
 				'assign_user' => $this->assign($id, self::userId($arguments), true, $zone),
 				'unassign_user' => $this->assign($id, self::userId($arguments), false, $zone),
+				'create_stack' => $this->createStack($id, self::stackTitle($arguments), $arguments['order'] ?? null),
+				'update_stack' => $this->renameStack($id, self::stackTitle($arguments)),
+				'move_stack' => $this->moveStack($id, $arguments['order'] ?? null),
+				'delete_stack' => $this->deleteStack($id),
 				default => throw new InvalidToolArgumentException('Unknown tool: ' . $name),
 			};
 		} catch (DoesNotExistException) {
@@ -335,6 +375,77 @@ class DeckToolProvider implements IToolProvider {
 	private function deleteCard(int $id): ToolResult {
 		$this->cards->delete($id);
 		return ToolResult::data(['deleted' => $id]);
+	}
+
+	/**
+	 * Without an order the stack goes after the board's last one, as Deck's web interface adds it.
+	 */
+	private function createStack(int $boardId, string $title, mixed $order): ToolResult {
+		if ($order === null) {
+			$order = 0;
+			foreach ($this->stacks->findAll($boardId) as $stack) {
+				$order = max($order, (int)($stack->jsonSerialize()['order'] ?? 0) + 1);
+			}
+		} elseif (!is_int($order) || $order < 0) {
+			throw new InvalidToolArgumentException('order must be an integer of 0 or more');
+		}
+		return self::stackResult($this->stacks->create($title, $boardId, $order));
+	}
+
+	/**
+	 * StackService::update() sets every field, so the stack's board, order and deletedAt go back in.
+	 * deletedAt must stay 0, not null: Deck lists only stacks whose deleted_at is 0.
+	 */
+	private function renameStack(int $id, string $title): ToolResult {
+		$stack = $this->stacks->find($id);
+		return self::stackResult($this->stacks->update($id, $title, $stack->getBoardId(), $stack->getOrder(), $stack->getDeletedAt()));
+	}
+
+	/**
+	 * Puts the stack at $order and renumbers the board's stacks from 0, through update() for each
+	 * stack whose order changes. StackService::reorder() is not used: in Deck 1.18 and 1.19 it
+	 * renumbers the other stacks but leaves the moved one where it was.
+	 */
+	private function moveStack(int $id, mixed $order): ToolResult {
+		if ($order === null) {
+			throw new InvalidToolArgumentException('Missing required argument: order');
+		}
+		if (!is_int($order) || $order < 0) {
+			throw new InvalidToolArgumentException('order must be an integer of 0 or more');
+		}
+		$moved = $this->stacks->find($id);
+		$boardId = $moved->getBoardId();
+		$stacks = array_map(static fn (\JsonSerializable $stack): array => $stack->jsonSerialize(), $this->stacks->findAll($boardId));
+		usort($stacks, static fn (array $a, array $b): int => [(int)($a['order'] ?? 0), (int)($a['id'] ?? 0)] <=> [(int)($b['order'] ?? 0), (int)($b['id'] ?? 0)]);
+		$stacks = array_values(array_filter($stacks, static fn (array $stack): bool => (int)($stack['id'] ?? 0) !== $id));
+		$order = min($order, count($stacks));
+		array_splice($stacks, $order, 0, [['id' => $id, 'title' => $moved->getTitle(), 'order' => $moved->getOrder()]]);
+		foreach ($stacks as $position => $stack) {
+			if ((int)($stack['order'] ?? 0) !== $position) {
+				$this->stacks->update((int)$stack['id'], (string)($stack['title'] ?? ''), $boardId, $position, 0);
+			}
+		}
+		return ToolResult::data(['id' => $id, 'boardId' => $boardId, 'title' => $moved->getTitle(), 'order' => $order]);
+	}
+
+	private function deleteStack(int $id): ToolResult {
+		$this->stacks->delete($id);
+		return ToolResult::data(['deleted' => $id]);
+	}
+
+	private static function stackResult(Stack $stack): ToolResult {
+		return ToolResult::data(['id' => $stack->getId(), 'boardId' => $stack->getBoardId(), 'title' => $stack->getTitle(), 'order' => $stack->getOrder()]);
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private static function stackTitle(array $arguments): string {
+		$title = self::string($arguments, 'title');
+		if ($title === null || trim($title) === '') {
+			throw new InvalidToolArgumentException($title === null ? 'Missing required argument: title' : 'title must not be empty');
+		}
+		return $title;
 	}
 
 	/**

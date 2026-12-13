@@ -627,6 +627,26 @@ tool 76 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -e --argjson c "$CARD_ID"
 	|| fail "the moved card must be listed under Done"
 echo "ok   deck_move_card"
 
+STACK=$(tool 780 deck_create_stack "{\"boardId\":$BOARD_ID,\"title\":\"Paused\"}")
+STACK_ID=$(printf '%s' "$STACK" | jq -r '.structuredContent.id // empty')
+[ -n "$STACK_ID" ] || fail "deck_create_stack: $STACK"
+tool 781 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -e '.structuredContent.items | map(.title) == ["To do", "Done", "Paused"]' >/dev/null \
+	|| fail "deck_create_stack must add the stack after the last one"
+echo "ok   deck_create_stack"
+tool 782 deck_update_stack "{\"id\":$STACK_ID,\"title\":\"On hold\"}" | jq -e '.structuredContent.title == "On hold"' >/dev/null \
+	|| fail "deck_update_stack must rename the stack"
+MOVED=$(tool 783 deck_move_stack "{\"id\":$STACK_ID,\"order\":0}")
+printf '%s' "$MOVED" | jq -e '.structuredContent.order == 0' >/dev/null \
+	|| fail "deck_move_stack must move the stack: $MOVED"
+STACKS=$(tool 784 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -c '.structuredContent.items | map(.title)')
+[ "$STACKS" = '["On hold","To do","Done"]' ] || fail "the renamed stack must be listed first: $STACKS (moved: $MOVED)"
+echo "ok   deck_update_stack and deck_move_stack"
+tool 785 deck_delete_stack "{\"id\":$STACK_ID}" | jq -e --argjson s "$STACK_ID" '.structuredContent.deleted == $s' >/dev/null \
+	|| fail "deck_delete_stack must delete the stack"
+tool 786 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -e '.structuredContent.items | map(.title) == ["To do", "Done"]' >/dev/null \
+	|| fail "the deleted stack must not be listed"
+echo "ok   deck_delete_stack"
+
 tool 700 deck_list_cards "{\"boardId\":$BOARD_ID,\"stackId\":$DONE_ID}" \
 	| jq -e --argjson c "$CARD_ID" '.structuredContent | (.items | map(.title) == ["Done"]) and (.items[0].cards | map(.id) == [$c]) and .truncated == false' >/dev/null \
 	|| fail "deck_list_cards with stackId must list only that stack"

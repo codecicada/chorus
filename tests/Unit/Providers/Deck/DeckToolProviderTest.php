@@ -16,6 +16,7 @@ use OCA\Chorus\Provider\ToolContext;
 use OCA\Chorus\Providers\Deck\DeckToolProvider;
 use OCA\Chorus\Tools\SchemaValidator;
 use OCA\Deck\Db\Card;
+use OCA\Deck\Db\Stack;
 use OCA\Deck\BadRequestException;
 use OCA\Deck\NoPermissionException;
 use OCA\Deck\NotFoundException;
@@ -137,6 +138,10 @@ class DeckToolProviderTest extends TestCase {
 			'delete_comment' => [false, true],
 			'assign_user' => [false, false],
 			'unassign_user' => [false, false],
+			'create_stack' => [false, false],
+			'update_stack' => [false, true],
+			'move_stack' => [false, false],
+			'delete_stack' => [false, true],
 		], $hints);
 	}
 
@@ -147,7 +152,7 @@ class DeckToolProviderTest extends TestCase {
 				$allowed[] = $tool->name;
 			}
 		}
-		$this->assertSame(['list_boards', 'list_cards', 'create_card', 'move_card', 'list_comments', 'add_comment', 'assign_user', 'unassign_user'], $allowed);
+		$this->assertSame(['list_boards', 'list_cards', 'create_card', 'move_card', 'list_comments', 'add_comment', 'assign_user', 'unassign_user', 'create_stack', 'move_stack'], $allowed);
 	}
 
 	public function testListBoardsSkipsDeletedBoards(): void {
@@ -492,6 +497,89 @@ class DeckToolProviderTest extends TestCase {
 			'update_comment' => [true, []],
 			'assign_user' => [true, ['title', 'description', 'labels[]']],
 			'unassign_user' => [false, ['title', 'description', 'labels[]']],
+			'move_stack' => [false, ['title']],
 		], $marks);
+	}
+
+	private function stack(int $id, string $title, int $boardId = 1, int $order = 0): Stack&MockObject {
+		$stack = $this->createMock(Stack::class);
+		$stack->method('getId')->willReturn($id);
+		$stack->method('getTitle')->willReturn($title);
+		$stack->method('getBoardId')->willReturn($boardId);
+		$stack->method('getOrder')->willReturn($order);
+		return $stack;
+	}
+
+	public function testCreateAStackAfterTheLastOne(): void {
+		$this->stacks->method('findAll')->with(1)->willReturn([
+			$this->json(['id' => 10, 'title' => 'To do', 'order' => 0]),
+			$this->json(['id' => 11, 'title' => 'Done', 'order' => 4]),
+		]);
+		$this->stacks->expects($this->once())->method('create')->with('Paused', 1, 5)->willReturn($this->stack(12, 'Paused', 1, 5));
+		$this->assertSame(['id' => 12, 'boardId' => 1, 'title' => 'Paused', 'order' => 5], $this->call('create_stack', ['boardId' => 1, 'title' => 'Paused'])['structuredContent']);
+	}
+
+	public function testCreateAStackOnAnEmptyBoard(): void {
+		$this->stacks->method('findAll')->willReturn([]);
+		$this->stacks->expects($this->once())->method('create')->with('To do', 1, 0)->willReturn($this->stack(10, 'To do'));
+		$this->call('create_stack', ['boardId' => 1, 'title' => 'To do']);
+	}
+
+	public function testCreateAStackAtAPosition(): void {
+		$this->stacks->expects($this->never())->method('findAll');
+		$this->stacks->expects($this->once())->method('create')->with('First', 1, 0)->willReturn($this->stack(12, 'First'));
+		$this->call('create_stack', ['boardId' => 1, 'title' => 'First', 'order' => 0]);
+	}
+
+	public function testCreateAStackRefusesAnEmptyTitle(): void {
+		$this->stacks->expects($this->never())->method('create');
+		$this->assertRefused('title must not be empty', 'create_stack', ['boardId' => 1, 'title' => '  ']);
+	}
+
+	public function testCreateAStackOnAnUnknownBoard(): void {
+		$this->stacks->method('findAll')->willThrowException(new DoesNotExistException(''));
+		$this->assertRefused('Not found: board 999999', 'create_stack', ['boardId' => 999999, 'title' => 'x']);
+	}
+
+	public function testRenameAStackKeepsItsBoardAndPosition(): void {
+		$this->stacks->method('find')->with(10)->willReturn($this->stack(10, 'To do', 1, 2));
+		$this->stacks->expects($this->once())->method('update')->with(10, 'Upcoming', 1, 2, 0)->willReturn($this->stack(10, 'Upcoming', 1, 2));
+		$this->assertSame(['id' => 10, 'boardId' => 1, 'title' => 'Upcoming', 'order' => 2], $this->call('update_stack', ['id' => 10, 'title' => 'Upcoming'])['structuredContent']);
+	}
+
+	public function testRenameAStackRefusesAMissingTitle(): void {
+		$this->stacks->expects($this->never())->method('update');
+		$this->assertRefused('Missing required argument: title', 'update_stack', ['id' => 10]);
+	}
+
+	public function testMoveAStack(): void {
+		$this->stacks->method('find')->with(11)->willReturn($this->stack(11, 'Done', 1, 1));
+		$this->stacks->method('findAll')->with(1)->willReturn([
+			$this->json(['id' => 10, 'title' => 'To do', 'order' => 0]),
+			$this->json(['id' => 11, 'title' => 'Done', 'order' => 1]),
+			$this->json(['id' => 12, 'title' => 'Paused', 'order' => 2]),
+		]);
+		$updates = [];
+		$this->stacks->expects($this->exactly(2))->method('update')->willReturnCallback(function (int $id, string $title, int $boardId, int $order, ?int $deletedAt) use (&$updates): Stack {
+			$updates[] = [$id, $title, $boardId, $order, $deletedAt];
+			return $this->stack($id, $title, $boardId, $order);
+		});
+		$this->assertSame(['id' => 11, 'boardId' => 1, 'title' => 'Done', 'order' => 2], $this->call('move_stack', ['id' => 11, 'order' => 5])['structuredContent']);
+		$this->assertSame([[12, 'Paused', 1, 1, 0], [11, 'Done', 1, 2, 0]], $updates);
+	}
+
+	public function testMoveAStackRefusesANegativeOrder(): void {
+		$this->stacks->expects($this->never())->method('update');
+		$this->assertRefused('order must be an integer of 0 or more', 'move_stack', ['id' => 11, 'order' => -1]);
+	}
+
+	public function testDeleteAStack(): void {
+		$this->stacks->expects($this->once())->method('delete')->with(11)->willReturn($this->stack(11, 'Done'));
+		$this->assertSame(['deleted' => 11], $this->call('delete_stack', ['id' => 11])['structuredContent']);
+	}
+
+	public function testUnknownStack(): void {
+		$this->stacks->method('delete')->willThrowException(new NoPermissionException('Permission denied'));
+		$this->assertRefused('Not permitted: stack 999999', 'delete_stack', ['id' => 999999]);
 	}
 }

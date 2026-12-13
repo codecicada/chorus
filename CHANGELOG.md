@@ -5,6 +5,11 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Deck: `deck_create_stack`, `deck_update_stack`, `deck_move_stack` and `deck_delete_stack` add,
+  rename, reorder and delete a board's stacks (columns), through Deck's own stack service.
+
 ## 0.20.3 - 2026-12-10
 
 ### Changed
