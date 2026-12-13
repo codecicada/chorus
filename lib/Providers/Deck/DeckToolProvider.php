@@ -18,6 +18,7 @@ use OCA\Chorus\Provider\ToolDefinition;
 use OCA\Chorus\Provider\ToolResult;
 use OCA\Deck\BadRequestException;
 use OCA\Deck\Db\Card;
+use OCA\Deck\Db\Stack;
 use OCA\Deck\Model\OptionalNullableValue;
 use OCA\Deck\NoPermissionException;
 use OCA\Deck\NotFoundException;
@@ -34,7 +35,7 @@ use OCP\IDateTimeZone;
  * Boards and cards from the Deck app.
  *
  * Deck has no OCP API, so this calls the app's internal OCA\Deck\Service\BoardService,
- * StackService, CardService, CommentService and AssignmentService (written against Deck 1.18.7,
+ * StackService, CardService, CommentService and AssignmentService, and StackService's create, update, reorder and delete (written against Deck 1.18.7,
  * checked on 1.19.3). They check Deck's own board
  * permissions for the signed-in user. Chorus builds this provider only for users with Deck
  * enabled, so these classes are always there when it runs.
@@ -62,6 +63,7 @@ class DeckToolProvider implements IToolProvider {
 		$stackId = $id('Stack (column) id from deck_list_cards.');
 		$duedate = ['type' => 'string', 'description' => 'Due date: an ISO 8601 date or date-time, for example "2026-12-10" or "2026-12-10T17:00:00-05:00".'];
 		$object = static fn (array $properties, array $required): array => ['type' => 'object', 'properties' => $properties, 'required' => $required];
+		$stackTitle = ['type' => 'string', 'minLength' => 1, 'maxLength' => 100, 'description' => 'Title.'];
 		$userId = ['type' => 'string', 'minLength' => 1, 'maxLength' => 64, 'description' => 'Nextcloud user id, for example from a card\'s assignedUsers.'];
 
 		return [
@@ -175,6 +177,8 @@ class DeckToolProvider implements IToolProvider {
 		[$kind, $id] = match ($name) {
 			'list_cards' => ['board', self::int($arguments, 'boardId')],
 			'create_card' => ['stack', self::int($arguments, 'stackId')],
+			'create_stack' => ['board', self::int($arguments, 'boardId')],
+			'update_stack', 'move_stack', 'delete_stack' => ['stack', self::int($arguments, 'id')],
 			'update_card', 'move_card', 'delete_card' => ['card', self::int($arguments, 'id')],
 			'list_comments', 'add_comment', 'update_comment', 'delete_comment', 'assign_user', 'unassign_user' => ['card', self::int($arguments, 'cardId')],
 			default => ['board', 0],
@@ -193,6 +197,10 @@ class DeckToolProvider implements IToolProvider {
 				'delete_comment' => $this->deleteComment($id, self::int($arguments, 'commentId')),
 				'assign_user' => $this->assign($id, self::userId($arguments), true, $zone),
 				'unassign_user' => $this->assign($id, self::userId($arguments), false, $zone),
+				'create_stack' => $this->createStack($id, self::stackTitle($arguments), $arguments['order'] ?? null),
+				'update_stack' => $this->renameStack($id, self::stackTitle($arguments)),
+				'move_stack' => $this->moveStack($id, $arguments['order'] ?? null),
+				'delete_stack' => $this->deleteStack($id),
 				default => throw new InvalidToolArgumentException('Unknown tool: ' . $name),
 			};
 		} catch (DoesNotExistException) {
@@ -335,6 +343,68 @@ class DeckToolProvider implements IToolProvider {
 	private function deleteCard(int $id): ToolResult {
 		$this->cards->delete($id);
 		return ToolResult::data(['deleted' => $id]);
+	}
+
+	/**
+	 * Without an order the stack goes after the board's last one, as Deck's web interface adds it.
+	 */
+	private function createStack(int $boardId, string $title, mixed $order): ToolResult {
+		if ($order === null) {
+			$order = 0;
+			foreach ($this->stacks->findAll($boardId) as $stack) {
+				$order = max($order, (int)($stack->jsonSerialize()['order'] ?? 0) + 1);
+			}
+		} elseif (!is_int($order) || $order < 0) {
+			throw new InvalidToolArgumentException('order must be an integer of 0 or more');
+		}
+		return self::stackResult($this->stacks->create($title, $boardId, $order));
+	}
+
+	/**
+	 * StackService::update() sets every field, so the stack's board, order and deletedAt go back in.
+	 */
+	private function renameStack(int $id, string $title): ToolResult {
+		$stack = $this->stacks->find($id);
+		$deletedAt = $stack->getDeletedAt();
+		return self::stackResult($this->stacks->update($id, $title, $stack->getBoardId(), $stack->getOrder(), $deletedAt > 0 ? $deletedAt : null));
+	}
+
+	/**
+	 * Deck renumbers the board's stacks from 0 and returns them keyed by their new order.
+	 */
+	private function moveStack(int $id, mixed $order): ToolResult {
+		if ($order === null) {
+			throw new InvalidToolArgumentException('Missing required argument: order');
+		}
+		if (!is_int($order) || $order < 0) {
+			throw new InvalidToolArgumentException('order must be an integer of 0 or more');
+		}
+		foreach ($this->stacks->reorder($id, $order) as $stack) {
+			if ($stack->getId() === $id) {
+				return self::stackResult($stack);
+			}
+		}
+		return self::stackResult($this->stacks->find($id));
+	}
+
+	private function deleteStack(int $id): ToolResult {
+		$this->stacks->delete($id);
+		return ToolResult::data(['deleted' => $id]);
+	}
+
+	private static function stackResult(Stack $stack): ToolResult {
+		return ToolResult::data(['id' => $stack->getId(), 'boardId' => $stack->getBoardId(), 'title' => $stack->getTitle(), 'order' => $stack->getOrder()]);
+	}
+
+	/**
+	 * @param array<string, mixed> $arguments
+	 */
+	private static function stackTitle(array $arguments): string {
+		$title = self::string($arguments, 'title');
+		if ($title === null || trim($title) === '') {
+			throw new InvalidToolArgumentException($title === null ? 'Missing required argument: title' : 'title must not be empty');
+		}
+		return $title;
 	}
 
 	/**
