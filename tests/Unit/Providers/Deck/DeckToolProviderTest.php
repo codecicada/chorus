@@ -497,6 +497,10 @@ class DeckToolProviderTest extends TestCase {
 			'update_comment' => [true, []],
 			'assign_user' => [true, ['title', 'description', 'labels[]']],
 			'unassign_user' => [false, ['title', 'description', 'labels[]']],
+			'create_stack' => [false, []],
+			'update_stack' => [false, []],
+			'move_stack' => [false, ['title']],
+			'delete_stack' => [false, []],
 		], $marks);
 	}
 

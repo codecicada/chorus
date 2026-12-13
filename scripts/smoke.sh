@@ -635,8 +635,9 @@ tool 781 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -e '.structuredContent.i
 echo "ok   deck_create_stack"
 tool 782 deck_update_stack "{\"id\":$STACK_ID,\"title\":\"On hold\"}" | jq -e '.structuredContent.title == "On hold"' >/dev/null \
 	|| fail "deck_update_stack must rename the stack"
-tool 783 deck_move_stack "{\"id\":$STACK_ID,\"order\":0}" | jq -e '.structuredContent.order == 0' >/dev/null \
-	|| fail "deck_move_stack must move the stack"
+MOVED=$(tool 783 deck_move_stack "{\"id\":$STACK_ID,\"order\":0}")
+printf '%s' "$MOVED" | jq -e '.structuredContent.order == 0' >/dev/null \
+	|| fail "deck_move_stack must move the stack: $MOVED"
 tool 784 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -e '.structuredContent.items | map(.title) == ["On hold", "To do", "Done"]' >/dev/null \
 	|| fail "the renamed stack must be listed first"
 echo "ok   deck_update_stack and deck_move_stack"
