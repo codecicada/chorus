@@ -638,8 +638,8 @@ tool 782 deck_update_stack "{\"id\":$STACK_ID,\"title\":\"On hold\"}" | jq -e '.
 MOVED=$(tool 783 deck_move_stack "{\"id\":$STACK_ID,\"order\":0}")
 printf '%s' "$MOVED" | jq -e '.structuredContent.order == 0' >/dev/null \
 	|| fail "deck_move_stack must move the stack: $MOVED"
-tool 784 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -e '.structuredContent.items | map(.title) == ["On hold", "To do", "Done"]' >/dev/null \
-	|| fail "the renamed stack must be listed first"
+STACKS=$(tool 784 deck_list_cards "{\"boardId\":$BOARD_ID}" | jq -c '.structuredContent.items | map(.title)')
+[ "$STACKS" = '["On hold","To do","Done"]' ] || fail "the renamed stack must be listed first: $STACKS (moved: $MOVED)"
 echo "ok   deck_update_stack and deck_move_stack"
 tool 785 deck_delete_stack "{\"id\":$STACK_ID}" | jq -e --argjson s "$STACK_ID" '.structuredContent.deleted == $s' >/dev/null \
 	|| fail "deck_delete_stack must delete the stack"
