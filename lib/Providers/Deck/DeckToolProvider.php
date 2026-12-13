@@ -35,7 +35,7 @@ use OCP\IDateTimeZone;
  * Boards and cards from the Deck app.
  *
  * Deck has no OCP API, so this calls the app's internal OCA\Deck\Service\BoardService,
- * StackService, CardService, CommentService and AssignmentService, and StackService's create, update, reorder and delete (written against Deck 1.18.7,
+ * StackService, CardService, CommentService and AssignmentService (written against Deck 1.18.7,
  * checked on 1.19.3). They check Deck's own board
  * permissions for the signed-in user. Chorus builds this provider only for users with Deck
  * enabled, so these classes are always there when it runs.
@@ -166,6 +166,38 @@ class DeckToolProvider implements IToolProvider {
 				idempotent: true,
 				openWorld: false,
 				untrusted: ['title', 'description', 'labels[]'],
+			),
+			new ToolDefinition(
+				'create_stack', 'Create a stack',
+				'Add a stack (column) to a board, at a position (0 is the first). Default: after the last stack.',
+				$object([
+					'boardId' => $id('Board id from deck_list_boards.'),
+					'title' => $stackTitle,
+					'order' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Position among the board\'s stacks. Default: last.'],
+				], ['boardId', 'title']),
+				destructive: false,
+				openWorld: false,
+			),
+			new ToolDefinition(
+				'update_stack', 'Rename a stack', 'Change the title of a stack (column) and keep its position.',
+				$object(['id' => $stackId, 'title' => $stackTitle], ['id', 'title']),
+				destructive: true, idempotent: true,
+				openWorld: false,
+			),
+			new ToolDefinition(
+				'move_stack', 'Move a stack',
+				'Move a stack (column) to a position among its board\'s stacks (0 is the first). A position past the last stack puts it last.',
+				$object(['id' => $stackId, 'order' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Position among the board\'s stacks.']], ['id', 'order']),
+				destructive: false,
+				openWorld: false,
+				untrusted: ['title'],
+			),
+			new ToolDefinition(
+				'delete_stack', 'Delete a stack',
+				'Delete a stack (column) with all its cards. Deck keeps deleted stacks for a while and can restore them.',
+				$object(['id' => $stackId], ['id']),
+				destructive: true,
+				openWorld: false,
 			),
 		];
 	}
