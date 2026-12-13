@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.21.0 - 2026-12-13
+
 ### Added
 
 - Deck: `deck_create_stack`, `deck_update_stack`, `deck_move_stack` and `deck_delete_stack` add,
