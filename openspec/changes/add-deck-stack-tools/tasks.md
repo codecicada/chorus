@@ -2,7 +2,7 @@
 
 ## 1. Provider
 
-- [x] 1.1 Add `tests/stubs/OCA/Deck/Db/Stack.php` and `create`, `find`, `update`, `reorder`, `delete` to `tests/stubs/OCA/Deck/Service/StackService.php` (Deck 1.18.7 signatures, same in 1.19.3); in `tests/Unit/Providers/Deck/DeckToolProviderTest.php` cover: the four tools and hints; create (given order, and default after the last stack); rename keeps board and order; move calls `reorder`; delete returns `{"deleted"}`; empty title refused; unknown stack. Then add the tools to `lib/Providers/Deck/DeckToolProvider.php`; verify with `composer test:unit -- --filter DeckToolProviderTest`
+- [x] 1.1 Add `tests/stubs/OCA/Deck/Db/Stack.php` and `create`, `find`, `update`, `delete` to `tests/stubs/OCA/Deck/Service/StackService.php` (Deck 1.18.7 signatures, same in 1.19.3); in `tests/Unit/Providers/Deck/DeckToolProviderTest.php` cover: the four tools and hints; create (given order, and default after the last stack); rename keeps board and order; move renumbers the board's stacks through `update` (Deck's `reorder` leaves the moved stack in place); delete returns `{"deleted"}`; empty title refused; unknown stack. Then add the tools to `lib/Providers/Deck/DeckToolProvider.php`; verify with `composer test:unit -- --filter DeckToolProviderTest`
   - tdd: yes — new tools
   - red: not run locally (Docker engine down on the dev machine); CI runs `composer test:unit` on the PR
   - Acceptance: every scenario of the delta passes at unit level, and the existing Deck tests still pass

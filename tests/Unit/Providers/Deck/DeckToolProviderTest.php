@@ -497,10 +497,7 @@ class DeckToolProviderTest extends TestCase {
 			'update_comment' => [true, []],
 			'assign_user' => [true, ['title', 'description', 'labels[]']],
 			'unassign_user' => [false, ['title', 'description', 'labels[]']],
-			'create_stack' => [false, []],
-			'update_stack' => [false, []],
 			'move_stack' => [false, ['title']],
-			'delete_stack' => [false, []],
 		], $marks);
 	}
 
@@ -556,13 +553,23 @@ class DeckToolProviderTest extends TestCase {
 	}
 
 	public function testMoveAStack(): void {
-		$moved = $this->stack(11, 'Done', 1, 2);
-		$this->stacks->expects($this->once())->method('reorder')->with(11, 2)->willReturn([0 => $this->stack(10, 'To do'), 1 => $this->stack(12, 'Paused', 1, 1), 2 => $moved]);
-		$this->assertSame(['id' => 11, 'boardId' => 1, 'title' => 'Done', 'order' => 2], $this->call('move_stack', ['id' => 11, 'order' => 2])['structuredContent']);
+		$this->stacks->method('find')->with(11)->willReturn($this->stack(11, 'Done', 1, 1));
+		$this->stacks->method('findAll')->with(1)->willReturn([
+			$this->json(['id' => 10, 'title' => 'To do', 'order' => 0]),
+			$this->json(['id' => 11, 'title' => 'Done', 'order' => 1]),
+			$this->json(['id' => 12, 'title' => 'Paused', 'order' => 2]),
+		]);
+		$updates = [];
+		$this->stacks->expects($this->exactly(2))->method('update')->willReturnCallback(function (int $id, string $title, int $boardId, int $order, ?int $deletedAt) use (&$updates): Stack {
+			$updates[] = [$id, $title, $boardId, $order, $deletedAt];
+			return $this->stack($id, $title, $boardId, $order);
+		});
+		$this->assertSame(['id' => 11, 'boardId' => 1, 'title' => 'Done', 'order' => 2], $this->call('move_stack', ['id' => 11, 'order' => 5])['structuredContent']);
+		$this->assertSame([[12, 'Paused', 1, 1, null], [11, 'Done', 1, 2, null]], $updates);
 	}
 
 	public function testMoveAStackRefusesANegativeOrder(): void {
-		$this->stacks->expects($this->never())->method('reorder');
+		$this->stacks->expects($this->never())->method('update');
 		$this->assertRefused('order must be an integer of 0 or more', 'move_stack', ['id' => 11, 'order' => -1]);
 	}
 

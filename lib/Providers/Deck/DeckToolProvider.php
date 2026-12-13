@@ -402,7 +402,9 @@ class DeckToolProvider implements IToolProvider {
 	}
 
 	/**
-	 * Deck renumbers the board's stacks from 0 and returns them keyed by their new order.
+	 * Puts the stack at $order and renumbers the board's stacks from 0, through update() for each
+	 * stack whose order changes. StackService::reorder() is not used: in Deck 1.18 and 1.19 it
+	 * renumbers the other stacks but leaves the moved one where it was.
 	 */
 	private function moveStack(int $id, mixed $order): ToolResult {
 		if ($order === null) {
@@ -411,12 +413,19 @@ class DeckToolProvider implements IToolProvider {
 		if (!is_int($order) || $order < 0) {
 			throw new InvalidToolArgumentException('order must be an integer of 0 or more');
 		}
-		foreach ($this->stacks->reorder($id, $order) as $stack) {
-			if ($stack->getId() === $id) {
-				return self::stackResult($stack);
+		$moved = $this->stacks->find($id);
+		$boardId = $moved->getBoardId();
+		$stacks = array_map(static fn (\JsonSerializable $stack): array => $stack->jsonSerialize(), $this->stacks->findAll($boardId));
+		usort($stacks, static fn (array $a, array $b): int => [(int)($a['order'] ?? 0), (int)($a['id'] ?? 0)] <=> [(int)($b['order'] ?? 0), (int)($b['id'] ?? 0)]);
+		$stacks = array_values(array_filter($stacks, static fn (array $stack): bool => (int)($stack['id'] ?? 0) !== $id));
+		$order = min($order, count($stacks));
+		array_splice($stacks, $order, 0, [['id' => $id, 'title' => $moved->getTitle(), 'order' => $moved->getOrder()]]);
+		foreach ($stacks as $position => $stack) {
+			if ((int)($stack['order'] ?? 0) !== $position) {
+				$this->stacks->update((int)$stack['id'], (string)($stack['title'] ?? ''), $boardId, $position, null);
 			}
 		}
-		return self::stackResult($this->stacks->find($id));
+		return ToolResult::data(['id' => $id, 'boardId' => $boardId, 'title' => $moved->getTitle(), 'order' => $order]);
 	}
 
 	private function deleteStack(int $id): ToolResult {

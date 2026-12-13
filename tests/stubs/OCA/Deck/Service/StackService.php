@@ -35,13 +35,6 @@ class StackService {
 		return new Stack();
 	}
 
-	/**
-	 * @return array<int, Stack> the board's stacks, keyed by their new order
-	 */
-	public function reorder(int $id, int $order): array {
-		return [];
-	}
-
 	public function delete(int $id): Stack {
 		return new Stack();
 	}

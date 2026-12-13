@@ -32,7 +32,7 @@ The provider SHALL publish `create_stack` and `move_stack` with no hint, `update
 
 ### Requirement: Move a stack
 
-`deck_move_stack` SHALL require `id` and `order` (0 is the first position), move the stack there among the board's stacks as Deck does, and return it. An `order` past the last stack SHALL put it last.
+`deck_move_stack` SHALL require `id` and `order` (0 is the first position), move the stack there, renumber the board's stacks from 0, and return it. An `order` past the last stack SHALL put it last.
 
 #### Scenario: Move a stack
 
