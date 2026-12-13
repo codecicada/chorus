@@ -543,7 +543,7 @@ class DeckToolProviderTest extends TestCase {
 
 	public function testRenameAStackKeepsItsBoardAndPosition(): void {
 		$this->stacks->method('find')->with(10)->willReturn($this->stack(10, 'To do', 1, 2));
-		$this->stacks->expects($this->once())->method('update')->with(10, 'Upcoming', 1, 2, null)->willReturn($this->stack(10, 'Upcoming', 1, 2));
+		$this->stacks->expects($this->once())->method('update')->with(10, 'Upcoming', 1, 2, 0)->willReturn($this->stack(10, 'Upcoming', 1, 2));
 		$this->assertSame(['id' => 10, 'boardId' => 1, 'title' => 'Upcoming', 'order' => 2], $this->call('update_stack', ['id' => 10, 'title' => 'Upcoming'])['structuredContent']);
 	}
 
@@ -565,7 +565,7 @@ class DeckToolProviderTest extends TestCase {
 			return $this->stack($id, $title, $boardId, $order);
 		});
 		$this->assertSame(['id' => 11, 'boardId' => 1, 'title' => 'Done', 'order' => 2], $this->call('move_stack', ['id' => 11, 'order' => 5])['structuredContent']);
-		$this->assertSame([[12, 'Paused', 1, 1, null], [11, 'Done', 1, 2, null]], $updates);
+		$this->assertSame([[12, 'Paused', 1, 1, 0], [11, 'Done', 1, 2, 0]], $updates);
 	}
 
 	public function testMoveAStackRefusesANegativeOrder(): void {

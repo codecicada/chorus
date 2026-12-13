@@ -394,11 +394,11 @@ class DeckToolProvider implements IToolProvider {
 
 	/**
 	 * StackService::update() sets every field, so the stack's board, order and deletedAt go back in.
+	 * deletedAt must stay 0, not null: Deck lists only stacks whose deleted_at is 0.
 	 */
 	private function renameStack(int $id, string $title): ToolResult {
 		$stack = $this->stacks->find($id);
-		$deletedAt = $stack->getDeletedAt();
-		return self::stackResult($this->stacks->update($id, $title, $stack->getBoardId(), $stack->getOrder(), $deletedAt > 0 ? $deletedAt : null));
+		return self::stackResult($this->stacks->update($id, $title, $stack->getBoardId(), $stack->getOrder(), $stack->getDeletedAt()));
 	}
 
 	/**
@@ -422,7 +422,7 @@ class DeckToolProvider implements IToolProvider {
 		array_splice($stacks, $order, 0, [['id' => $id, 'title' => $moved->getTitle(), 'order' => $moved->getOrder()]]);
 		foreach ($stacks as $position => $stack) {
 			if ((int)($stack['order'] ?? 0) !== $position) {
-				$this->stacks->update((int)$stack['id'], (string)($stack['title'] ?? ''), $boardId, $position, null);
+				$this->stacks->update((int)$stack['id'], (string)($stack['title'] ?? ''), $boardId, $position, 0);
 			}
 		}
 		return ToolResult::data(['id' => $id, 'boardId' => $boardId, 'title' => $moved->getTitle(), 'order' => $order]);
