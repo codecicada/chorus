@@ -828,10 +828,10 @@ echo "ok   spreed_create_conversation follows who may start conversations"
 # --- News provider (spec: news-provider) ------------------------------------------------------
 # delete, for news_delete_feed and news_delete_folder.
 occ chorus:grant:set news delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set news"
-rpc 3 tools/list '{}' | jq -e '[.result.tools[] | select(.name == "news_mark_read" or .name == "news_mark_all_read") | {(.name): .annotations.destructiveHint}] | add
-	| . == {"news_mark_read": false, "news_mark_all_read": true}' >/dev/null \
-	|| fail "news_mark_all_read must be destructive, news_mark_read not"
-echo "ok   news_mark_all_read is destructive, news_mark_read is not"
+rpc 3 tools/list '{}' | jq -e '[.result.tools[] | select(.name == "news_mark_read" or .name == "news_mark_all_read" or .name == "news_get_feed_filter" or .name == "news_set_feed_filter") | {(.name): [.annotations.readOnlyHint, .annotations.destructiveHint]}] | add
+	| . == {"news_mark_read": [false, false], "news_mark_all_read": [false, true], "news_get_feed_filter": [true, false], "news_set_feed_filter": [false, true]}' >/dev/null \
+	|| fail "news_mark_all_read and news_set_feed_filter must be destructive, news_mark_read not, news_get_feed_filter read-only"
+echo "ok   news_mark_all_read and news_set_feed_filter are destructive, news_mark_read is not"
 rpc 3 tools/list '{}' | jq -e '[.result.tools[] | select(.name == "news_add_feed" or .name == "news_read_item")] | map({(.name): {open: .annotations.openWorldHint, untrusted: ._meta["chorus/untrusted"]}}) | add
 	| . == {"news_add_feed": {"open": true, "untrusted": ["title", "link", "lastUpdateError"]}, "news_read_item": {"open": false, "untrusted": ["title", "url", "author", "excerpt", "body"]}}' >/dev/null \
 	|| fail "news_add_feed must be open-world, and news_read_item must name its untrusted fields"
@@ -890,6 +890,29 @@ tool 117 news_list_items '{"starred":true}' | jq -e --argjson n "$NEWER" '.struc
 tool 118 news_set_starred "{\"itemIds\":[$NEWER],\"starred\":false}" >/dev/null
 tool 119 news_mark_unread "{\"itemIds\":[$OLDER]}" | jq -e '.structuredContent.marked == 1' >/dev/null || fail "news_mark_unread"
 echo "ok   news_set_starred, news_mark_unread"
+
+# Both items are unread here. A filter on "First" marks First item read and leaves Second item.
+tool 130 news_set_feed_filter "{\"feedId\":$NEWS_FEED_ID,\"titleKeywords\":[\"First\"]}" \
+	| jq -e '.structuredContent | .titleKeywords == ["First"] and .bodyKeywords == [] and .urlKeywords == [] and .marked == 1' >/dev/null \
+	|| fail "news_set_feed_filter must save the filter and mark the matching unread item read"
+tool 131 news_list_items "{\"feedId\":$NEWS_FEED_ID}" | jq -e '.structuredContent.items | map(.title) == ["Second item"]' >/dev/null \
+	|| fail "a filtered item must leave the unread list"
+tool 132 news_get_feed_filter "{\"feedId\":$NEWS_FEED_ID}" \
+	| jq -e --argjson f "$NEWS_FEED_ID" '.structuredContent == {"feedId": $f, "titleKeywords": ["First"], "bodyKeywords": [], "urlKeywords": []}' >/dev/null \
+	|| fail "news_get_feed_filter must return the filter"
+tool 133 news_set_feed_filter "{\"feedId\":$NEWS_FEED_ID,\"bodyKeywords\":[\"a, b\"]}" \
+	| jq -e '.isError == true and .content[0].text == "bodyKeywords must be a list of keywords without commas"' >/dev/null \
+	|| fail "news_set_feed_filter must refuse a keyword with a comma"
+tool 134 news_set_feed_filter "{\"feedId\":$NEWS_FEED_ID}" | jq -e '.structuredContent.marked == 0' >/dev/null \
+	|| fail "news_set_feed_filter with no keywords must remove the filter"
+tool 134 news_get_feed_filter "{\"feedId\":$NEWS_FEED_ID}" \
+	| jq -e '.structuredContent | .titleKeywords == [] and .bodyKeywords == [] and .urlKeywords == []' >/dev/null \
+	|| fail "a removed filter must have no keywords"
+# Removing the filter marks nothing unread: put First item back for the checks below.
+tool 135 news_list_items "{\"feedId\":$NEWS_FEED_ID}" | jq -e '.structuredContent.items | map(.title) == ["Second item"]' >/dev/null \
+	|| fail "removing a filter must not mark its items unread"
+tool 135 news_mark_unread "{\"itemIds\":[$FIRST]}" >/dev/null || fail "news_mark_unread after the filter"
+echo "ok   news_set_feed_filter marks matching items read, refuses commas and clears; news_get_feed_filter"
 
 tool 120 news_mark_all_read "{\"feedId\":$NEWS_FEED_ID,\"newestItemId\":$OLDER}" >/dev/null || fail "news_mark_all_read feedId"
 tool 121 news_list_items "{\"feedId\":$NEWS_FEED_ID}" | jq -e --argjson n "$NEWER" '.structuredContent.items | map(.id) == [$n]' >/dev/null \
