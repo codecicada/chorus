@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.22.0 - 2026-12-15
+
 ### Added
 
 - News: `news_get_feed_filter` and `news_set_feed_filter` read and set a feed's keyword filter,
