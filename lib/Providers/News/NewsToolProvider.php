@@ -15,12 +15,15 @@ use OCA\Chorus\Provider\ToolContext;
 use OCA\Chorus\Provider\ToolDefinition;
 use OCA\Chorus\Provider\ToolResult;
 use OCA\News\Db\Feed;
+use OCA\News\Db\Filter;
 use OCA\News\Db\Folder;
 use OCA\News\Db\Item;
 use OCA\News\Db\ListType;
 use OCA\News\Service\Exceptions\ServiceConflictException;
 use OCA\News\Service\Exceptions\ServiceNotFoundException;
+use OCA\News\Service\Exceptions\ServiceValidationException;
 use OCA\News\Service\FeedServiceV2;
+use OCA\News\Service\FilterService;
 use OCA\News\Service\FolderServiceV2;
 use OCA\News\Service\ItemServiceV2;
 use OCP\IDateTimeZone;
@@ -30,8 +33,9 @@ use OCP\Security\IRemoteHostValidator;
  * Feeds and items from the News app, and the user's feeds and folders themselves.
  *
  * News has no OCP API, so this calls the app's internal OCA\News\Service\ItemServiceV2,
- * FeedServiceV2 and FolderServiceV2 (written against News 29.0.0). They take the user id and
- * find only that user's feeds, folders and items, as News's own API controllers rely on. Chorus
+ * FeedServiceV2, FolderServiceV2 and FilterService (written against News 29.0.0). They take the
+ * user id and find only that user's feeds, folders, items and filters, as News's own API
+ * controllers rely on. Chorus
  * builds this provider only for users with News enabled, so these classes are always there when
  * it runs.
  *
@@ -44,6 +48,10 @@ use OCP\Security\IRemoteHostValidator;
  * IRemoteHostValidator before it calls News, so a local host is refused without News being asked
  * to fetch it. This checks the host as written; DNS answers and redirects are left to that
  * client.
+ *
+ * A feed's filter is saved and removed as News's API does (FeedApiController::saveFilter and
+ * deleteFilter): then clearAndReapplyFilter flags the feed's matching items and marks the unread
+ * ones read. Removing the filter clears the flags but marks nothing unread.
  */
 class NewsToolProvider implements IToolProvider {
 	private const EXCERPT_LENGTH = 300;
@@ -55,6 +63,7 @@ class NewsToolProvider implements IToolProvider {
 		private ItemServiceV2 $items,
 		private FeedServiceV2 $feeds,
 		private FolderServiceV2 $folders,
+		private FilterService $filters,
 		private IDateTimeZone $dateTimeZone,
 		private IRemoteHostValidator $remoteHosts,
 	) {
@@ -65,6 +74,7 @@ class NewsToolProvider implements IToolProvider {
 		$itemIds = ['type' => 'array', 'items' => ['type' => 'integer', 'minimum' => 1], 'minItems' => 1, 'maxItems' => 200, 'description' => 'Item ids from news_list_items.'];
 		$object = static fn (array $properties, array $required): array => ['type' => 'object', 'properties' => $properties, 'required' => $required];
 		$text = static fn (string $what): array => ['type' => 'string', 'minLength' => 1, 'maxLength' => 255, 'description' => $what];
+		$keywords = static fn (string $what): array => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => $what . ' Keywords cannot hold a comma. Default: none.'];
 
 		return [
 			new ToolDefinition(
@@ -168,6 +178,25 @@ class NewsToolProvider implements IToolProvider {
 				openWorld: false,
 			),
 			new ToolDefinition(
+				'get_feed_filter', 'Read a feed\'s filter',
+				'Read the keywords that hide a feed\'s items: items whose title, body or URL holds one are marked read as they arrive. Empty lists when the feed has no filter.',
+				$object(['feedId' => $id('A feed id from news_list_feeds.')], ['feedId']),
+				readOnly: true,
+			),
+			new ToolDefinition(
+				'set_feed_filter', 'Set a feed\'s filter',
+				'Replace a feed\'s filter: News marks read the feed\'s unread items whose title, body or URL holds a keyword, now and as new items arrive. With no keywords, remove the filter. Removing it does not mark those items unread again. Returns the filter and marked, how many items it marked read.',
+				$object([
+					'feedId' => $id('A feed id from news_list_feeds.'),
+					'titleKeywords' => $keywords('Hide items whose title holds one of these.'),
+					'bodyKeywords' => $keywords('Hide items whose body holds one of these.'),
+					'urlKeywords' => $keywords('Hide items whose address holds one of these.'),
+				], ['feedId']),
+				destructive: true,
+				idempotent: true,
+				openWorld: false,
+			),
+			new ToolDefinition(
 				'create_folder', 'Create a folder', 'Create a folder for feeds.',
 				$object(['name' => $text('The folder\'s name.')], ['name']),
 				destructive: false,
@@ -206,6 +235,8 @@ class NewsToolProvider implements IToolProvider {
 			'rename_feed' => $this->renameFeed($userId, $arguments),
 			'move_feed' => $this->moveFeed($userId, $arguments),
 			'delete_feed' => $this->deleteFeed($userId, self::int($arguments, 'feedId')),
+			'get_feed_filter' => $this->getFeedFilter($userId, self::int($arguments, 'feedId')),
+			'set_feed_filter' => $this->setFeedFilter($userId, $arguments),
 			'create_folder' => ToolResult::data(self::folderFields($this->folders->create($userId, self::name($arguments, 'name')))),
 			'rename_folder' => $this->renameFolder($userId, $arguments),
 			'delete_folder' => $this->deleteFolder($userId, self::int($arguments, 'folderId')),
@@ -372,6 +403,44 @@ class NewsToolProvider implements IToolProvider {
 		return ToolResult::data(['deleted' => $feedId]);
 	}
 
+	private function getFeedFilter(string $userId, int $feedId): ToolResult {
+		$this->findFeed($userId, $feedId);
+		return ToolResult::data(self::filterFields($feedId, $this->filters->findByFeedId($userId, $feedId)));
+	}
+
+	/**
+	 * Saves or removes the filter as News's API does, then reapplies it to the feed's items.
+	 *
+	 * @param array<string, mixed> $arguments
+	 */
+	private function setFeedFilter(string $userId, array $arguments): ToolResult {
+		$feedId = self::int($arguments, 'feedId');
+		$fields = [];
+		foreach (['titleKeywords', 'bodyKeywords', 'urlKeywords'] as $key) {
+			$fields[$key] = self::keywords($arguments, $key);
+		}
+		$this->findFeed($userId, $feedId);
+		try {
+			$keywords = $this->filters->sanitizeAndValidateFilterKeywords($fields['titleKeywords'], $fields['bodyKeywords'], $fields['urlKeywords']);
+		} catch (ServiceValidationException $e) {
+			throw new InvalidToolArgumentException($e->getMessage());
+		}
+
+		$filter = $this->filters->findByFeedId($userId, $feedId);
+		if (implode('', $keywords) === '') {
+			if ($filter !== null && $filter->getId() !== null) {
+				$this->filters->delete($userId, $filter->getId());
+			}
+			$filter = null;
+		} else {
+			$filter ??= (new Filter())->setFeedId($feedId);
+			$filter->setTitleKeywords($keywords['titleKeywords'])->setBodyKeywords($keywords['bodyKeywords'])->setUrlKeywords($keywords['urlKeywords']);
+			$filter = $filter->getId() === null ? $this->filters->insert($filter) : $this->filters->update($userId, $filter);
+		}
+		$marked = $this->filters->clearAndReapplyFilter($userId, $feedId);
+		return ToolResult::data(self::filterFields($feedId, $filter) + ['marked' => $marked]);
+	}
+
 	/**
 	 * @param array<string, mixed> $arguments
 	 */
@@ -479,6 +548,21 @@ class NewsToolProvider implements IToolProvider {
 	}
 
 	/**
+	 * A filter with News's comma-separated keywords as lists; no filter has empty lists.
+	 *
+	 * @return array{feedId: int, titleKeywords: list<string>, bodyKeywords: list<string>, urlKeywords: list<string>}
+	 */
+	private static function filterFields(int $feedId, ?Filter $filter): array {
+		$list = static fn (?string $keywords): array => array_values(array_filter(array_map('trim', explode(',', $keywords ?? '')), static fn (string $kw): bool => $kw !== ''));
+		return [
+			'feedId' => $feedId,
+			'titleKeywords' => $list($filter?->getTitleKeywords()),
+			'bodyKeywords' => $list($filter?->getBodyKeywords()),
+			'urlKeywords' => $list($filter?->getUrlKeywords()),
+		];
+	}
+
+	/**
 	 * @return array{id: int, name: string}
 	 */
 	private static function folderFields(Folder $folder): array {
@@ -559,6 +643,24 @@ class NewsToolProvider implements IToolProvider {
 			throw new InvalidToolArgumentException($key . ' must not be empty');
 		}
 		return $value;
+	}
+
+	/**
+	 * An optional list of keywords, joined for News, which splits keywords on commas.
+	 *
+	 * @param array<string, mixed> $arguments
+	 */
+	private static function keywords(array $arguments, string $key): string {
+		$value = $arguments[$key] ?? [];
+		if (!is_array($value) || !array_is_list($value)) {
+			throw new InvalidToolArgumentException($key . ' must be a list of keywords without commas');
+		}
+		foreach ($value as $keyword) {
+			if (!is_string($keyword) || str_contains($keyword, ',')) {
+				throw new InvalidToolArgumentException($key . ' must be a list of keywords without commas');
+			}
+		}
+		return implode(',', $value);
 	}
 
 	/**

@@ -85,6 +85,8 @@ class BundledHintsTest extends TestCase {
 		'news_rename_feed' => [false, false, true, false],
 		'news_move_feed' => [false, false, true, false],
 		'news_delete_feed' => [false, true, false, false],
+		'news_get_feed_filter' => [true, false, false, false],
+		'news_set_feed_filter' => [false, true, true, false],
 		'news_create_folder' => [false, false, false, false],
 		'news_rename_folder' => [false, false, true, false],
 		'news_delete_folder' => [false, true, false, false],

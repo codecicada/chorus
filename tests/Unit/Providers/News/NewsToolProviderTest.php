@@ -15,12 +15,15 @@ use OCA\Chorus\Provider\ToolContext;
 use OCA\Chorus\Providers\News\NewsToolProvider;
 use OCA\Chorus\Tools\SchemaValidator;
 use OCA\News\Db\Feed;
+use OCA\News\Db\Filter;
 use OCA\News\Db\Folder;
 use OCA\News\Db\Item;
 use OCA\News\Db\ListType;
 use OCA\News\Service\Exceptions\ServiceConflictException;
 use OCA\News\Service\Exceptions\ServiceNotFoundException;
+use OCA\News\Service\Exceptions\ServiceValidationException;
 use OCA\News\Service\FeedServiceV2;
+use OCA\News\Service\FilterService;
 use OCA\News\Service\FolderServiceV2;
 use OCA\News\Service\ItemServiceV2;
 use OCP\IDateTimeZone;
@@ -33,6 +36,7 @@ class NewsToolProviderTest extends TestCase {
 	private ItemServiceV2&MockObject $items;
 	private FeedServiceV2&MockObject $feeds;
 	private FolderServiceV2&MockObject $folders;
+	private FilterService&MockObject $filters;
 	/** @var list<string> hosts the validator was asked about */
 	private array $checkedHosts = [];
 	private NewsToolProvider $provider;
@@ -43,6 +47,7 @@ class NewsToolProviderTest extends TestCase {
 		$this->items = $this->createMock(ItemServiceV2::class);
 		$this->feeds = $this->createMock(FeedServiceV2::class);
 		$this->folders = $this->createMock(FolderServiceV2::class);
+		$this->filters = $this->createMock(FilterService::class);
 		$zone = $this->createMock(IDateTimeZone::class);
 		$zone->method('getTimeZone')->willReturnCallback(fn ($timestamp, ?string $userId): \DateTimeZone => new \DateTimeZone($userId === 'alice' ? $this->userZone : 'UTC'));
 		$user = $this->createMock(IUser::class);
@@ -53,7 +58,7 @@ class NewsToolProviderTest extends TestCase {
 			$this->checkedHosts[] = $host;
 			return !in_array($host, ['localhost', '127.0.0.1', '::1', '10.0.0.5'], true);
 		});
-		$this->provider = new NewsToolProvider($this->items, $this->feeds, $this->folders, $zone, $remoteHosts);
+		$this->provider = new NewsToolProvider($this->items, $this->feeds, $this->folders, $this->filters, $zone, $remoteHosts);
 	}
 
 	private function item(int $id, string $title = 'Item', ?string $body = null, int $feedId = 1, bool $unread = true, bool $starred = false, ?int $pubDate = 1796119200): Item&MockObject {
@@ -117,7 +122,7 @@ class NewsToolProviderTest extends TestCase {
 		}
 	}
 
-	public function testPublishesFourteenToolsWithHonestHints(): void {
+	public function testPublishesSixteenToolsWithHonestHints(): void {
 		$hints = [];
 		foreach ($this->provider->getTools($this->context) as $tool) {
 			$hints[$tool->name] = [$tool->readOnly, $tool->destructive, $tool->idempotent];
@@ -134,15 +139,17 @@ class NewsToolProviderTest extends TestCase {
 			'rename_feed' => [false, false, true],
 			'move_feed' => [false, false, true],
 			'delete_feed' => [false, true, false],
+			'get_feed_filter' => [true, false, false],
+			'set_feed_filter' => [false, true, true],
 			'create_folder' => [false, false, false],
 			'rename_folder' => [false, false, true],
 			'delete_folder' => [false, true, false],
 		], $hints);
 	}
 
-	public function testAWriteGrantAllowsEveryToolButTheDeletesAndMarkAllRead(): void {
+	public function testAWriteGrantAllowsEveryToolButTheDeletesMarkAllReadAndSetFeedFilter(): void {
 		foreach ($this->provider->getTools($this->context) as $tool) {
-			$this->assertSame(!in_array($tool->name, ['mark_all_read', 'delete_feed', 'delete_folder'], true), Level::Write->allows(Level::forTool($tool)), $tool->name);
+			$this->assertSame(!in_array($tool->name, ['mark_all_read', 'delete_feed', 'delete_folder', 'set_feed_filter'], true), Level::Write->allows(Level::forTool($tool)), $tool->name);
 		}
 	}
 
@@ -432,6 +439,111 @@ class NewsToolProviderTest extends TestCase {
 		$this->folders->method('delete')->willThrowException(new ServiceNotFoundException('nope'));
 		$this->assertRefused('Not found: folder 999999', 'rename_folder', ['folderId' => 999999, 'name' => 'X']);
 		$this->assertRefused('Not found: folder 999999', 'delete_folder', ['folderId' => 999999]);
+	}
+
+	private function savedFilter(int $id, int $feedId, string $title = '', string $body = '', string $url = ''): Filter {
+		$filter = (new Filter())->setFeedId($feedId)->setTitleKeywords($title)->setBodyKeywords($body)->setUrlKeywords($url);
+		$filter->setId($id);
+		return $filter;
+	}
+
+	/**
+	 * News's own normalisation, for the mock: trim, drop empty keywords, join with ", ".
+	 */
+	private function normaliseLikeNews(): void {
+		$this->filters->method('sanitizeAndValidateFilterKeywords')->willReturnCallback(static function (?string ...$fields): array {
+			$clean = static fn (?string $field): string => implode(', ', array_values(array_filter(array_map('trim', explode(',', $field ?? '')), static fn (string $kw): bool => $kw !== '')));
+			return ['titleKeywords' => $clean($fields[0]), 'bodyKeywords' => $clean($fields[1]), 'urlKeywords' => $clean($fields[2])];
+		});
+	}
+
+	public function testGetAFeedFilterAsLists(): void {
+		$this->feeds->expects($this->once())->method('find')->with('alice', 7)->willReturn($this->feed(7, 'Tech'));
+		$this->filters->method('findByFeedId')->with('alice', 7)->willReturn($this->savedFilter(5, 7, 'deal, sale', '', 'sponsored'));
+		$this->assertSame(
+			['feedId' => 7, 'titleKeywords' => ['deal', 'sale'], 'bodyKeywords' => [], 'urlKeywords' => ['sponsored']],
+			$this->call('get_feed_filter', ['feedId' => 7])['structuredContent'],
+		);
+	}
+
+	public function testAFeedWithoutAFilterHasEmptyLists(): void {
+		$this->feeds->method('find')->willReturn($this->feed(7, 'Tech'));
+		$this->filters->method('findByFeedId')->willReturn(null);
+		$this->assertSame(
+			['feedId' => 7, 'titleKeywords' => [], 'bodyKeywords' => [], 'urlKeywords' => []],
+			$this->call('get_feed_filter', ['feedId' => 7])['structuredContent'],
+		);
+	}
+
+	public function testSetAFilterOnAFeedWithoutOne(): void {
+		$this->feeds->method('find')->with('alice', 7)->willReturn($this->feed(7, 'Tech'));
+		$this->filters->method('findByFeedId')->willReturn(null);
+		$this->normaliseLikeNews();
+		$this->filters->expects($this->never())->method('update');
+		$this->filters->expects($this->once())->method('insert')->with($this->callback(
+			static fn (Filter $f): bool => $f->getFeedId() === 7 && $f->getTitleKeywords() === 'deal, sale' && $f->getBodyKeywords() === '' && $f->getUrlKeywords() === '',
+		))->willReturnArgument(0);
+		$this->filters->expects($this->once())->method('clearAndReapplyFilter')->with('alice', 7)->willReturn(1);
+		$this->assertSame(
+			['feedId' => 7, 'titleKeywords' => ['deal', 'sale'], 'bodyKeywords' => [], 'urlKeywords' => [], 'marked' => 1],
+			$this->call('set_feed_filter', ['feedId' => 7, 'titleKeywords' => ['deal', ' sale ']])['structuredContent'],
+		);
+	}
+
+	public function testSetReplacesTheWholeFilter(): void {
+		$this->feeds->method('find')->willReturn($this->feed(7, 'Tech'));
+		$this->filters->method('findByFeedId')->willReturn($this->savedFilter(5, 7, 'deal', 'promo', ''));
+		$this->normaliseLikeNews();
+		$this->filters->expects($this->never())->method('insert');
+		$this->filters->expects($this->once())->method('update')->with('alice', $this->callback(
+			static fn (Filter $f): bool => $f->getId() === 5 && $f->getTitleKeywords() === '' && $f->getBodyKeywords() === '' && $f->getUrlKeywords() === 'sponsored',
+		))->willReturnArgument(1);
+		$this->filters->method('clearAndReapplyFilter')->willReturn(0);
+		$this->assertSame(
+			['feedId' => 7, 'titleKeywords' => [], 'bodyKeywords' => [], 'urlKeywords' => ['sponsored'], 'marked' => 0],
+			$this->call('set_feed_filter', ['feedId' => 7, 'urlKeywords' => ['sponsored']])['structuredContent'],
+		);
+	}
+
+	public function testSetWithNoKeywordsRemovesTheFilter(): void {
+		$this->feeds->method('find')->willReturn($this->feed(7, 'Tech'));
+		$this->filters->method('findByFeedId')->willReturn($this->savedFilter(5, 7, 'deal'));
+		$this->normaliseLikeNews();
+		$this->filters->expects($this->never())->method('insert');
+		$this->filters->expects($this->never())->method('update');
+		$this->filters->expects($this->once())->method('delete')->with('alice', 5);
+		$this->filters->expects($this->once())->method('clearAndReapplyFilter')->with('alice', 7)->willReturn(0);
+		$this->assertSame(
+			['feedId' => 7, 'titleKeywords' => [], 'bodyKeywords' => [], 'urlKeywords' => [], 'marked' => 0],
+			$this->call('set_feed_filter', ['feedId' => 7, 'titleKeywords' => []])['structuredContent'],
+		);
+	}
+
+	public function testAKeywordWithACommaChangesNothing(): void {
+		$this->feeds->method('find')->willReturn($this->feed(7, 'Tech'));
+		$this->filters->expects($this->never())->method('sanitizeAndValidateFilterKeywords');
+		$this->filters->expects($this->never())->method('insert');
+		$this->filters->expects($this->never())->method('clearAndReapplyFilter');
+		$this->assertRefused('bodyKeywords must be a list of keywords without commas', 'set_feed_filter', ['feedId' => 7, 'bodyKeywords' => ['a, b']]);
+		$this->assertRefused('titleKeywords must be a list of keywords without commas', 'set_feed_filter', ['feedId' => 7, 'titleKeywords' => 'deal']);
+		$this->assertRefused('urlKeywords must be a list of keywords without commas', 'set_feed_filter', ['feedId' => 7, 'urlKeywords' => [3]]);
+	}
+
+	public function testNewsRefusesTooManyKeywords(): void {
+		$this->feeds->method('find')->willReturn($this->feed(7, 'Tech'));
+		$this->filters->method('findByFeedId')->willReturn(null);
+		$this->filters->method('sanitizeAndValidateFilterKeywords')->willThrowException(new ServiceValidationException('titleKeywords exceeds max keyword count of 100'));
+		$this->filters->expects($this->never())->method('insert');
+		$this->filters->expects($this->never())->method('clearAndReapplyFilter');
+		$this->assertRefused('titleKeywords exceeds max keyword count of 100', 'set_feed_filter', ['feedId' => 7, 'titleKeywords' => array_map(static fn (int $i): string => 'k' . $i, range(0, 100))]);
+	}
+
+	public function testAFilterOfAnUnknownFeed(): void {
+		$this->feeds->method('find')->willThrowException(new ServiceNotFoundException('nope'));
+		$this->filters->expects($this->never())->method('findByFeedId');
+		$this->filters->expects($this->never())->method('clearAndReapplyFilter');
+		$this->assertRefused('Not found: feed 999999', 'get_feed_filter', ['feedId' => 999999]);
+		$this->assertRefused('Not found: feed 999999', 'set_feed_filter', ['feedId' => 999999, 'titleKeywords' => ['deal']]);
 	}
 
 	/**
