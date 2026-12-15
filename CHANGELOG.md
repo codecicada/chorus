@@ -5,6 +5,12 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- News: `news_get_feed_filter` and `news_set_feed_filter` read and set a feed's keyword filter,
+  which marks read the items whose title, body or address holds a keyword. Setting one needs the
+  `delete` grant, as it marks matching unread items read.
+
 ## 0.21.0 - 2026-12-13
 
 ### Added

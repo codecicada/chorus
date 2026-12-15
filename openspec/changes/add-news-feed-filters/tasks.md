@@ -12,10 +12,10 @@
 
 ## 2. Integration and docs
 
-- [ ] 2.1 In `scripts/smoke.sh`, News section: `news_set_feed_filter` with `titleKeywords` `["First"]` on the smoke feed gives `marked` `1` and leaves only `Second item` unread; `news_get_feed_filter` returns it; a comma in a keyword is refused; clearing returns three empty lists; extend the hint check with both tools; verify with `./scripts/smoke.sh`
+- [x] 2.1 In `scripts/smoke.sh`, News section: `news_set_feed_filter` with `titleKeywords` `["First"]` on the smoke feed gives `marked` `1` and leaves only `Second item` unread; `news_get_feed_filter` returns it; a comma in a keyword is refused; clearing returns three empty lists and marks nothing unread; extend the hint check with both tools; verify with `./scripts/smoke.sh`
   - tdd: no — integration through News's services and database
   - Acceptance: every new smoke check passes
-- [ ] 2.2 Docs: README tools table (two News tools), CHANGELOG `Unreleased`, the provider's class comment
+- [x] 2.2 Docs: README tools table (two News tools), CHANGELOG `Unreleased`, the provider's class comment
   - tdd: no — docs
   - Acceptance: the README lists sixteen News tools
 
