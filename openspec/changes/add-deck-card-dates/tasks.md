@@ -12,9 +12,10 @@
 
 ## 2. Integration and docs
 
-- [ ] 2.1 In `scripts/smoke.sh`, check that `deck_create_card` returns `created` and `lastModified` as ISO 8601 and `doneAt` `null`, and that `deck_update_card` with `done` `true` returns a `doneAt`.
+- [x] 2.1 In `scripts/smoke.sh`, check that `deck_create_card` returns `created` and `lastModified` as ISO 8601 and `doneAt` `null`, and that `deck_update_card` with `done` `true` returns a `doneAt`.
   - tdd: no — integration through Deck on two Deck versions.
   - Acceptance: the new smoke checks pass on Nextcloud 34 and 35 (CI).
+  - Evidence: run 50656609211 on `f649057` prints `ok   a new card has created and lastModified, and no doneAt` and `ok   deck_update_card changes only the given fields` on both smoke jobs.
 - [x] 2.2 CHANGELOG `Unreleased`: the three card dates and the `lastModified` caveat.
   - tdd: no — docs.
   - Acceptance: `Unreleased` names `created`, `lastModified` and `doneAt`.
@@ -23,5 +24,6 @@
 
 - [x] 3.1 `./scripts/dev.sh composer lint` and `./scripts/dev.sh composer test:unit` pass.
   - tdd: no — the suites are the check.
-- [ ] 3.2 Every CI check is green on the pull request.
+- [x] 3.2 Every CI check is green on the pull request.
   - tdd: no — the CI run is the check.
+  - Evidence: run 50656609211 green on `f649057` (DCO sign-off, unit PHP 8.2 and 8.4, smoke Nextcloud 34 and 35, package Nextcloud 34); `mergeStateStatus` CLEAN.
