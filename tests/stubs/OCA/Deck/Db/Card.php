@@ -62,6 +62,16 @@ class Card implements \JsonSerializable {
 		return false;
 	}
 
+	/** Unix seconds. */
+	public function getCreatedAt(): int {
+		return 0;
+	}
+
+	/** Unix seconds; Deck also sets it when it reorders a stack's cards. */
+	public function getLastModified(): int {
+		return 0;
+	}
+
 	public function jsonSerialize(): array {
 		return [];
 	}

@@ -73,7 +73,8 @@ class DeckToolProvider implements IToolProvider {
 				'List the stacks (columns) of a board in order, each with its cards. Archived cards are left out. At most '
 					. self::MAX_CARDS . ' cards are listed, stacks past that with no cards, and each description is cut to '
 					. self::MAX_DESCRIPTION . ' characters; truncated says when. Pass stackId to page through a large board one stack at a time; one stack also shows at most ' . self::MAX_CARDS . ' cards.'
-					. ' Do not write a cut description back with deck_update_card: that drops the rest.',
+					. ' Do not write a cut description back with deck_update_card: that drops the rest.'
+					. ' Each card carries created, lastModified and doneAt (null until done). Deck also updates lastModified when it reorders the cards of a stack, so tell a card\'s age by doneAt or created.',
 				$object(['boardId' => $id('Board id from deck_list_boards.'), 'stackId' => $id('List only this stack (column) of the board.')], ['boardId']),
 				readOnly: true,
 				untrusted: ['items[].title', 'items[].cards[].title', 'items[].cards[].description', 'items[].cards[].labels[]'],
@@ -573,7 +574,7 @@ class DeckToolProvider implements IToolProvider {
 	}
 
 	/**
-	 * @return array{id: int, stackId: int, title: string, description: ?string, duedate: ?string, done: bool, archived: bool, labels: list<string>, assignedUsers: list<string>}
+	 * @return array{id: int, stackId: int, title: string, description: ?string, duedate: ?string, done: bool, archived: bool, labels: list<string>, assignedUsers: list<string>, created: ?string, lastModified: ?string, doneAt: ?string}
 	 */
 	private static function fields(Card $card, \DateTimeZone $zone): array {
 		$json = $card->jsonSerialize();
@@ -605,7 +606,18 @@ class DeckToolProvider implements IToolProvider {
 			'archived' => $card->getArchived(),
 			'labels' => $labels,
 			'assignedUsers' => $assignedUsers,
+			'created' => self::format(self::unix($card->getCreatedAt()), $zone),
+			// Deck also sets lastModified in CardService::reorder, for every card of the stack.
+			'lastModified' => self::format(self::unix($card->getLastModified()), $zone),
+			'doneAt' => self::format($card->getDone(), $zone),
 		];
+	}
+
+	/**
+	 * A Deck unix time (seconds) as a date-time, or null when Deck has none.
+	 */
+	private static function unix(?int $seconds): ?DateTimeImmutable {
+		return $seconds === null || $seconds <= 0 ? null : (new DateTimeImmutable('@' . $seconds));
 	}
 
 	/**
