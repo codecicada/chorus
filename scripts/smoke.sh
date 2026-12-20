@@ -613,11 +613,14 @@ echo "ok   deck_create_card, and deck_list_cards lists it"
 printf '%s' "$CARD" | jq -e '.structuredContent.duedate == "2030-01-10T00:00:00-05:00"' >/dev/null \
 	|| fail "a date-only duedate must be midnight in the user's time zone: $CARD"
 echo "ok   a date-only duedate is midnight in the user's time zone"
+printf '%s' "$CARD" | jq -e '.structuredContent | (.created | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")) and (.lastModified | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")) and .doneAt == null' >/dev/null \
+	|| fail "deck_create_card must return created and lastModified as ISO 8601 and doneAt null: $CARD"
+echo "ok   a new card has created and lastModified, and no doneAt"
 
 tool 73 deck_update_card "{\"id\":$CARD_ID,\"title\":\"Write the spec\"}" \
 	| jq -e '.structuredContent.title == "Write the spec" and .structuredContent.description == "draft" and (.structuredContent.duedate | startswith("2030-01-10"))' >/dev/null \
 	|| fail "deck_update_card must change the title and keep the description and due date"
-tool 74 deck_update_card "{\"id\":$CARD_ID,\"done\":true}" | jq -e '.structuredContent.done == true and .structuredContent.title == "Write the spec"' >/dev/null \
+tool 74 deck_update_card "{\"id\":$CARD_ID,\"done\":true}" | jq -e '.structuredContent.done == true and .structuredContent.title == "Write the spec" and (.structuredContent.doneAt | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T"))' >/dev/null \
 	|| fail "deck_update_card must mark the card done"
 echo "ok   deck_update_card changes only the given fields"
 

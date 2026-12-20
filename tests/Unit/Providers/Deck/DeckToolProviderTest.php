@@ -72,7 +72,7 @@ class DeckToolProviderTest extends TestCase {
 		};
 	}
 
-	private function card(int $id, string $title, int $stackId = 10, ?string $description = null, ?string $duedate = null, ?string $done = null, bool $archived = false, array $labels = [], ?string $startdate = null, ?string $color = null, array $assigned = []): Card&MockObject {
+	private function card(int $id, string $title, int $stackId = 10, ?string $description = null, ?string $duedate = null, ?string $done = null, bool $archived = false, array $labels = [], ?string $startdate = null, ?string $color = null, array $assigned = [], int $created = 1795165200, int $modified = 1795165200): Card&MockObject {
 		$card = $this->createMock(Card::class);
 		$card->method('getId')->willReturn($id);
 		$card->method('getTitle')->willReturn($title);
@@ -86,6 +86,8 @@ class DeckToolProviderTest extends TestCase {
 		$card->method('getColor')->willReturn($color);
 		$card->method('getDone')->willReturn($done === null ? null : new DateTimeImmutable($done));
 		$card->method('getArchived')->willReturn($archived);
+		$card->method('getCreatedAt')->willReturn($created);
+		$card->method('getLastModified')->willReturn($modified);
 		// As Deck serializes them: an assignment with its participant, type 0 a user, 1 a group.
 		$assignedUsers = array_map(fn (array $a): \JsonSerializable => $this->json(['participant' => $this->json(['uid' => $a[0], 'displayname' => ucfirst($a[0]), 'type' => $a[1]]), 'cardId' => $id, 'type' => $a[1]]), $assigned);
 		$card->method('jsonSerialize')->willReturn(['id' => $id, 'labels' => array_map(fn (string $t): \JsonSerializable => $this->json(['title' => $t]), $labels), 'assignedUsers' => $assignedUsers]);
@@ -176,6 +178,7 @@ class DeckToolProviderTest extends TestCase {
 		$this->assertSame([[
 			'id' => 5, 'stackId' => 10, 'title' => 'Write spec', 'description' => 'draft',
 			'duedate' => '2026-12-10T00:00:00+00:00', 'done' => false, 'archived' => false, 'labels' => ['Work'], 'assignedUsers' => [],
+			'created' => '2026-11-20T09:00:00+00:00', 'lastModified' => '2026-11-20T09:00:00+00:00', 'doneAt' => null,
 		]], $items[0]['cards']);
 		$this->assertSame([], $items[1]['cards']);
 		$this->assertFalse($this->call('list_cards', ['boardId' => 1])['structuredContent']['truncated']);
@@ -261,6 +264,29 @@ class DeckToolProviderTest extends TestCase {
 			$this->json(['id' => 10, 'title' => 'To do', 'order' => 0, 'cards' => [$this->card(5, 'x', duedate: '2030-01-10T17:00:00+00:00')]]),
 		]);
 		$this->assertSame('2030-01-10T12:00:00-05:00', $this->call('list_cards', ['boardId' => 1])['structuredContent']['items'][0]['cards'][0]['duedate']);
+	}
+
+	public function testCardDates(): void {
+		$this->userZone = 'America/Toronto';
+		$this->stacks->method('findAll')->willReturn([
+			$this->json(['id' => 10, 'title' => 'Done', 'order' => 0, 'cards' => [
+				$this->card(5, 'x', done: '2026-12-03T15:00:00+00:00', created: 1796137200, modified: 1796223600),
+			]]),
+		]);
+		$card = $this->call('list_cards', ['boardId' => 1])['structuredContent']['items'][0]['cards'][0];
+		$this->assertSame('2026-12-01T10:00:00-05:00', $card['created']);
+		$this->assertSame('2026-12-02T10:00:00-05:00', $card['lastModified']);
+		$this->assertSame('2026-12-03T10:00:00-05:00', $card['doneAt']);
+		$this->assertTrue($card['done']);
+	}
+
+	public function testACardNotDone(): void {
+		$this->stacks->method('findAll')->willReturn([
+			$this->json(['id' => 10, 'title' => 'To do', 'order' => 0, 'cards' => [$this->card(5, 'x')]]),
+		]);
+		$card = $this->call('list_cards', ['boardId' => 1])['structuredContent']['items'][0]['cards'][0];
+		$this->assertNull($card['doneAt']);
+		$this->assertFalse($card['done']);
 	}
 
 	public function testCreateRefusesABadDuedate(): void {

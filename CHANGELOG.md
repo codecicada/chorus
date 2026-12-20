@@ -5,6 +5,13 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Deck: every card the Deck tools return carries `created`, `lastModified` and `doneAt` (`null`
+  until done), in the user's time zone like `duedate`, so a client can tell a card's age. Deck
+  also updates `lastModified` when it reorders a stack's cards, so age a card by `doneAt` or
+  `created`. `done` stays a boolean.
+
 ## 0.22.0 - 2026-12-15
 
 ### Added
