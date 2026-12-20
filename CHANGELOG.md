@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.23.0 - 2026-12-20
+
 ### Added
 
 - Deck: every card the Deck tools return carries `created`, `lastModified` and `doneAt` (`null`
