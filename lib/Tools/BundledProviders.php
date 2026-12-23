@@ -20,6 +20,7 @@ use OCA\Chorus\Providers\Notes\NotesToolProvider;
 use OCA\Chorus\Providers\Shares\SharesToolProvider;
 use OCA\Chorus\Providers\SystemTags\SystemTagsToolProvider;
 use OCA\Chorus\Providers\Talk\TalkToolProvider;
+use OCA\Chorus\Providers\Trash\TrashToolProvider;
 use OCA\Chorus\Providers\Whiteboard\WhiteboardToolProvider;
 
 /**
@@ -33,6 +34,7 @@ final class BundledProviders {
 	/** @var array<string, class-string<IToolProvider>> app id => provider class */
 	public const BUNDLED = [
 		'files' => FilesToolProvider::class,
+		'files_trashbin' => TrashToolProvider::class,
 		'calendar' => CalendarToolProvider::class,
 		'contacts' => ContactsToolProvider::class,
 		'notes' => NotesToolProvider::class,

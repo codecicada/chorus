@@ -156,6 +156,7 @@ cleanup() {
 	occ chorus:grant:remove files --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove files --group=admin >/dev/null 2>&1 || true
 	occ chorus:grant:remove files --default >/dev/null 2>&1 || true
+	occ chorus:grant:remove files_trashbin --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove calendar --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove contacts --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove notes --user="$NC_USER" >/dev/null 2>&1 || true
@@ -183,6 +184,10 @@ cleanup() {
 		"$NC_URL/remote.php/dav/files/$NC_USER/$SEARCH_DIR" 2>/dev/null || true
 	[ -z "${TAG_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/remote.php/dav/systemtags/$TAG_ID" 2>/dev/null || true
+	for path in "${TRASH_DIR:-}" "${TRASH_TOP:-}"; do
+		[ -z "$path" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+			"$NC_URL/remote.php/dav/files/$NC_USER/$path" 2>/dev/null || true
+	done
 	# Deleting the folder removes its shares.
 	[ -z "${SHARE_DIR:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/remote.php/dav/files/$NC_USER/$SHARE_DIR" 2>/dev/null || true
@@ -1186,6 +1191,54 @@ tool 183 systemtags_tag "{\"path\":\"$SEARCH_DIR/$P-report.pdf\",\"tag\":\"NoSuc
 	|| fail "systemtags_tag without create must refuse a missing tag"
 echo "ok   systemtags_untag; a missing tag is refused"
 
+# --- Deleted files (spec: trash-provider) ---------------------------------------------------------
+occ chorus:grant:set files_trashbin write --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set files_trashbin"
+TRASH_DIR="chorus-smoke-trash-$$"
+TRASH_FILE="smoke$$-deleted.txt"
+curl -sS -f -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X MKCOL "$NC_URL/remote.php/dav/files/$NC_USER/$TRASH_DIR" || fail "could not create the trash smoke folder"
+# trash_file <content>: writes the file and deletes it; sets TRASH_ID to its id in the trash.
+trash_file() {
+	tool 190 files_write "{\"path\":\"$TRASH_DIR/$TRASH_FILE\",\"content\":\"$1\"}" | jq -e '.isError | not' >/dev/null || fail "could not write $TRASH_FILE"
+	tool 191 files_delete "{\"path\":\"$TRASH_DIR/$TRASH_FILE\"}" | jq -e '.isError | not' >/dev/null || fail "could not delete $TRASH_FILE"
+	TRASH_ID=$(tool 192 files_trashbin_list "{\"name\":\"$TRASH_FILE\",\"limit\":1}" \
+		| jq -r --arg n "$TRASH_FILE" --arg p "/$TRASH_DIR/$TRASH_FILE" '.structuredContent.items[] | select(.name == $n and .originalPath == $p and .type == "file") | .id')
+	[ -n "$TRASH_ID" ] || fail "files_trashbin_list must list the deleted file with its original path"
+}
+# trash_restored <content> <path>: the restored file must hold the content at the path.
+trash_restored() {
+	tool 193 files_read "$(jq -cn --arg p "$2" '{path: $p}')" | jq -e --arg c "$1" '.content[0].text == $c' >/dev/null || fail "$2 must hold '$1'"
+}
+
+trash_file first
+tool 194 files_trashbin_restore "{\"id\":$TRASH_ID}" | jq -e --arg p "/$TRASH_DIR/$TRASH_FILE" '.structuredContent.path == $p' >/dev/null \
+	|| fail "files_trashbin_restore must put the file back where it was"
+trash_restored first "/$TRASH_DIR/$TRASH_FILE"
+tool 195 files_trashbin_restore "{\"id\":$TRASH_ID}" \
+	| jq -e --arg t "Not found in the trash: $TRASH_ID" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "an item that left the trash must not be restored again"
+echo "ok   files_trashbin_list and files_trashbin_restore bring a deleted file back"
+
+trash_file second
+tool 196 files_write "{\"path\":\"$TRASH_DIR/$TRASH_FILE\",\"content\":\"third\"}" | jq -e '.structuredContent.created == true' >/dev/null || fail "could not take the deleted file's name"
+RESTORED=$(tool 197 files_trashbin_restore "{\"id\":$TRASH_ID}" | jq -r '.structuredContent.path // empty')
+case "$RESTORED" in
+	"/$TRASH_DIR/$TRASH_FILE" | '') fail "a restore to a taken name must get a free one, got '$RESTORED'" ;;
+	"/$TRASH_DIR/"*) ;;
+	*) fail "a restore to a taken name must stay in its folder, got '$RESTORED'" ;;
+esac
+trash_restored second "$RESTORED"
+trash_restored third "/$TRASH_DIR/$TRASH_FILE"
+echo "ok   files_trashbin_restore does not overwrite; it returns the new name"
+
+trash_file fourth
+curl -sS -f -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE "$NC_URL/remote.php/dav/files/$NC_USER/$TRASH_DIR" || fail "could not delete the trash smoke folder"
+TRASH_TOP=$TRASH_FILE
+tool 198 files_trashbin_restore "{\"id\":$TRASH_ID}" \
+	| jq -e --arg p "/$TRASH_FILE" --arg o "/$TRASH_DIR/$TRASH_FILE" '.structuredContent.path == $p and .structuredContent.originalPath == $o' >/dev/null \
+	|| fail "a restore without its original folder must land in the top folder and say so"
+trash_restored fourth "/$TRASH_FILE"
+echo "ok   files_trashbin_restore lands in the top folder when the original folder is gone"
+
 # --- OAuth sign-in (specs: oauth, mcp-endpoint) ----------------------------------------------
 OAUTH_WAS=checked
 ISSUER="$NC_URL/index.php/apps/chorus"
@@ -1309,7 +1362,7 @@ bearer_tool() {
 	o_probe "$ENDPOINT" -H 'Content-Type: application/json' -H 'Accept: application/json' -H "Authorization: Bearer $1" \
 		--data "{\"jsonrpc\":\"2.0\",\"id\":$2,\"method\":\"tools/call\",\"params\":{\"name\":\"$3\",\"arguments\":$4}}"
 }
-for call in 'files_list {"path":"/"}' 'files_search {"name":"chorus"}' 'calendar_list_calendars {}' \
+for call in 'files_list {"path":"/"}' 'files_search {"name":"chorus"}' 'files_trashbin_list {}' 'calendar_list_calendars {}' \
 	'contacts_list_address_books {}' 'notes_list {}' 'deck_list_boards {}' 'spreed_list_conversations {}' \
 	'news_list_feeds {}' 'whiteboard_list {}' 'collectives_list_collectives {}' 'files_sharing_list_shares {}' \
 	'systemtags_list_tags {}'; do

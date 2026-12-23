@@ -164,6 +164,7 @@ reaches beyond what the user can do in Nextcloud. The security model is written 
 | App | Tools | Where the code lives |
 |---|---|---|
 | Files | `files_list`, `files_read`, `files_write`, `files_create_folder`, `files_delete`, `files_search` | [lib/Providers/Files](lib/Providers/Files) |
+| Deleted files (app id `files_trashbin`) | `files_trashbin_list`, `files_trashbin_restore` | [lib/Providers/Trash](lib/Providers/Trash) |
 | Calendar (events and tasks; needs the Calendar app) | `calendar_list_calendars`, `calendar_list_events`, `calendar_create_event`, `calendar_update_event`, `calendar_delete_event`, `calendar_list_tasks`, `calendar_create_task`, `calendar_update_task`, `calendar_delete_task` | [lib/Providers/Calendar](lib/Providers/Calendar) |
 | Contacts (needs the Contacts app) | `contacts_list_address_books`, `contacts_search`, `contacts_create_contact`, `contacts_update_contact`, `contacts_delete_contact` | [lib/Providers/Contacts](lib/Providers/Contacts) |
 | Notes (needs the Notes app) | `notes_list`, `notes_read`, `notes_create`, `notes_update`, `notes_delete` | [lib/Providers/Notes](lib/Providers/Notes) |
