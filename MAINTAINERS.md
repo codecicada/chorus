@@ -9,8 +9,8 @@ See [GOVERNANCE.md](GOVERNANCE.md) for what each role means.
 | Yannick Lescure | [@yannicklescure](https://github.com/yannicklescure) |
 | Georges Chami | [@gch90](https://github.com/gch90) |
 
-With two core maintainers, the rules in GOVERNANCE.md apply in full: nobody merges their own pull
-request, and an OpenSpec change or a change to GOVERNANCE.md needs both core maintainers.
+An OpenSpec change or a change to GOVERNANCE.md needs the approval of at least one core maintainer.
+A core maintainer may approve and merge their own pull request.
 
 ## Provider maintainers
 
