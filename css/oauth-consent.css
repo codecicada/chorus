@@ -3,11 +3,16 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+.chorus-consent,
+.chorus-consent h2,
+.chorus-consent legend {
+	text-align: start;
+}
+
 .chorus-consent .chorus-consent-level {
 	margin: 16px 0;
 	padding: 0;
 	border: 0;
-	text-align: start;
 }
 
 .chorus-consent .chorus-consent-level legend {

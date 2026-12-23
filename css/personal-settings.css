@@ -50,6 +50,11 @@
 	margin: 0 8px 0 0;
 }
 
+#chorus-clients .chorus-client-expires-label {
+	display: none;
+	color: var(--color-text-maxcontrast);
+}
+
 #chorus-clients .chorus-client-action {
 	text-align: end;
 	padding-inline-end: 0;
@@ -78,6 +83,10 @@
 	#chorus-clients .chorus-client-table tr {
 		padding: 8px 0;
 		border-bottom: 1px solid var(--color-border);
+	}
+
+	#chorus-clients .chorus-client-expires-label {
+		display: inline;
 	}
 
 	#chorus-clients .chorus-client-action {

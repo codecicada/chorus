@@ -189,7 +189,8 @@
 				const time = element('time', expires.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))
 				time.dateTime = expires.toISOString()
 				const expiresCell = element('td')
-				expiresCell.append(time)
+				// Shown on a phone only, where the table has no column heads.
+				expiresCell.append(element('span', text.expires + ' ', 'chorus-client-expires-label'), time)
 				const button = element('button', text.revoke, 'chorus-client-revoke')
 				button.type = 'button'
 				button.setAttribute('aria-label', text.revoke + ': ' + name)

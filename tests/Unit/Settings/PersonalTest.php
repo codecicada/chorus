@@ -75,4 +75,13 @@ class PersonalTest extends TestCase {
 			$this->assertStringNotContainsString($sink, $script, $sink);
 		}
 	}
+
+	/**
+	 * The approval page and the personal page call the lowest level the same.
+	 */
+	public function testNamesTheReadLevelAsTheApprovalPageDoes(): void {
+		$templates = __DIR__ . '/../../../templates/';
+		$this->assertStringContainsString("\$l->t('Read only')", (string)file_get_contents($templates . 'oauth/consent.php'));
+		$this->assertStringContainsString("data-level-read=\"<?php p(\$l->t('Read only')); ?>\"", (string)file_get_contents($templates . 'settings/personal.php'));
+	}
 }

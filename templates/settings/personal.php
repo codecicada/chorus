@@ -18,7 +18,7 @@
 		data-empty="<?php p($l->t('No MCP clients are signed in.')); ?>"
 		data-client="<?php p($l->t('Client')); ?>"
 		data-level="<?php p($l->t('May at most')); ?>"
-		data-level-read="<?php p($l->t('Read')); ?>"
+		data-level-read="<?php p($l->t('Read only')); ?>"
 		data-level-write="<?php p($l->t('Read and write')); ?>"
 		data-level-delete="<?php p($l->t('Read, write and delete')); ?>"
 		data-level-unset="<?php p($l->t('No limit set')); ?>"
