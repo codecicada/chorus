@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\OAuth;
 
+use OCA\Chorus\Grants\Level;
+
 /**
  * An authorization code, stored by its hash (spec: oauth, "Consent").
  */
@@ -20,6 +22,8 @@ final class Code {
 		public readonly string $redirectUri,
 		public readonly string $codeChallenge,
 		public readonly int $expiresAt,
+		/** The most the client may do; null is no cap. */
+		public readonly ?Level $maxLevel = null,
 	) {
 	}
 }

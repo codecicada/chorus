@@ -91,9 +91,12 @@ occ config:app:set chorus oauth_enabled --value=true --type=boolean
 ```
 
 Then give the client the endpoint URL and nothing else. App passwords keep working. Each user
-approves each client, and an OAuth client gets the same tools and grants as the user. Users see
-the clients they approved at *Personal settings → Chorus* and can revoke each one there, after
-confirming their password. A password change or reset, and disabling the user, end every token
+approves each client and picks the most it may do: `read` (preselected), `write` or `delete`. The
+client gets the user's tools up to the lower of that level and the user's [grant](#grants) on each
+app, so a level never adds access. Users see the clients they approved at
+*Personal settings → Chorus*, and can change a client's level or revoke it there, after confirming
+their password. Clients approved before Chorus had levels have no limit of their own until the user
+sets one; app passwords have none. A password change or reset, and disabling the user, end every token
 of that user. To end them by hand, run `occ chorus:oauth:revoke <user>`; turning OAuth off stops
 all of them at once. Nextcloud's own `oauth2` app is not used: it has no PKCE or discovery, and
 its tokens open the whole account.
@@ -163,7 +166,9 @@ reaches beyond what the user can do in Nextcloud. The security model is written 
 
 | App | Tools | Where the code lives |
 |---|---|---|
-| Files | `files_list`, `files_read`, `files_read_document`, `files_write`, `files_create_folder`, `files_delete`, `files_search` | [lib/Providers/Files](lib/Providers/Files) |
+| Files | `files_list`, `files_read`, `files_read_document`, `files_write`, `files_create_folder`, `files_delete`, `files_move`, `files_copy`, `files_search` | [lib/Providers/Files](lib/Providers/Files) |
+| Deleted files (app id `files_trashbin`) | `files_trashbin_list`, `files_trashbin_restore` | [lib/Providers/Trash](lib/Providers/Trash) |
+| Versions (app id `files_versions`) | `files_versions_list`, `files_versions_restore` | [lib/Providers/Versions](lib/Providers/Versions) |
 | Calendar (events and tasks; needs the Calendar app) | `calendar_list_calendars`, `calendar_list_events`, `calendar_create_event`, `calendar_update_event`, `calendar_delete_event`, `calendar_list_tasks`, `calendar_create_task`, `calendar_update_task`, `calendar_delete_task` | [lib/Providers/Calendar](lib/Providers/Calendar) |
 | Contacts (needs the Contacts app) | `contacts_list_address_books`, `contacts_search`, `contacts_create_contact`, `contacts_update_contact`, `contacts_delete_contact` | [lib/Providers/Contacts](lib/Providers/Contacts) |
 | Notes (needs the Notes app) | `notes_list`, `notes_read`, `notes_create`, `notes_update`, `notes_delete` | [lib/Providers/Notes](lib/Providers/Notes) |
@@ -172,6 +177,7 @@ reaches beyond what the user can do in Nextcloud. The security model is written 
 | News (needs the News app) | `news_list_feeds`, `news_list_items`, `news_read_item`, `news_mark_read`, `news_mark_all_read`, `news_mark_unread`, `news_set_starred`, `news_add_feed`, `news_rename_feed`, `news_move_feed`, `news_delete_feed`, `news_get_feed_filter`, `news_set_feed_filter`, `news_create_folder`, `news_rename_folder`, `news_delete_folder` | [lib/Providers/News](lib/Providers/News) |
 | Whiteboard (needs the Whiteboard app) | `whiteboard_list`, `whiteboard_read`, `whiteboard_create`, `whiteboard_add_elements` | [lib/Providers/Whiteboard](lib/Providers/Whiteboard) |
 | Collectives (needs the Collectives app) | `collectives_list_collectives`, `collectives_list_pages`, `collectives_read_page`, `collectives_create_page`, `collectives_update_page` | [lib/Providers/Collectives](lib/Providers/Collectives) |
+| Tables (needs the Tables app) | `tables_list_tables`, `tables_list_columns`, `tables_list_rows`, `tables_create_row`, `tables_update_row`, `tables_delete_row` | [lib/Providers/Tables](lib/Providers/Tables) |
 | Shares (app id `files_sharing`) | `files_sharing_list_shares`, `files_sharing_share`, `files_sharing_update_share`, `files_sharing_unshare` | [lib/Providers/Shares](lib/Providers/Shares) |
 | Tags (app id `systemtags`) | `systemtags_list_tags`, `systemtags_tag`, `systemtags_untag` | [lib/Providers/SystemTags](lib/Providers/SystemTags) |
 

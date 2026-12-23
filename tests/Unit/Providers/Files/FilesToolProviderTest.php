@@ -79,6 +79,8 @@ class FilesToolProviderTest extends TestCase {
 			'write' => [false, true],
 			'create_folder' => [false, false],
 			'delete' => [false, true],
+			'move' => [false, true],
+			'copy' => [false, true],
 			'search' => [true, false],
 		], $tools);
 	}

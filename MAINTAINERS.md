@@ -17,6 +17,8 @@ request, and an OpenSpec change or a change to GOVERNANCE.md needs both core mai
 | Provider | Maintainers |
 |---|---|
 | Files (`lib/Providers/Files`) | core maintainers |
+| Trash (`lib/Providers/Trash`) | core maintainers |
+| Versions (`lib/Providers/Versions`) | core maintainers |
 | Calendar (`lib/Providers/Calendar`) | core maintainers |
 | Contacts (`lib/Providers/Contacts`) | core maintainers |
 | Notes (`lib/Providers/Notes`) | core maintainers |
@@ -25,6 +27,7 @@ request, and an OpenSpec change or a change to GOVERNANCE.md needs both core mai
 | News (`lib/Providers/News`) | core maintainers |
 | Whiteboard (`lib/Providers/Whiteboard`) | core maintainers |
 | Collectives (`lib/Providers/Collectives`) | core maintainers |
+| Tables (`lib/Providers/Tables`) | core maintainers |
 | Shares (`lib/Providers/Shares`) | core maintainers |
 | Tags (`lib/Providers/SystemTags`) | core maintainers |
 

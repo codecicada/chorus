@@ -30,7 +30,7 @@ use OCP\IUserManager;
 use OCP\Server;
 
 /**
- * Create, read, update, delete and search in the user's files, through the public OCP\Files API.
+ * Create, read, update, move, copy, delete and search in the user's files, through the public OCP\Files API.
  *
  * Files is part of Nextcloud server, so this provider stays in Chorus. It is also the reference
  * example for provider authors.
@@ -53,6 +53,14 @@ class FilesToolProvider implements IToolProvider {
 			'description' => 'Path in the user\'s files, for example "Documents/notes.md". Use "/" for the top folder.',
 		];
 		$pathOnly = ['type' => 'object', 'properties' => ['path' => $path], 'required' => ['path']];
+		$fromTo = [
+			'type' => 'object',
+			'properties' => [
+				'from' => ['type' => 'string', 'description' => 'Path of the file or folder in the user\'s files, for example "Documents/report.pdf".'],
+				'to' => ['type' => 'string', 'description' => 'The full new path, with the new name, for example "Archive/report.pdf". Nothing may exist there yet.'],
+			],
+			'required' => ['from', 'to'],
+		];
 
 		return [
 			new ToolDefinition('list', 'List a folder', 'List the files and folders in one folder.', $pathOnly, readOnly: true, untrusted: ['items[].name']),
@@ -92,6 +100,23 @@ class FilesToolProvider implements IToolProvider {
 				idempotent: true,
 				openWorld: false,
 			),
+			// Both can put data in a folder that other people share, so they need the delete grant.
+			new ToolDefinition(
+				'move',
+				'Move or rename a file or folder',
+				'Move a file or folder to a new path, or rename it. The parent folder of the new path must exist. Never replaces an existing file.',
+				$fromTo,
+				destructive: true,
+				openWorld: false,
+			),
+			new ToolDefinition(
+				'copy',
+				'Copy a file or folder',
+				'Copy a file, or a folder with all it holds, to a new path. A folder that holds a share cannot be copied. The parent folder of the new path must exist. Never replaces an existing file.',
+				$fromTo,
+				destructive: true,
+				openWorld: false,
+			),
 			new ToolDefinition(
 				'search',
 				'Search files',
@@ -117,6 +142,9 @@ class FilesToolProvider implements IToolProvider {
 	public function callTool(string $name, array $arguments, ToolContext $context): ToolResult {
 		if ($name === 'search') {
 			return $this->search($arguments, $context);
+		}
+		if ($name === 'move' || $name === 'copy') {
+			return $this->moveOrCopy($name, $arguments, $context);
 		}
 		$path = $this->path($arguments['path'] ?? null);
 		$home = $this->rootFolder->getUserFolder($context->getUserId());
@@ -165,16 +193,16 @@ class FilesToolProvider implements IToolProvider {
 	/**
 	 * Normalizes a path relative to the user's home. Rejects ".." so a path cannot leave the home folder.
 	 */
-	private function path(mixed $path): string {
+	private function path(mixed $path, string $argument = 'path'): string {
 		if (!is_string($path)) {
-			throw new InvalidToolArgumentException('path must be a string');
+			throw new InvalidToolArgumentException($argument . ' must be a string');
 		}
 		if (str_contains($path, "\0")) {
-			throw new InvalidToolArgumentException('path must not contain a NUL byte');
+			throw new InvalidToolArgumentException($argument . ' must not contain a NUL byte');
 		}
 		$segments = array_values(array_filter(explode('/', $path), static fn (string $s): bool => $s !== '' && $s !== '.'));
 		if (in_array('..', $segments, true)) {
-			throw new InvalidToolArgumentException('path must not contain ".."');
+			throw new InvalidToolArgumentException($argument . ' must not contain ".."');
 		}
 		return implode('/', $segments);
 	}
@@ -338,6 +366,30 @@ class FilesToolProvider implements IToolProvider {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * @param 'move'|'copy' $action
+	 * @param array<string, mixed> $arguments
+	 */
+	private function moveOrCopy(string $action, array $arguments, ToolContext $context): ToolResult {
+		// Nextcloud reads a backslash as a slash, so the checks must see the path it will use.
+		$slashes = static fn (mixed $path): mixed => is_string($path) ? str_replace('\\', '/', $path) : $path;
+		$from = $this->path($slashes($arguments['from'] ?? null), 'from');
+		$to = $this->path($slashes($arguments['to'] ?? null), 'to');
+		if ($from === '') {
+			throw new InvalidToolArgumentException('Refusing to ' . $action . ' the top folder');
+		}
+		if ($to === '') {
+			throw new InvalidToolArgumentException('to must name a file or folder');
+		}
+		$home = $this->rootFolder->getUserFolder($context->getUserId());
+		try {
+			return $this->checkParentFolder($home, $to)
+				?? (new FileMover($this->rootFolder))->run($action, $home, $from, $to);
+		} catch (NotPermittedException) {
+			return ToolResult::error(sprintf('Not permitted: /%s to /%s', $from, $to));
+		}
 	}
 
 	private function delete(Folder $home, string $path): ToolResult {

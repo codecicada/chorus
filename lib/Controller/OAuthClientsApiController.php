@@ -10,11 +10,14 @@ declare(strict_types=1);
 namespace OCA\Chorus\Controller;
 
 use OCA\Chorus\AppInfo\Application;
+use OCA\Chorus\Grants\InvalidGrantInputException;
+use OCA\Chorus\Grants\Level;
 use OCA\Chorus\OAuth\IOAuthStore;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\PasswordConfirmationRequired;
 use OCP\AppFramework\Http\DataResponse;
+use OCP\AppFramework\OCS\OCSBadRequestException;
 use OCP\AppFramework\OCS\OCSNotFoundException;
 use OCP\AppFramework\OCSController;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -23,7 +26,8 @@ use OCP\IUserSession;
 
 /**
  * The signed-in user's own MCP clients, behind the personal settings page:
- * /ocs/v2.php/apps/chorus/api/v1/oauth/clients (spec: oauth, "List own clients", "Revoke own client").
+ * /ocs/v2.php/apps/chorus/api/v1/oauth/clients (spec: oauth, "List own clients", "Revoke own client",
+ * "Change own client's level").
  *
  * Every user, not only admins, and CSRF-protected as GrantsApiController. Each query is scoped to
  * the signed-in user, so a grant id of someone else behaves exactly like an unknown one.
@@ -40,8 +44,9 @@ class OAuthClientsApiController extends OCSController {
 
 	/**
 	 * The MCP clients the user approved that can still refresh their tokens, newest expiry first.
+	 * maxLevel is the most the client may do, null for a client without a cap.
 	 *
-	 * @return DataResponse<list<array{grantId: string, clientName: string, expires: int}>>
+	 * @return DataResponse<list<array{grantId: string, clientName: string, expires: int, maxLevel: ?string}>>
 	 */
 	#[NoAdminRequired]
 	#[ApiRoute(verb: 'GET', url: '/api/v1/oauth/clients')]
@@ -60,6 +65,7 @@ class OAuthClientsApiController extends OCSController {
 				// Chosen by whoever registered the client: the page shows it as text only.
 				'clientName' => $names[$grant['clientId']],
 				'expires' => $grant['expires'],
+				'maxLevel' => $grant['maxLevel']?->value,
 			];
 		}
 		return new DataResponse($clients);
@@ -80,5 +86,28 @@ class OAuthClientsApiController extends OCSController {
 			throw new OCSNotFoundException('No such MCP client');
 		}
 		return new DataResponse(['revoked' => true]);
+	}
+
+	/**
+	 * Change the most one of the user's MCP clients may do, at once for every token of that consent.
+	 *
+	 * @return DataResponse<array{maxLevel: string}>
+	 * @throws OCSBadRequestException the level is not read, write or delete
+	 * @throws OCSNotFoundException the grant is unknown or another user's
+	 */
+	#[NoAdminRequired]
+	#[PasswordConfirmationRequired(strict: false)]
+	#[ApiRoute(verb: 'PUT', url: '/api/v1/oauth/clients/{grantId}')]
+	public function update(string $grantId, string $level = ''): DataResponse {
+		try {
+			$maxLevel = Level::chosenCap($level);
+		} catch (InvalidGrantInputException $e) {
+			throw new OCSBadRequestException($e->getMessage());
+		}
+		$userId = $this->userSession->getUser()?->getUID();
+		if ($userId === null || $grantId === '' || !$this->store->setGrantLevel($userId, $grantId, $maxLevel)) {
+			throw new OCSNotFoundException('No such MCP client');
+		}
+		return new DataResponse(['maxLevel' => $maxLevel->value]);
 	}
 }
