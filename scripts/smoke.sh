@@ -1202,10 +1202,11 @@ FIND_ROOM=$(tool 191 spreed_create_conversation "{\"name\":\"Smoke secret $$\"}"
 [ -n "$FIND_ROOM" ] || fail "could not create the conversation to search in"
 tool 192 spreed_send_message "{\"token\":\"$FIND_ROOM\",\"message\":\"$FIND in Talk\"}" | jq -e '.structuredContent.id' >/dev/null || fail "could not send the message to search for"
 
-tool 193 chorus_search "{\"query\":\"$FIND\"}" | jq -e --arg p "$SEARCH_DIR/$FIND.md" --argjson n "$FIND_NOTE" --arg r "$FIND_ROOM" \
+FOUND=$(tool 193 chorus_search "{\"query\":\"$FIND\"}")
+printf '%s' "$FOUND" | jq -e --arg p "$SEARCH_DIR/$FIND.md" --argjson n "$FIND_NOTE" --arg r "$FIND_ROOM" \
 	'.structuredContent | (.warnings == []) and ([.apps[] | {(.app): [.items[].ids]}] | add
 		| (.files == [{"path": $p}]) and (.notes == [{"noteId": $n}]) and (.spreed | length == 1 and .[0].token == $r and .[0].messageId > 0))' >/dev/null \
-	|| fail "chorus_search must find the file, the note and the message, each with its ids"
+	|| fail "chorus_search must find the file, the note and the message, each with its ids: $FOUND"
 tool 194 chorus_search "{\"query\":\"$FIND\",\"apps\":[\"notes\"]}" | jq -e '.structuredContent | .searched == ["notes"] and (.apps | map(.app)) == ["notes"]' >/dev/null \
 	|| fail "chorus_search with apps must search only those"
 echo "ok   chorus_search finds a file, a note and a Talk message, with ids; apps narrows it"
