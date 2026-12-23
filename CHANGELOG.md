@@ -5,6 +5,13 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- OAuth: a user picks the most a client may do, `read` (preselected), `write` or `delete`, when
+  approving it, and can change it later at *Personal settings → Chorus*. The client gets the lower
+  of that level and the user's grant. Clients approved before keep working without a limit. A browser
+  session sent next to a Chorus token no longer stands in for a token that has ended.
+
 ## 0.23.0 - 2026-12-20
 
 ### Added

@@ -1,0 +1,31 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Chorus contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+.chorus-consent .chorus-consent-level {
+	margin: 16px 0;
+	padding: 0;
+	border: 0;
+	text-align: start;
+}
+
+.chorus-consent .chorus-consent-level legend {
+	font-weight: bold;
+}
+
+.chorus-consent .chorus-consent-level label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 0;
+	cursor: pointer;
+}
+
+.chorus-consent .chorus-consent-level input {
+	flex: none;
+	width: auto;
+	height: auto;
+	min-height: 0;
+	margin: 0;
+}

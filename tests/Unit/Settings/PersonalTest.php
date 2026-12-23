@@ -67,6 +67,10 @@ class PersonalTest extends TestCase {
 		$this->assertStringContainsString('textContent', $script);
 		$this->assertStringContainsString('window.OC.PasswordConfirmation', $script);
 		$this->assertStringContainsString('.requirePasswordConfirmation(', $script);
+		// Both changes, revoking and setting the level, go through the one function that asks for it.
+		$this->assertSame(1, substr_count($script, 'await confirmPassword()'));
+		$this->assertStringContainsString("'DELETE'", $script);
+		$this->assertStringContainsString("'PUT'", $script);
 		foreach (['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval('] as $sink) {
 			$this->assertStringNotContainsString($sink, $script, $sink);
 		}

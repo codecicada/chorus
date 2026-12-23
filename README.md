@@ -91,9 +91,12 @@ occ config:app:set chorus oauth_enabled --value=true --type=boolean
 ```
 
 Then give the client the endpoint URL and nothing else. App passwords keep working. Each user
-approves each client, and an OAuth client gets the same tools and grants as the user. Users see
-the clients they approved at *Personal settings → Chorus* and can revoke each one there, after
-confirming their password. A password change or reset, and disabling the user, end every token
+approves each client and picks the most it may do: `read` (preselected), `write` or `delete`. The
+client gets the user's tools up to the lower of that level and the user's [grant](#grants) on each
+app, so a level never adds access. Users see the clients they approved at
+*Personal settings → Chorus*, and can change a client's level or revoke it there, after confirming
+their password. Clients approved before Chorus had levels have no limit of their own until the user
+sets one; app passwords have none. A password change or reset, and disabling the user, end every token
 of that user. To end them by hand, run `occ chorus:oauth:revoke <user>`; turning OAuth off stops
 all of them at once. Nextcloud's own `oauth2` app is not used: it has no PKCE or discovery, and
 its tokens open the whole account.

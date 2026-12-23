@@ -42,6 +42,14 @@
 	margin: 0;
 }
 
+#chorus-clients .chorus-client-level-cell {
+	white-space: nowrap;
+}
+
+#chorus-clients .chorus-client-level {
+	margin: 0 8px 0 0;
+}
+
 #chorus-clients .chorus-client-action {
 	text-align: end;
 	padding-inline-end: 0;
@@ -51,4 +59,28 @@
 
 #chorus-clients .chorus-client-empty {
 	color: var(--color-text-maxcontrast);
+}
+
+/* On a phone each client is a block: its name, level, expiry and Revoke below each other. */
+@media (max-width: 768px) {
+	#chorus-clients .chorus-client-table thead {
+		display: none;
+	}
+
+	#chorus-clients .chorus-client-table,
+	#chorus-clients .chorus-client-table tbody,
+	#chorus-clients .chorus-client-table tr,
+	#chorus-clients .chorus-client-table td {
+		display: block;
+		width: auto;
+	}
+
+	#chorus-clients .chorus-client-table tr {
+		padding: 8px 0;
+		border-bottom: 1px solid var(--color-border);
+	}
+
+	#chorus-clients .chorus-client-action {
+		text-align: start;
+	}
 }
