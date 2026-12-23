@@ -172,6 +172,7 @@ reaches beyond what the user can do in Nextcloud. The security model is written 
 | News (needs the News app) | `news_list_feeds`, `news_list_items`, `news_read_item`, `news_mark_read`, `news_mark_all_read`, `news_mark_unread`, `news_set_starred`, `news_add_feed`, `news_rename_feed`, `news_move_feed`, `news_delete_feed`, `news_get_feed_filter`, `news_set_feed_filter`, `news_create_folder`, `news_rename_folder`, `news_delete_folder` | [lib/Providers/News](lib/Providers/News) |
 | Whiteboard (needs the Whiteboard app) | `whiteboard_list`, `whiteboard_read`, `whiteboard_create`, `whiteboard_add_elements` | [lib/Providers/Whiteboard](lib/Providers/Whiteboard) |
 | Collectives (needs the Collectives app) | `collectives_list_collectives`, `collectives_list_pages`, `collectives_read_page`, `collectives_create_page`, `collectives_update_page` | [lib/Providers/Collectives](lib/Providers/Collectives) |
+| Tables (needs the Tables app) | `tables_list_tables`, `tables_list_columns`, `tables_list_rows`, `tables_create_row`, `tables_update_row`, `tables_delete_row` | [lib/Providers/Tables](lib/Providers/Tables) |
 | Shares (app id `files_sharing`) | `files_sharing_list_shares`, `files_sharing_share`, `files_sharing_update_share`, `files_sharing_unshare` | [lib/Providers/Shares](lib/Providers/Shares) |
 | Tags (app id `systemtags`) | `systemtags_list_tags`, `systemtags_tag`, `systemtags_untag` | [lib/Providers/SystemTags](lib/Providers/SystemTags) |
 

@@ -5,6 +5,13 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Tables: a new provider for the Tables app, with `tables_list_tables`, `tables_list_columns`,
+  `tables_list_rows`, `tables_create_row` (needs `write`), `tables_update_row` and
+  `tables_delete_row` (both need `delete`). It works on tables and on views, so also for a user who
+  has only a view shared with them. Written against Tables 2.5.0.
+
 ## 0.23.0 - 2026-12-20
 
 ### Added
