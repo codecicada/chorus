@@ -11,14 +11,14 @@ differ.
 ## The contract
 
 All contract types live in the `OCA\Chorus\Provider` namespace (`lib/Provider/`), at contract
-version `0.7.0`:
+version `0.8.0`:
 
 | Type | Role |
 |---|---|
 | `RegisterToolProvidersEvent` | Chorus dispatches it to collect providers. Apps call `register($appId, $providerClass)`, its only method for apps. |
 | `IToolProvider` | `getTools(ToolContext): list<ToolDefinition>` and `callTool(string, array, ToolContext): ToolResult`. |
 | `ToolDefinition` | Name, title, description, JSON Schema, the hints `readOnly`, `destructive`, `idempotent`, `openWorld`, and `untrusted`, the result fields that may hold text written by other people. `destructive` and `openWorld` default to `!readOnly`. |
-| `ToolResult` | `text()`, `data()`, `list()` or `error()`. |
+| `ToolResult` | `text()`, `data()`, `list()`, `image()` or `error()`. |
 | `ToolContext` | The calling user. |
 | `InvalidToolArgumentException` | Thrown by a provider for a wrong argument. The client sees the message. |
 | `Contract::VERSION` | The contract version. Chorus also advertises it as the OCS capability `chorus.providerContract`. |
@@ -81,6 +81,11 @@ publishes the tool above as `deck_create_card`.
   list is empty. Use it rather than `data()`: `data([])` gives `{}`, so a client that reads
   `items` would break on an empty list. Added in contract `0.2.0`; to support an older Chorus,
   check `Contract::VERSION` and fall back to `data()`.
+- `ToolResult::image($bytes, 'image/png')` for an image the model can see. Pass the bytes of the
+  file, not base64, and one of `ToolResult::IMAGE_TYPES` (PNG, JPEG, WebP, GIF); anything else
+  throws `\InvalidArgumentException`. A third argument adds a caption after the image. Scale the image down first, for example with `OCP\IPreview`,
+  because clients limit the size of a result. An image can hold instructions, so set
+  `untrusted: ['*']` on the tool. Since contract `0.8.0`.
 - `ToolResult::error('Not found: ...')` for a failure the model can act on.
 
 ## No hard dependency on Chorus
@@ -137,7 +142,7 @@ In short (the spec has the details and the exact messages):
   `openWorldHint` true, as MCP itself assumes. Set both on every write tool. Since contract
   `0.7.0`; before it, both defaulted to false.
 - **Untrusted text.** Name in `untrusted` the result fields that may hold text someone other than
-  the user wrote, such as `items[].message`, or `*` for a whole `text()` result. Chorus names them
+  the user wrote, such as `items[].message`, or `*` for a whole `text()` or `image()` result. Chorus names them
   in the description and adds a notice after each successful result, so the model treats that
   text as data, not as instructions. `structuredContent` is unchanged.
 

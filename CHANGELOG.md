@@ -5,6 +5,11 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Files: `files_view_image` shows an image to the model, scaled by Nextcloud's previews to at most
+  1568 pixels and 1 MiB. Provider contract 0.8.0, additive: `ToolResult::image()` returns an image.
+
 ## 0.23.0 - 2026-12-20
 
 ### Added

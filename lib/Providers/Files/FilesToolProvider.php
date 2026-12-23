@@ -24,6 +24,7 @@ use OCP\Files\NotFoundException;
 use OCP\Files\NotPermittedException;
 use OCP\Files\Storage\ISharedStorage;
 use OCP\IDateTimeZone;
+use OCP\IPreview;
 use OCP\IUserManager;
 
 /**
@@ -41,6 +42,7 @@ class FilesToolProvider implements IToolProvider {
 		private IRootFolder $rootFolder,
 		private IUserManager $userManager,
 		private IDateTimeZone $dateTimeZone,
+		private IPreview $previews,
 	) {
 	}
 
@@ -54,6 +56,7 @@ class FilesToolProvider implements IToolProvider {
 		return [
 			new ToolDefinition('list', 'List a folder', 'List the files and folders in one folder.', $pathOnly, readOnly: true, untrusted: ['items[].name']),
 			new ToolDefinition('read', 'Read a text file', 'Read a UTF-8 text file of at most 1 MiB.', $pathOnly, readOnly: true, untrusted: ['*']),
+			new ToolDefinition('view_image', 'View an image', 'See an image file, scaled down to at most ' . ImageView::MAX_SIDE . ' pixels on its longest side.', $pathOnly, readOnly: true, untrusted: ['*']),
 			new ToolDefinition(
 				'write',
 				'Write a text file',
@@ -110,6 +113,7 @@ class FilesToolProvider implements IToolProvider {
 			return match ($name) {
 				'list' => $this->list($home, $path),
 				'read' => $this->read($home, $path),
+				'view_image' => ImageView::run($this->previews, $home, $path),
 				'write' => $this->write($home, $path, $arguments['content'] ?? null),
 				'create_folder' => $this->createFolder($home, $path),
 				'delete' => $this->delete($home, $path),
@@ -204,7 +208,7 @@ class FilesToolProvider implements IToolProvider {
 	 *
 	 * @throws NotPermittedException
 	 */
-	private static function assertCanSeeContent(File $file): void {
+	public static function assertCanSeeContent(File $file): void {
 		$storage = $file->getStorage();
 		if (!$storage->instanceOfStorage(ISharedStorage::class)) {
 			return;
