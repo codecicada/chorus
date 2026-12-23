@@ -39,3 +39,7 @@ foreach (['Service/Exceptions/ServiceException', 'Service/Exceptions/ServiceNotF
 foreach (['Service/ServiceException', 'Service/NotFoundException', 'Service/NotPermittedException', 'Service/MissingDependencyException', 'Db/Collective', 'Model/PageInfo', 'Service/CollectiveService', 'Service/PageService'] as $stub) {
 	require_once __DIR__ . '/stubs/OCA/Collectives/' . $stub . '.php';
 }
+// Stubs of the Tables app; the Tables provider mocks them. Classes that others use come first.
+foreach (['Errors/InternalError', 'Errors/NotFoundError', 'Errors/PermissionError', 'Errors/BadRequestError', 'Service/ValueObject/ViewColumnInformation', 'Db/Table', 'Db/View', 'Db/Column', 'Db/Row2', 'Model/RowDataInput', 'Service/TableService', 'Service/ViewService', 'Service/ColumnService', 'Service/RowService', 'Service/PermissionsService'] as $stub) {
+	require_once __DIR__ . '/stubs/OCA/Tables/' . $stub . '.php';
+}

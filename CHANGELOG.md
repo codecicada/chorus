@@ -22,6 +22,10 @@ and versions follow [semantic versioning](https://semver.org).
   it expires. Versions have their own grants under `files_versions`: where `files` is set to `none`,
   set `files_versions` to `none` too, or the dates, sizes, authors and labels of a file's versions
   show with the default `read`.
+- Tables: a new provider for the Tables app, with `tables_list_tables`, `tables_list_columns`,
+  `tables_list_rows`, `tables_create_row` (needs `write`), `tables_update_row` and
+  `tables_delete_row` (both need `delete`). It works on tables and on views, so also for a user who
+  has only a view shared with them. Written against Tables 2.5.0.
 
 ## 0.23.0 - 2026-12-20
 

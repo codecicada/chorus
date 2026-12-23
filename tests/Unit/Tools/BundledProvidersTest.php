@@ -18,6 +18,7 @@ use OCA\Chorus\Providers\News\NewsToolProvider;
 use OCA\Chorus\Providers\Notes\NotesToolProvider;
 use OCA\Chorus\Providers\Shares\SharesToolProvider;
 use OCA\Chorus\Providers\SystemTags\SystemTagsToolProvider;
+use OCA\Chorus\Providers\Tables\TablesToolProvider;
 use OCA\Chorus\Providers\Talk\TalkToolProvider;
 use OCA\Chorus\Providers\Trash\TrashToolProvider;
 use OCA\Chorus\Providers\Versions\VersionsToolProvider;
@@ -39,6 +40,7 @@ class BundledProvidersTest extends TestCase {
 			'news' => NewsToolProvider::class,
 			'whiteboard' => WhiteboardToolProvider::class,
 			'collectives' => CollectivesToolProvider::class,
+			'tables' => TablesToolProvider::class,
 			'files_sharing' => SharesToolProvider::class,
 			'systemtags' => SystemTagsToolProvider::class,
 		], (new BundledProviders())->all());

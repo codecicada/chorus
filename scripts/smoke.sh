@@ -170,6 +170,11 @@ cleanup() {
 	occ chorus:grant:remove news --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove whiteboard --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove collectives --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove tables --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove tables --user="$SMOKE_USER" >/dev/null 2>&1 || true
+	# Deleting the table removes its views and their shares.
+	[ -z "${TABLE_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
+		"$NC_URL/index.php/apps/tables/api/1/tables/$TABLE_ID" 2>/dev/null || true
 	occ chorus:grant:remove files_sharing --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove files_sharing --user="$SMOKE_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove systemtags --user="$NC_USER" >/dev/null 2>&1 || true
@@ -1078,6 +1083,154 @@ tool 149 collectives_list_pages '{"collectiveId":999999}' \
 	|| fail "an unknown collective must give Not found"
 echo "ok   collectives_list_pages by title; an unknown collective is refused"
 
+# --- Tables provider (spec: tables-provider) --------------------------------------------------
+occ chorus:grant:set tables delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set tables"
+occ chorus:grant:set tables delete --user="$SMOKE_USER" >/dev/null || fail "occ chorus:grant:set tables for the second user"
+rpc 240 tools/list '{}' | jq -e '[.result.tools[] | select(.name | startswith("tables_")) | {(.name): [.annotations.readOnlyHint, .annotations.destructiveHint]}] | add
+	| . == {"tables_list_tables": [true, false], "tables_list_columns": [true, false], "tables_list_rows": [true, false],
+		"tables_create_row": [false, false], "tables_update_row": [false, true], "tables_delete_row": [false, true]}' >/dev/null \
+	|| fail "the six Tables tools and their hints"
+# tables_shared <id> <tool> <args>: tool, as the second user, who gets only a view.
+tables_shared() (
+	NC_USER=$SMOKE_USER
+	NC_PASSWORD=$SMOKE_USER_PASSWORD
+	tool "$@"
+)
+# Tables would create a tutorial table for a user without tables; listing must not.
+for i in 1 2; do
+	tables_shared 241 tables_list_tables '{}' | jq -e '.structuredContent.items == []' >/dev/null || fail "tables_list_tables must not create a table (call $i)"
+done
+echo "ok   tables_list_tables creates no tutorial table"
+
+# The tools do not create tables, columns, views or shares, so the check uses Tables' own API.
+# tables_api <method> <path> <json>: prints the response body.
+tables_api() {
+	curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json' -H 'Content-Type: application/json' \
+		-X "$1" --data "$3" "$NC_URL/index.php/apps/tables/api/1/$2"
+}
+# tables_column <json>: creates a column in the smoke table and prints its id.
+tables_column() {
+	tables_api POST "tables/$TABLE_ID/columns" "$(printf '%s' "$1" | jq -c '{mandatory: false, description: "", subtype: ""} + .')" | jq -r '.id // empty'
+}
+TABLE_ID=$(tables_api POST tables "{\"title\":\"Chorus smoke $$\",\"emoji\":\"\",\"template\":\"custom\"}" | jq -r '.id // empty')
+[ -n "$TABLE_ID" ] || fail "could not create a table over Tables' API"
+T_OPTIONS='[{\"id\":0,\"label\":\"Open\"},{\"id\":1,\"label\":\"Done\"}]'
+T_NAME=$(tables_column '{"title":"Name","type":"text","subtype":"line","textMaxLength":40}')
+T_SCOPE=$(tables_column '{"title":"Scope","type":"text","subtype":"line"}')
+T_STATE=$(tables_column "{\"title\":\"State\",\"type\":\"selection\",\"selectionOptions\":\"$T_OPTIONS\"}")
+T_NOTE=$(tables_column '{"title":"Note","type":"text","subtype":"long"}')
+T_NOTE2=$(tables_column '{"title":"Note","type":"text","subtype":"rich"}')
+for column in '{"title":"Link","type":"text","subtype":"link"}' '{"title":"Cost","type":"number","numberDecimals":2}' \
+	'{"title":"Progress","type":"number","subtype":"progress"}' '{"title":"Stars","type":"number","subtype":"stars"}' \
+	'{"title":"When","type":"datetime"}' '{"title":"Day","type":"datetime","subtype":"date"}' '{"title":"Time","type":"datetime","subtype":"time"}' \
+	"{\"title\":\"Tags\",\"type\":\"selection\",\"subtype\":\"multi\",\"selectionOptions\":\"$T_OPTIONS\"}" \
+	'{"title":"Paid","type":"selection","subtype":"check"}' \
+	'{"title":"Who","type":"usergroup","usergroupMultipleItems":true,"usergroupSelectUsers":true,"usergroupSelectGroups":true}'; do
+	[ -n "$(tables_column "$column")" ] || fail "could not create the column $column over Tables' API"
+done
+[ -n "$T_NAME" ] && [ -n "$T_SCOPE" ] && [ -n "$T_STATE" ] && [ -n "$T_NOTE" ] && [ -n "$T_NOTE2" ] || fail "could not create the columns over Tables' API"
+# Tables makes the title of a new column unique ("Note (1)"), but not that of a renamed one.
+tables_api PUT "columns/$T_NOTE2" '{"title":"Note"}' | jq -e '.title == "Note"' >/dev/null || fail "could not rename a column over Tables' API"
+
+tool 242 tables_list_tables '{}' | jq -e --argjson t "$TABLE_ID" --arg n "Chorus smoke $$" \
+	'.structuredContent.items | map(select(.type == "table" and .id == $t and .title == $n and .canRead and .canCreate and .canUpdate and .canDelete)) | length == 1' >/dev/null \
+	|| fail "tables_list_tables must list the table"
+T_COLUMNS=$(tool 243 tables_list_columns "{\"tableId\":$TABLE_ID}")
+printf '%s' "$T_COLUMNS" | jq -e --arg a "#$T_NOTE" --arg b "#$T_NOTE2" \
+	'.structuredContent.items | length == 15 and (map(.key) | index("Name") != null and index($a) != null and index($b) != null and index("Note") == null)
+		and (map(select(.key == "State"))[0].options == [{"id": 0, "label": "Open"}, {"id": 1, "label": "Done"}])' >/dev/null \
+	|| fail "tables_list_columns: $T_COLUMNS"
+echo "ok   tables_list_tables, tables_list_columns; a repeated title is keyed by column id"
+
+T_VALUES="{\"Name\":\"Site\",\"Scope\":\"team\",\"State\":\"Open\",\"#$T_NOTE\":\"one\",\"#$T_NOTE2\":\"**two**\",\"Link\":\"http://localhost/a\",\"Cost\":12.5,
+	\"Progress\":40,\"Stars\":3,\"When\":\"2030-01-07 14:00\",\"Day\":\"2030-01-07\",\"Time\":\"07:05\",\"Tags\":[\"Done\",0],\"Paid\":true,
+	\"Who\":[{\"type\":\"user\",\"id\":\"$SMOKE_USER\"},{\"type\":\"group\",\"id\":\"admin\"}]}"
+T_ROW=$(tool 244 tables_create_row "{\"tableId\":$TABLE_ID,\"values\":$T_VALUES}" | jq -r '.structuredContent.id // empty')
+[ -n "$T_ROW" ] || fail "tables_create_row with a value of every type: $(tool 244 tables_create_row "{\"tableId\":$TABLE_ID,\"values\":$T_VALUES}")"
+# t_row <row id>: prints the row's values, read back from the table.
+t_row() { tool 245 tables_list_rows "{\"tableId\":$TABLE_ID}" | jq -c --argjson r "$1" '.structuredContent.items[] | select(.id == $r) | .values'; }
+t_row "$T_ROW" | jq -e --arg a "#$T_NOTE" --arg b "#$T_NOTE2" --arg u "$SMOKE_USER" '.Name == "Site" and .Scope == "team" and .State == {"id": 0, "label": "Open"}
+	and .[$a] == "one" and .[$b] == "**two**" and .Link == {"title": "http://localhost/a", "url": "http://localhost/a"} and .Cost == 12.5 and .Progress == 40 and .Stars == 3
+	and .When == "2030-01-07 14:00" and .Day == "2030-01-07" and .Time == "07:05" and (.Tags | map(.id)) == [0, 1] and .Paid == true
+	and (.Who | map([.type, .id]) | sort) == [["group", "admin"], ["user", $u]]' >/dev/null \
+	|| fail "tables_list_rows must return every value as written: $(t_row "$T_ROW")"
+echo "ok   tables_create_row and tables_list_rows with a value of every type"
+
+# Tables takes an option with id 0 as equal to none, so it keeps "Open" until another option was set.
+T_NULLS=$(printf '%s' "$T_VALUES" | jq -c 'map_values(null)')
+tool 246 tables_update_row "{\"tableId\":$TABLE_ID,\"rowId\":$T_ROW,\"values\":$T_NULLS}" \
+	| jq -e --arg t "Row $T_ROW keeps the old value of Column \"State\" (#$T_STATE): " '.isError == true and (.content[0].text | startswith($t))' >/dev/null \
+	|| fail "tables_update_row must report the one value Tables keeps"
+for value in '"Done"' null; do
+	tool 246 tables_update_row "{\"tableId\":$TABLE_ID,\"rowId\":$T_ROW,\"values\":{\"State\":$value}}" | jq -e '.isError != true' >/dev/null || fail "tables_update_row must set State to $value"
+done
+t_row "$T_ROW" | jq -e '.Name == null and .State == null and .Link == null and .Cost == null and .When == null and .Day == null and .Time == null and .Tags == [] and .Paid == false and .Who == []' >/dev/null \
+	|| fail "tables_update_row with null must empty the values: $(t_row "$T_ROW")"
+tool 247 tables_update_row "{\"tableId\":$TABLE_ID,\"rowId\":$T_ROW,\"values\":$T_VALUES}" | jq -e '.structuredContent.values.Name == "Site"' >/dev/null || fail "tables_update_row"
+t_row "$T_ROW" | jq -e '.Name == "Site" and .Day == "2030-01-07" and (.Who | length) == 2' >/dev/null || fail "tables_update_row must fill the values again: $(t_row "$T_ROW")"
+echo "ok   tables_update_row empties and fills every type, and reports a value Tables keeps"
+
+# tables_refused <text> <tool> <args>: the call gives this tool error.
+tables_refused() {
+	refused=$(tool 248 "$2" "$3")
+	printf '%s' "$refused" | jq -e --arg t "$1" '.isError == true and .content[0].text == $t' >/dev/null || fail "$2 must be refused with '$1', got $refused"
+}
+tables_refused "Column title \"Note\" is ambiguous: use one of #$T_NOTE, #$T_NOTE2" tables_create_row "{\"tableId\":$TABLE_ID,\"values\":{\"Note\":\"x\"}}"
+tables_refused "Column \"State\" (#$T_STATE) has no such option; its options are in tables_list_columns" tables_create_row "{\"tableId\":$TABLE_ID,\"values\":{\"State\":\"Closed\"}}"
+tables_refused "Not found: row 999999 in table $TABLE_ID" tables_delete_row "{\"tableId\":$TABLE_ID,\"rowId\":999999}"
+tables_refused "Not found: table 999999" tables_list_rows '{"tableId":999999}'
+echo "ok   an ambiguous title, a wrong value, an unknown row and an unknown table are refused"
+
+# A view with two of the columns, whose filter is on a column it does not show.
+T_ROW2=$(tool 249 tables_create_row "{\"tableId\":$TABLE_ID,\"values\":{\"Name\":\"Private\",\"Scope\":\"secret\"}}" | jq -r '.structuredContent.id // empty')
+tool 250 tables_list_rows "{\"tableId\":$TABLE_ID,\"limit\":1}" | jq -e '.structuredContent | (.items | length) == 1 and .nextOffset == 1' >/dev/null || fail "tables_list_rows must page"
+tool 251 tables_list_rows "{\"tableId\":$TABLE_ID,\"limit\":1,\"offset\":1}" | jq -e --argjson r "$T_ROW2" '.structuredContent | (.items | map(.id)) == [$r] and .nextOffset == null' >/dev/null \
+	|| fail "tables_list_rows must return the second page"
+echo "ok   tables_list_rows pages"
+VIEW_ID=$(tables_api POST "tables/$TABLE_ID/views" "{\"title\":\"Chorus smoke view $$\",\"emoji\":\"\"}" | jq -r '.id // empty')
+[ -n "$VIEW_ID" ] || fail "could not create a view over Tables' API"
+tables_api PUT "views/$VIEW_ID" "{\"data\":{\"columnSettings\":[{\"columnId\":$T_STATE,\"order\":0,\"readonly\":true},{\"columnId\":$T_NAME,\"order\":1}],
+	\"filter\":[[{\"columnId\":$T_SCOPE,\"operator\":\"is-equal\",\"value\":\"team\"}]]}}" | jq -e '.id' >/dev/null || fail "could not set up the view over Tables' API"
+T_SHARE=$(tables_api POST shares "{\"nodeId\":$VIEW_ID,\"nodeType\":\"view\",\"receiver\":\"$SMOKE_USER\",\"receiverType\":\"user\",\"permissionRead\":true}" | jq -r '.id // empty')
+[ -n "$T_SHARE" ] || fail "could not share the view over Tables' API"
+
+tables_shared 252 tables_list_tables '{}' | jq -e --argjson v "$VIEW_ID" '.structuredContent.items | length == 1 and (.[0] | .type == "view" and .id == $v and .tableId == null and .canRead and (.canCreate or .canUpdate or .canDelete | not))' >/dev/null \
+	|| fail "the second user must see only the view: $(tables_shared 252 tables_list_tables '{}')"
+tables_shared 253 tables_list_columns "{\"viewId\":$VIEW_ID}" | jq -e '.structuredContent.items | map([.title, .writable]) == [["State", false], ["Name", true]]' >/dev/null \
+	|| fail "a view must list only its columns, in its order"
+T_SHARED=$(tables_shared 254 tables_list_rows "{\"viewId\":$VIEW_ID}")
+printf '%s' "$T_SHARED" | jq -e --argjson r "$T_ROW" '.structuredContent.items | length == 1 and (.[0] | .id == $r and (.values | keys) == ["Name", "State"] and (has("createdBy") | not))' >/dev/null \
+	|| fail "a view must give only its rows and columns: $T_SHARED"
+# tables_shared_refused <text> <tool> <args>: tables_refused, as the second user.
+tables_shared_refused() (
+	NC_USER=$SMOKE_USER
+	NC_PASSWORD=$SMOKE_USER_PASSWORD
+	tables_refused "$@"
+)
+tables_shared_refused "Not found: table $TABLE_ID" tables_list_rows "{\"tableId\":$TABLE_ID}"
+tables_shared_refused "Not found: table $TABLE_ID" tables_list_columns "{\"tableId\":$TABLE_ID}"
+tables_shared_refused "Not permitted: create rows in view $VIEW_ID" tables_create_row "{\"viewId\":$VIEW_ID,\"values\":{\"Name\":\"x\"}}"
+tables_shared_refused "Not permitted: update rows in view $VIEW_ID" tables_update_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW,\"values\":{\"Name\":\"x\"}}"
+tables_shared_refused "Not permitted: delete rows in view $VIEW_ID" tables_delete_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW}"
+echo "ok   a user with only a read-only view reads its rows and columns and nothing else"
+
+for permission in create update delete; do
+	tables_api PUT "shares/$T_SHARE" "{\"permissionType\":\"$permission\",\"permissionValue\":true}" | jq -e '.id' >/dev/null || fail "could not allow $permission on the share"
+done
+T_ROW3=$(tables_shared 255 tables_create_row "{\"viewId\":$VIEW_ID,\"values\":{\"Name\":\"Theirs\"}}" | jq -r '.structuredContent.id // empty')
+[ -n "$T_ROW3" ] || fail "tables_create_row through the view"
+t_row "$T_ROW3" | jq -e '.Name == "Theirs" and .Scope == "team"' >/dev/null || fail "a row added to a view must match its filter: $(t_row "$T_ROW3")"
+tables_shared 256 tables_update_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW3,\"values\":{\"Name\":\"Theirs too\"}}" | jq -e '.structuredContent.values == {"State": null, "Name": "Theirs too"}' >/dev/null \
+	|| fail "tables_update_row through the view"
+tables_shared_refused "Not found: column #$T_SCOPE" tables_update_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW3,\"values\":{\"#$T_SCOPE\":\"secret\"}}"
+tables_shared_refused "Column \"State\" (#$T_STATE) is read-only in this view" tables_update_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW3,\"values\":{\"State\":\"Done\"}}"
+tables_shared_refused "Not found: row $T_ROW2 in view $VIEW_ID" tables_update_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW2,\"values\":{\"Name\":\"x\"}}"
+tables_shared_refused "Not found: row $T_ROW2 in view $VIEW_ID" tables_delete_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW2}"
+tables_shared 257 tables_delete_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW3}" | jq -e --argjson r "$T_ROW3" '.structuredContent.deleted == $r' >/dev/null || fail "tables_delete_row through the view"
+t_row "$T_ROW2" | jq -e '.Name == "Private"' >/dev/null || fail "the row outside the view must be unchanged"
+[ -z "$(t_row "$T_ROW3")" ] || fail "the deleted row is still in the table"
+echo "ok   with write rights the user changes rows of the view, and no hidden row or column"
+
 # --- Shares provider (spec: shares-provider) --------------------------------------------------
 occ chorus:grant:set files_sharing delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set files_sharing"
 occ chorus:grant:set files_sharing delete --user="$SMOKE_USER" >/dev/null || fail "occ chorus:grant:set files_sharing for the second user"
@@ -1418,7 +1571,7 @@ bearer_tool() {
 for call in 'files_list {"path":"/"}' 'files_search {"name":"chorus"}' 'files_trashbin_list {}' \
 	"files_versions_list {\"path\":\"$VERSIONS_FILE\"}" 'calendar_list_calendars {}' \
 	'contacts_list_address_books {}' 'notes_list {}' 'deck_list_boards {}' 'spreed_list_conversations {}' \
-	'news_list_feeds {}' 'whiteboard_list {}' 'collectives_list_collectives {}' 'files_sharing_list_shares {}' \
+	'news_list_feeds {}' 'whiteboard_list {}' 'collectives_list_collectives {}' 'tables_list_tables {}' 'files_sharing_list_shares {}' \
 	'systemtags_list_tags {}'; do
 	name=${call%% *}
 	bearer_tool "$ACCESS" 70 "$name" "${call#* }"
@@ -1426,6 +1579,11 @@ for call in 'files_list {"path":"/"}' 'files_search {"name":"chorus"}' 'files_tr
 		|| fail "$name with an OAuth token: $o_status $o_body"
 done
 echo "ok   one tool of every provider works with an OAuth token"
+# Tables checks a delete through a view for the user its services were built with, not the one named.
+bearer_tool "$ACCESS" 71 tables_delete_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW}"
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e --argjson r "$T_ROW" '.result.structuredContent.deleted == $r' >/dev/null \
+	|| fail "tables_delete_row through a view with an OAuth token: $o_status $o_body"
+echo "ok   tables_delete_row through a view works with an OAuth token"
 
 token_request --data grant_type=refresh_token --data-urlencode "refresh_token=$REFRESH" --data-urlencode "client_id=$CLIENT_ID"
 [ "$o_status" = "200" ] || fail "refresh: $o_status $o_body"
