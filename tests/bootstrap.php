@@ -19,6 +19,10 @@ foreach (glob(__DIR__ . '/stubs/OCA/Notes/Service/*.php') ?: [] as $stub) {
 foreach (['Trash/ITrashItem', 'Trash/ITrashManager'] as $stub) {
 	require_once __DIR__ . '/stubs/OCA/Files_Trashbin/' . $stub . '.php';
 }
+// Stubs of the Versions app; the Versions provider mocks them. The backend first: the manager extends it.
+foreach (['IVersion', 'IMetadataVersion', 'IVersionBackend', 'IVersionManager'] as $stub) {
+	require_once __DIR__ . '/stubs/OCA/Files_Versions/Versions/' . $stub . '.php';
+}
 // Stubs of the Deck app; the Deck provider mocks them. Exceptions first: later stubs extend them.
 foreach (['StatusException', 'NoPermissionException', 'BadRequestException', 'NotFoundException', 'Model/OptionalNullableValue', 'Db/Card', 'Db/Stack', 'Service/BoardService', 'Service/StackService', 'Service/CardService', 'Service/CommentService', 'Service/AssignmentService'] as $stub) {
 	require_once __DIR__ . '/stubs/OCA/Deck/' . $stub . '.php';

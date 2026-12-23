@@ -20,6 +20,7 @@ use OCA\Chorus\Providers\Shares\SharesToolProvider;
 use OCA\Chorus\Providers\SystemTags\SystemTagsToolProvider;
 use OCA\Chorus\Providers\Talk\TalkToolProvider;
 use OCA\Chorus\Providers\Trash\TrashToolProvider;
+use OCA\Chorus\Providers\Versions\VersionsToolProvider;
 use OCA\Chorus\Providers\Whiteboard\WhiteboardToolProvider;
 use OCA\Chorus\Tools\BundledProviders;
 use PHPUnit\Framework\TestCase;
@@ -29,6 +30,7 @@ class BundledProvidersTest extends TestCase {
 		$this->assertSame([
 			'files' => FilesToolProvider::class,
 			'files_trashbin' => TrashToolProvider::class,
+			'files_versions' => VersionsToolProvider::class,
 			'calendar' => CalendarToolProvider::class,
 			'contacts' => ContactsToolProvider::class,
 			'notes' => NotesToolProvider::class,

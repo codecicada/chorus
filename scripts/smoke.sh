@@ -157,6 +157,8 @@ cleanup() {
 	occ chorus:grant:remove files --group=admin >/dev/null 2>&1 || true
 	occ chorus:grant:remove files --default >/dev/null 2>&1 || true
 	occ chorus:grant:remove files_trashbin --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove files_versions --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove files_versions --user="$SMOKE_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove calendar --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove contacts --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove notes --user="$NC_USER" >/dev/null 2>&1 || true
@@ -188,6 +190,8 @@ cleanup() {
 		[ -z "$path" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 			"$NC_URL/remote.php/dav/files/$NC_USER/$path" 2>/dev/null || true
 	done
+	[ -z "${VERSIONS_FILE:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+		"$NC_URL/remote.php/dav/files/$NC_USER/$VERSIONS_FILE" 2>/dev/null || true
 	# Deleting the folder removes its shares.
 	[ -z "${SHARE_DIR:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/remote.php/dav/files/$NC_USER/$SHARE_DIR" 2>/dev/null || true
@@ -1239,6 +1243,44 @@ tool 198 files_trashbin_restore "{\"id\":$TRASH_ID}" \
 trash_restored fourth "/$TRASH_FILE"
 echo "ok   files_trashbin_restore lands in the top folder when the original folder is gone"
 
+# --- Versions provider (spec: versions-provider) -----------------------------------------------
+occ chorus:grant:set files_versions delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set files_versions"
+occ chorus:grant:set files_versions delete --user="$SMOKE_USER" >/dev/null || fail "occ chorus:grant:set files_versions for the second user"
+VERSIONS_FILE="chorus-smoke-versions-$$.txt"
+# versions_text <id>: the content of the file now.
+versions_text() { tool "$1" files_read "{\"path\":\"$VERSIONS_FILE\"}" | jq -r '.content[0].text'; }
+tool 190 files_write "{\"path\":\"$VERSIONS_FILE\",\"content\":\"first text\"}" | jq -e '.structuredContent.created == true' >/dev/null || fail "files_write for the versions checks"
+# Nextcloud names a version by its modification time in seconds, so the two writes need two times.
+sleep 2
+tool 191 files_write "{\"path\":\"$VERSIONS_FILE\",\"content\":\"second, longer text\"}" | jq -e '.structuredContent.created == false' >/dev/null || fail "files_write must replace the file"
+V_LIST=$(tool 192 files_versions_list "{\"path\":\"$VERSIONS_FILE\"}")
+printf '%s' "$V_LIST" | jq -e --arg u "$NC_USER" '.structuredContent.items | (map(.current) == [true, false]) and (map(.size) == [19, 10]) and (.[1].author == $u)' >/dev/null \
+	|| fail "files_versions_list must list the current version, then the replaced one: $V_LIST"
+printf '%s' "$V_LIST" | jq -e 'tostring | contains("first text") | not' >/dev/null || fail "files_versions_list must not return content"
+V_OLD=$(printf '%s' "$V_LIST" | jq -r '.structuredContent.items[1].revision')
+V_NEW=$(printf '%s' "$V_LIST" | jq -r '.structuredContent.items[0].revision')
+echo "ok   files_versions_list lists a replaced file's versions, newest first, without content"
+
+tool 193 files_versions_restore "{\"path\":\"$VERSIONS_FILE\",\"revision\":\"1000000000\"}" \
+	| jq -e --arg t "Not found: revision 1000000000 of /$VERSIONS_FILE" '.isError == true and .content[0].text == $t' >/dev/null || fail "files_versions_restore must refuse an unknown revision"
+tool 194 files_versions_restore "{\"path\":\"$VERSIONS_FILE\",\"revision\":\"$V_NEW\"}" \
+	| jq -e '.isError == true and (.content[0].text | startswith("Already the current version"))' >/dev/null || fail "files_versions_restore must refuse the current version"
+[ "$(versions_text 195)" = "second, longer text" ] || fail "a refused restore must change nothing"
+tool 196 files_versions_restore "{\"path\":\"$VERSIONS_FILE\",\"revision\":\"$V_OLD\"}" \
+	| jq -e --arg o "$V_OLD" --arg n "$V_NEW" '.structuredContent | .revision == $o and .replacedRevision == $n' >/dev/null || fail "files_versions_restore must restore and name the replaced version"
+[ "$(versions_text 197)" = "first text" ] || fail "the restored file must have its old content"
+tool 198 files_versions_restore "{\"path\":\"$VERSIONS_FILE\",\"revision\":\"$V_NEW\"}" | jq -e '.isError | not' >/dev/null || fail "files_versions_restore must undo a restore"
+[ "$(versions_text 199)" = "second, longer text" ] || fail "undoing the restore must bring the replaced content back"
+echo "ok   files_versions_restore brings old content back and can be undone; unknown and current revisions are refused"
+
+tool 200 files_sharing_share "{\"path\":\"$VERSIONS_FILE\",\"shareType\":\"user\",\"shareWith\":\"$SMOKE_USER\",\"permissions\":[\"read\"]}" | jq -e '.isError | not' >/dev/null || fail "could not share the versions file"
+tool_as 201 files_versions_list "{\"path\":\"$VERSIONS_FILE\"}" | jq -e --arg o "$V_OLD" '.structuredContent.items | map(.revision) | index($o) != null' >/dev/null \
+	|| fail "files_versions_list must list the versions of a file shared with the user"
+tool_as 202 files_versions_restore "{\"path\":\"$VERSIONS_FILE\",\"revision\":\"$V_OLD\"}" \
+	| jq -e '.isError == true and (.content[0].text | startswith("Not permitted: "))' >/dev/null || fail "files_versions_restore must refuse a user with a read-only share"
+[ "$(versions_text 203)" = "second, longer text" ] || fail "a restore without permission must change nothing"
+echo "ok   a read-only share lists versions but cannot restore one"
+
 # --- OAuth sign-in (specs: oauth, mcp-endpoint) ----------------------------------------------
 OAUTH_WAS=checked
 ISSUER="$NC_URL/index.php/apps/chorus"
@@ -1373,7 +1415,8 @@ bearer_tool() {
 	o_probe "$ENDPOINT" -H 'Content-Type: application/json' -H 'Accept: application/json' -H "Authorization: Bearer $1" \
 		--data "{\"jsonrpc\":\"2.0\",\"id\":$2,\"method\":\"tools/call\",\"params\":{\"name\":\"$3\",\"arguments\":$4}}"
 }
-for call in 'files_list {"path":"/"}' 'files_search {"name":"chorus"}' 'files_trashbin_list {}' 'calendar_list_calendars {}' \
+for call in 'files_list {"path":"/"}' 'files_search {"name":"chorus"}' 'files_trashbin_list {}' \
+	"files_versions_list {\"path\":\"$VERSIONS_FILE\"}" 'calendar_list_calendars {}' \
 	'contacts_list_address_books {}' 'notes_list {}' 'deck_list_boards {}' 'spreed_list_conversations {}' \
 	'news_list_feeds {}' 'whiteboard_list {}' 'collectives_list_collectives {}' 'files_sharing_list_shares {}' \
 	'systemtags_list_tags {}'; do

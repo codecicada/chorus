@@ -19,6 +19,7 @@ Your Nextcloud is the MCP server. Point your MCP client at `/index.php/apps/chor
 
 - **Files:** list, read, write and search files, create folders, delete
 - **Deleted files:** list the trash and restore files and folders from it
+- **Versions:** list a file's old versions and restore one
 - **Shares and tags:** share files and folders, change or remove shares, tag and untag files
 - **Calendar:** events and tasks
 - **Contacts:** search address books, create, update and delete contacts

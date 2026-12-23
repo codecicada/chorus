@@ -12,6 +12,7 @@
 # Providers
 /lib/Providers/Files/   @yannicklescure @gch90
 /lib/Providers/Trash/   @yannicklescure @gch90
+/lib/Providers/Versions/ @yannicklescure @gch90
 /lib/Providers/Calendar/ @yannicklescure @gch90
 /lib/Providers/Contacts/ @yannicklescure @gch90
 /lib/Providers/Notes/   @yannicklescure @gch90
