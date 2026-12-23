@@ -30,6 +30,8 @@ class BundledHintsTest extends TestCase {
 		'files_create_folder' => [false, false, false, false],
 		'files_delete' => [false, true, true, false],
 		'files_search' => [true, false, false, false],
+		'files_trashbin_list' => [true, false, false, false],
+		'files_trashbin_restore' => [false, false, false, false],
 		'files_versions_list' => [true, false, false, false],
 		'files_versions_restore' => [false, true, true, false],
 		'calendar_list_calendars' => [true, false, false, false],

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\OAuth;
 
+use OCA\Chorus\Grants\Level;
 use OCP\DB\Exception;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
@@ -87,13 +88,14 @@ class OAuthStore implements IOAuthStore {
 				'redirect_uri' => $qb->createNamedParameter($code->redirectUri),
 				'code_challenge' => $qb->createNamedParameter($code->codeChallenge),
 				'expires_at' => $qb->createNamedParameter($code->expiresAt, IQueryBuilder::PARAM_INT),
+				'max_level' => $qb->createNamedParameter($code->maxLevel?->value),
 			])
 			->executeStatement();
 	}
 
 	public function takeCode(string $hash): ?Code {
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('code_hash', 'client_id', 'user_id', 'redirect_uri', 'code_challenge', 'expires_at')
+		$qb->select('code_hash', 'client_id', 'user_id', 'redirect_uri', 'code_challenge', 'expires_at', 'max_level')
 			->from(self::CODES)
 			->where($qb->expr()->eq('code_hash', $qb->createNamedParameter($hash)));
 		$row = $this->one($qb);
@@ -114,6 +116,7 @@ class OAuthStore implements IOAuthStore {
 			(string)$row['redirect_uri'],
 			(string)$row['code_challenge'],
 			(int)$row['expires_at'],
+			self::maxLevel($row),
 		);
 	}
 
@@ -128,13 +131,14 @@ class OAuthStore implements IOAuthStore {
 				'user_id' => $qb->createNamedParameter($token->userId),
 				'expires_at' => $qb->createNamedParameter($token->expiresAt, IQueryBuilder::PARAM_INT),
 				'used' => $qb->createNamedParameter($token->used, IQueryBuilder::PARAM_BOOL),
+				'max_level' => $qb->createNamedParameter($token->maxLevel?->value),
 			])
 			->executeStatement();
 	}
 
 	public function findToken(string $hash): ?Token {
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('token_hash', 'kind', 'grant_id', 'client_id', 'user_id', 'expires_at', 'used')
+		$qb->select('token_hash', 'kind', 'grant_id', 'client_id', 'user_id', 'expires_at', 'used', 'max_level')
 			->from(self::TOKENS)
 			->where($qb->expr()->eq('token_hash', $qb->createNamedParameter($hash)));
 		$row = $this->one($qb);
@@ -149,6 +153,7 @@ class OAuthStore implements IOAuthStore {
 			(string)$row['user_id'],
 			(int)$row['expires_at'],
 			(bool)$row['used'],
+			self::maxLevel($row),
 		);
 	}
 
@@ -175,6 +180,8 @@ class OAuthStore implements IOAuthStore {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('grant_id', 'client_id')
 			->selectAlias($qb->func()->max('expires_at'), 'expires')
+			// Every token of a grant has the same level.
+			->selectAlias($qb->func()->max('max_level'), 'max_level')
 			->from(self::TOKENS)
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
 			->andWhere($qb->expr()->eq('kind', $qb->createNamedParameter(Token::REFRESH)))
@@ -188,6 +195,7 @@ class OAuthStore implements IOAuthStore {
 					'grantId' => (string)$row['grant_id'],
 					'clientId' => (string)$row['client_id'],
 					'expires' => (int)$row['expires'],
+					'maxLevel' => self::maxLevel($row),
 				];
 			}
 		} finally {
@@ -195,6 +203,40 @@ class OAuthStore implements IOAuthStore {
 		}
 		usort($grants, static fn (array $a, array $b): int => $b['expires'] <=> $a['expires'] ?: strcmp($a['grantId'], $b['grantId']));
 		return $grants;
+	}
+
+	public function setGrantLevel(string $userId, string $grantId, Level $level): bool {
+		// Again until nothing is left to change: a refresh may store new tokens with the old level
+		// while the update runs, and a database may not show the update rows added after it began.
+		// A refresh that stores them later still sees the new level on the token it used (TokenService).
+		do {
+			$qb = $this->db->getQueryBuilder();
+			$changed = $qb->update(self::TOKENS)
+				->set('max_level', $qb->createNamedParameter($level->value))
+				->where($qb->expr()->eq('grant_id', $qb->createNamedParameter($grantId)))
+				->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+				->andWhere($qb->expr()->orX(
+					$qb->expr()->isNull('max_level'),
+					$qb->expr()->neq('max_level', $qb->createNamedParameter($level->value)),
+				))
+				->executeStatement();
+		} while ($changed > 0);
+
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')
+			->from(self::TOKENS)
+			->where($qb->expr()->eq('grant_id', $qb->createNamedParameter($grantId)))
+			->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->setMaxResults(1);
+		return $this->one($qb) !== null;
+	}
+
+	public function setTokenLevel(string $hash, ?Level $level): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update(self::TOKENS)
+			->set('max_level', $qb->createNamedParameter($level?->value))
+			->where($qb->expr()->eq('token_hash', $qb->createNamedParameter($hash)))
+			->executeStatement();
 	}
 
 	public function deleteUserGrant(string $userId, string $grantId): int {
@@ -263,6 +305,13 @@ class OAuthStore implements IOAuthStore {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * @param array<string, mixed> $row
+	 */
+	private static function maxLevel(array $row): ?Level {
+		return Level::storedCap($row['max_level'] === null ? null : (string)$row['max_level']);
 	}
 
 	/**

@@ -15,6 +15,10 @@ require_once __DIR__ . '/stubs/OC/Hooks/Emitter.php';
 foreach (glob(__DIR__ . '/stubs/OCA/Notes/Service/*.php') ?: [] as $stub) {
 	require_once $stub;
 }
+// Stubs of the Deleted files app; the Trash provider mocks them. ITrashManager uses ITrashItem.
+foreach (['Trash/ITrashItem', 'Trash/ITrashManager'] as $stub) {
+	require_once __DIR__ . '/stubs/OCA/Files_Trashbin/' . $stub . '.php';
+}
 // Stubs of the Versions app; the Versions provider mocks them. The backend first: the manager extends it.
 foreach (['IVersion', 'IMetadataVersion', 'IVersionBackend', 'IVersionManager'] as $stub) {
 	require_once __DIR__ . '/stubs/OCA/Files_Versions/Versions/' . $stub . '.php';

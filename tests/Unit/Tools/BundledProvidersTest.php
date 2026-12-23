@@ -19,6 +19,7 @@ use OCA\Chorus\Providers\Notes\NotesToolProvider;
 use OCA\Chorus\Providers\Shares\SharesToolProvider;
 use OCA\Chorus\Providers\SystemTags\SystemTagsToolProvider;
 use OCA\Chorus\Providers\Talk\TalkToolProvider;
+use OCA\Chorus\Providers\Trash\TrashToolProvider;
 use OCA\Chorus\Providers\Versions\VersionsToolProvider;
 use OCA\Chorus\Providers\Whiteboard\WhiteboardToolProvider;
 use OCA\Chorus\Tools\BundledProviders;
@@ -28,6 +29,7 @@ class BundledProvidersTest extends TestCase {
 	public function testListsEveryBundledProvider(): void {
 		$this->assertSame([
 			'files' => FilesToolProvider::class,
+			'files_trashbin' => TrashToolProvider::class,
 			'files_versions' => VersionsToolProvider::class,
 			'calendar' => CalendarToolProvider::class,
 			'contacts' => ContactsToolProvider::class,
