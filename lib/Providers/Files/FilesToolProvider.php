@@ -14,6 +14,8 @@ use OCA\Chorus\Provider\IToolProvider;
 use OCA\Chorus\Provider\ToolContext;
 use OCA\Chorus\Provider\ToolDefinition;
 use OCA\Chorus\Provider\ToolResult;
+use OCA\Chorus\Providers\Files\Documents\DocumentReader;
+use OCA\Chorus\Providers\Files\Documents\TextParts;
 use OCA\Chorus\Providers\Files\Search\FileSearch;
 use OCP\Files\File;
 use OCP\Files\Folder;
@@ -25,6 +27,7 @@ use OCP\Files\NotPermittedException;
 use OCP\Files\Storage\ISharedStorage;
 use OCP\IDateTimeZone;
 use OCP\IUserManager;
+use OCP\Server;
 
 /**
  * Create, read, update, move, copy, delete and search in the user's files, through the public OCP\Files API.
@@ -62,6 +65,18 @@ class FilesToolProvider implements IToolProvider {
 		return [
 			new ToolDefinition('list', 'List a folder', 'List the files and folders in one folder.', $pathOnly, readOnly: true, untrusted: ['items[].name']),
 			new ToolDefinition('read', 'Read a text file', 'Read a UTF-8 text file of at most 1 MiB.', $pathOnly, readOnly: true, untrusted: ['*']),
+			new ToolDefinition(
+				'read_document',
+				'Read an Office document',
+				'Read the text of a DOCX, XLSX, PPTX, ODT, ODS or ODP document of at most 20 MiB. Long text comes in parts of 100,000 characters: the result gives part and parts. Headers, footers, footnotes, speaker notes and comments are left out.',
+				[
+					'type' => 'object',
+					'properties' => ['path' => $path, 'part' => ['type' => 'integer', 'minimum' => 1, 'maximum' => TextParts::MAX_PARTS, 'description' => 'Which part to read. Default 1.']],
+					'required' => ['path'],
+				],
+				readOnly: true,
+				untrusted: ['*'],
+			),
 			new ToolDefinition(
 				'write',
 				'Write a text file',
@@ -138,6 +153,7 @@ class FilesToolProvider implements IToolProvider {
 			return match ($name) {
 				'list' => $this->list($home, $path),
 				'read' => $this->read($home, $path),
+				'read_document' => Server::get(DocumentReader::class)->read($home, $path, $arguments),
 				'write' => $this->write($home, $path, $arguments['content'] ?? null),
 				'create_folder' => $this->createFolder($home, $path),
 				'delete' => $this->delete($home, $path),
@@ -232,7 +248,7 @@ class FilesToolProvider implements IToolProvider {
 	 *
 	 * @throws NotPermittedException
 	 */
-	private static function assertCanSeeContent(File $file): void {
+	public static function assertCanSeeContent(File $file): void {
 		$storage = $file->getStorage();
 		if (!$storage->instanceOfStorage(ISharedStorage::class)) {
 			return;

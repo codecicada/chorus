@@ -29,6 +29,10 @@ and versions follow [semantic versioning](https://semver.org).
 - Files: `files_move` and `files_copy` move, rename and copy files and folders of any type. They
   never replace an existing file, and refuse a source that a share gives without download. Both
   need the `delete` grant.
+- Files: `files_read_document` reads the text of a DOCX, XLSX, PPTX, ODT, ODS or ODP document of at
+  most 20 MiB, in parts of 100,000 characters. It needs the `read` grant. It refuses documents that
+  unpack to too much, have a DOCTYPE, are damaged or have a password, and leaves out headers,
+  footers, footnotes, speaker notes and comments.
 
 ## 0.23.0 - 2026-12-20
 

@@ -75,6 +75,7 @@ class FilesToolProviderTest extends TestCase {
 		$this->assertSame([
 			'list' => [true, false],
 			'read' => [true, false],
+			'read_document' => [true, false],
 			'write' => [false, true],
 			'create_folder' => [false, false],
 			'delete' => [false, true],
@@ -532,6 +533,7 @@ class FilesToolProviderTest extends TestCase {
 		$this->assertSame([
 			'list' => [false, ['items[].name']],
 			'read' => [false, ['*']],
+			'read_document' => [false, ['*']],
 			'search' => [false, ['items[].name', 'items[].path']],
 		], $marks);
 	}
