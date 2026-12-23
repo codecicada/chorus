@@ -5,6 +5,12 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Files: `files_move` and `files_copy` move, rename and copy files and folders of any type. They
+  never replace an existing file, and refuse a source that a share gives without download. Both
+  need the `delete` grant.
+
 ## 0.23.0 - 2026-12-20
 
 ### Added
