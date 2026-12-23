@@ -11,6 +11,11 @@ and versions follow [semantic versioning](https://semver.org).
   approving it, and can change it later at *Personal settings → Chorus*. The client gets the lower
   of that level and the user's grant. Clients approved before keep working without a limit. A browser
   session sent next to a Chorus token no longer stands in for a token that has ended.
+- Deleted files: `files_trashbin_list` lists the user's trash and `files_trashbin_restore` restores
+  an item from it. A restore needs the `write` grant, never overwrites a file, and returns the path
+  where the item landed. No tool empties the trash or deletes from it. The trash has its own grants
+  under `files_trashbin`: where `files` is set to `none`, set `files_trashbin` to `none` too, or its
+  file names show with the default `read`.
 
 ## 0.23.0 - 2026-12-20
 
