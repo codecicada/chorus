@@ -1120,6 +1120,8 @@ for column in '{"title":"Link","type":"text","subtype":"link"}' '{"title":"Cost"
 	[ -n "$(tables_column "$column")" ] || fail "could not create the column $column over Tables' API"
 done
 [ -n "$T_NAME" ] && [ -n "$T_SCOPE" ] && [ -n "$T_STATE" ] && [ -n "$T_NOTE" ] && [ -n "$T_NOTE2" ] || fail "could not create the columns over Tables' API"
+# Tables makes the title of a new column unique ("Note (1)"), but not that of a renamed one.
+tables_api PUT "columns/$T_NOTE2" '{"title":"Note"}' | jq -e '.title == "Note"' >/dev/null || fail "could not rename a column over Tables' API"
 
 tool 242 tables_list_tables '{}' | jq -e --argjson t "$TABLE_ID" --arg n "Chorus smoke $$" \
 	'.structuredContent.items | map(select(.type == "table" and .id == $t and .title == $n and .canRead and .canCreate and .canUpdate and .canDelete)) | length == 1' >/dev/null \
@@ -1145,13 +1147,19 @@ t_row "$T_ROW" | jq -e --arg a "#$T_NOTE" --arg b "#$T_NOTE2" --arg u "$SMOKE_US
 	|| fail "tables_list_rows must return every value as written: $(t_row "$T_ROW")"
 echo "ok   tables_create_row and tables_list_rows with a value of every type"
 
+# Tables takes an option with id 0 as equal to none, so it keeps "Open" until another option was set.
 T_NULLS=$(printf '%s' "$T_VALUES" | jq -c 'map_values(null)')
-tool 246 tables_update_row "{\"tableId\":$TABLE_ID,\"rowId\":$T_ROW,\"values\":$T_NULLS}" | jq -e '.isError != true' >/dev/null || fail "tables_update_row must empty every type"
+tool 246 tables_update_row "{\"tableId\":$TABLE_ID,\"rowId\":$T_ROW,\"values\":$T_NULLS}" \
+	| jq -e --arg t "Row $T_ROW keeps the old value of Column \"State\" (#$T_STATE): " '.isError == true and (.content[0].text | startswith($t))' >/dev/null \
+	|| fail "tables_update_row must report the one value Tables keeps"
+for value in '"Done"' null; do
+	tool 246 tables_update_row "{\"tableId\":$TABLE_ID,\"rowId\":$T_ROW,\"values\":{\"State\":$value}}" | jq -e '.isError != true' >/dev/null || fail "tables_update_row must set State to $value"
+done
 t_row "$T_ROW" | jq -e '.Name == null and .State == null and .Link == null and .Cost == null and .When == null and .Day == null and .Time == null and .Tags == [] and .Paid == false and .Who == []' >/dev/null \
 	|| fail "tables_update_row with null must empty the values: $(t_row "$T_ROW")"
 tool 247 tables_update_row "{\"tableId\":$TABLE_ID,\"rowId\":$T_ROW,\"values\":$T_VALUES}" | jq -e '.structuredContent.values.Name == "Site"' >/dev/null || fail "tables_update_row"
 t_row "$T_ROW" | jq -e '.Name == "Site" and .Day == "2030-01-07" and (.Who | length) == 2' >/dev/null || fail "tables_update_row must fill the values again: $(t_row "$T_ROW")"
-echo "ok   tables_update_row empties and fills every type"
+echo "ok   tables_update_row empties and fills every type, and reports a value Tables keeps"
 
 # tables_refused <text> <tool> <args>: the call gives this tool error.
 tables_refused() {

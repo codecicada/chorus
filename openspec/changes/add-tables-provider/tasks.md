@@ -19,12 +19,12 @@
 
 ## 2. Integration and docs
 
-- [ ] 2.1 Install Tables in `docker/hooks/post-installation/10-enable-chorus.sh` and `scripts/smoke-package.sh`, and wait for it in the `docker-compose.yml` healthcheck; verify with `docker compose up -d --wait`
+- [x] 2.1 Install Tables in `docker/hooks/post-installation/10-enable-chorus.sh` and `scripts/smoke-package.sh`, and wait for it in the `docker-compose.yml` healthcheck; verify with `docker compose up -d --wait`
   - tdd: no — environment
-  - Acceptance: the container is healthy and `occ app:list` shows `tables`
-- [ ] 2.2 `scripts/smoke.sh`: a Tables section after Collectives (no tutorial table, a value of every type written, emptied and read, paging, refusals, a second user with only a view, read-only and with write), cleanup, and in the OAuth part one Tables call and a delete through a view; verify with `./scripts/smoke.sh`
+  - Acceptance: the container is healthy and `occ app:list` shows `tables` (2.5.0 on Nextcloud 35.0.3); the package check runs in CI only
+- [x] 2.2 `scripts/smoke.sh`: a Tables section after Collectives (no tutorial table, a value of every type written, emptied and read, paging, refusals, a second user with only a view, read-only and with write), cleanup, and in the OAuth part one Tables call and a delete through a view; verify with `./scripts/smoke.sh`
   - tdd: no — integration through Tables' services and database
-  - Acceptance: every smoke check passes
+  - Acceptance: every smoke check passes (run on Nextcloud 35.0.3; 34 runs in CI)
 - [x] 2.3 Docs: README tools table, CHANGELOG `Unreleased`, `MAINTAINERS.md`, `.github/CODEOWNERS`, the store description in `appinfo/info.xml`
   - tdd: no — docs
   - Acceptance: the README lists the six tools after Collectives

@@ -53,7 +53,8 @@ read-only column. Do not return a view's filter, which Tables itself withholds f
 
 ## ADR 4: Row values by title, or by `#<id>`
 
-**Context.** Clients think in column titles; Tables lets titles repeat.
+**Context.** Clients think in column titles. Tables makes the title of a new column unique, but not
+that of a renamed one, so titles can repeat.
 
 **Decision.** `values` is an object keyed by title. A repeated or empty title, or one that looks like
 `#12`, is keyed `#<column id>`. Results list the id of every column once, in `columns`. Writes take
@@ -66,7 +67,8 @@ both forms and refuse a repeated title (scenarios "Repeated titles", "An ambiguo
 ## ADR 5: Check values before Tables does
 
 **Context.** `RowService` stores null, or an empty value, when it cannot parse one, and logs a
-warning. On update it also compares old and new loosely, so it keeps `1.0` when sent the text `1`.
+warning. On update it also compares old and new loosely, so it keeps `1.0` when sent the text `1`,
+and a selection's option 0 when sent null.
 
 **Decision.** `CellValues` checks each value against the column's type, limits and options, and
 names the column. After an update the provider compares what the row holds with what was sent, and
