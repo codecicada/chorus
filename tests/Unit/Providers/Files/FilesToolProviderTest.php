@@ -75,10 +75,13 @@ class FilesToolProviderTest extends TestCase {
 		$this->assertSame([
 			'list' => [true, false],
 			'read' => [true, false],
+			'read_document' => [true, false],
 			'view_image' => [true, false],
 			'write' => [false, true],
 			'create_folder' => [false, false],
 			'delete' => [false, true],
+			'move' => [false, true],
+			'copy' => [false, true],
 			'search' => [true, false],
 		], $tools);
 	}
@@ -531,6 +534,7 @@ class FilesToolProviderTest extends TestCase {
 		$this->assertSame([
 			'list' => [false, ['items[].name']],
 			'read' => [false, ['*']],
+			'read_document' => [false, ['*']],
 			'view_image' => [false, ['*']],
 			'search' => [false, ['items[].name', 'items[].path']],
 		], $marks);

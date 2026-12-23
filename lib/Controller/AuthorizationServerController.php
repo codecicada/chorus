@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace OCA\Chorus\Controller;
 
 use OCA\Chorus\AppInfo\Application;
+use OCA\Chorus\Grants\InvalidGrantInputException;
+use OCA\Chorus\Grants\Level;
 use OCA\Chorus\OAuth\AuthorizationPageError;
 use OCA\Chorus\OAuth\AuthorizationRedirectError;
 use OCA\Chorus\OAuth\AuthorizationRequest;
@@ -207,7 +209,13 @@ class AuthorizationServerController extends Controller {
 		if ($this->request->getParam('decision') !== 'allow') {
 			return new RedirectResponse((new AuthorizationRedirectError('access_denied', 'The user denied access', $request->redirectUri, $request->state))->location($this->urls->issuer()));
 		}
-		$code = $this->tokens->issueCode($request->client->clientId, $user->getUID(), $request->redirectUri, $request->codeChallenge);
+		try {
+			$maxLevel = Level::chosenCap($this->request->getParam('level'));
+		} catch (InvalidGrantInputException) {
+			// The page always sends a level, so this form was changed: approve nothing.
+			return $this->errorPage('Choose what the client may do. Start again from your MCP client.');
+		}
+		$code = $this->tokens->issueCode($request->client->clientId, $user->getUID(), $request->redirectUri, $request->codeChallenge, $maxLevel);
 		return new RedirectResponse($request->location(['code' => $code], $this->urls->issuer()));
 	}
 

@@ -6,6 +6,8 @@
 
 /** @var \OCP\IL10N $l */
 /** @var array{client: string, host: string, clientHost: ?string, loopbackOnly: bool, user: string, nonce: string, action: string, requesttoken: string} $_ */
+
+style('chorus', 'oauth-consent');
 ?>
 <div class="guest-box chorus-consent">
 	<h2><?php p($l->t('Connect %s to Chorus?', [$_['client']])); ?></h2>
@@ -28,6 +30,22 @@
 	<form method="post" action="<?php p($_['action']); ?>">
 		<input type="hidden" name="requesttoken" value="<?php p($_['requesttoken']); ?>">
 		<input type="hidden" name="nonce" value="<?php p($_['nonce']); ?>">
+		<fieldset class="chorus-consent-level">
+			<legend><?php p($l->t('What may this client do?')); ?></legend>
+			<label>
+				<input type="radio" name="level" value="read" checked>
+				<?php p($l->t('Read only')); ?>
+			</label>
+			<label>
+				<input type="radio" name="level" value="write">
+				<?php p($l->t('Read and write: also create and change things and send messages, but not delete, overwrite or share')); ?>
+			</label>
+			<label>
+				<input type="radio" name="level" value="delete">
+				<?php p($l->t('Read, write and delete: everything your grants allow, deleting, overwriting and sharing included')); ?>
+			</label>
+			<p><?php p($l->t('Your own grants still apply. You can change this later in your personal settings.')); ?></p>
+		</fieldset>
 		<button type="submit" name="decision" value="deny"><?php p($l->t('Deny')); ?></button>
 		<button type="submit" name="decision" value="allow" class="primary"><?php p($l->t('Allow')); ?></button>
 	</form>

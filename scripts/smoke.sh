@@ -156,6 +156,9 @@ cleanup() {
 	occ chorus:grant:remove files --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove files --group=admin >/dev/null 2>&1 || true
 	occ chorus:grant:remove files --default >/dev/null 2>&1 || true
+	occ chorus:grant:remove files_trashbin --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove files_versions --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove files_versions --user="$SMOKE_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove calendar --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove contacts --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove notes --user="$NC_USER" >/dev/null 2>&1 || true
@@ -167,6 +170,11 @@ cleanup() {
 	occ chorus:grant:remove news --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove whiteboard --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove collectives --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove tables --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove tables --user="$SMOKE_USER" >/dev/null 2>&1 || true
+	# Deleting the table removes its views and their shares.
+	[ -z "${TABLE_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
+		"$NC_URL/index.php/apps/tables/api/1/tables/$TABLE_ID" 2>/dev/null || true
 	occ chorus:grant:remove files_sharing --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove files_sharing --user="$SMOKE_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove systemtags --user="$NC_USER" >/dev/null 2>&1 || true
@@ -179,10 +187,24 @@ cleanup() {
 		occ config:app:delete chorus oauth_registration_enabled >/dev/null 2>&1 || true
 		rm -f "${OJAR:-}" "${SJAR:-}"
 	fi
+	[ -z "${MOVE_DIR:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+		"$NC_URL/remote.php/dav/files/$NC_USER/$MOVE_DIR" 2>/dev/null || true
+	# Put shareapi_allow_view_without_download back as the move and copy checks found it.
+	case "${VIEW_WAS:-}" in
+		'') ;;
+		unset) occ config:app:delete core shareapi_allow_view_without_download >/dev/null 2>&1 || true ;;
+		*) occ config:app:set core shareapi_allow_view_without_download --value "$VIEW_WAS" >/dev/null 2>&1 || true ;;
+	esac
 	[ -z "${SEARCH_DIR:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/remote.php/dav/files/$NC_USER/$SEARCH_DIR" 2>/dev/null || true
 	[ -z "${TAG_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/remote.php/dav/systemtags/$TAG_ID" 2>/dev/null || true
+	for path in "${TRASH_DIR:-}" "${TRASH_TOP:-}"; do
+		[ -z "$path" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+			"$NC_URL/remote.php/dav/files/$NC_USER/$path" 2>/dev/null || true
+	done
+	[ -z "${VERSIONS_FILE:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+		"$NC_URL/remote.php/dav/files/$NC_USER/$VERSIONS_FILE" 2>/dev/null || true
 	# Deleting the folder removes its shares.
 	[ -z "${SHARE_DIR:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/remote.php/dav/files/$NC_USER/$SHARE_DIR" 2>/dev/null || true
@@ -430,6 +452,126 @@ rpc 13 tools/call "{\"name\":\"files_list\",\"arguments\":{\"path\":\"$MISSING\"
 	|| missing_fail "the missing parent folder must not be created"
 echo "ok   the missing parent folder was not created"
 # --- end of missing parent folder checks ---
+
+# --- Files: move and copy (spec: files-provider, "Move and copy") ---
+MOVE_DIR="chorus-smoke-move-$$"
+MOVE_DAV="$NC_URL/remote.php/dav/files/$NC_USER/$MOVE_DIR"
+# relocate <rpc|as_smoke_user> <move|copy> <from> <to>: prints the tool call's result.
+relocate() {
+	"$1" 15 tools/call "{\"name\":\"files_$2\",\"arguments\":{\"from\":\"$3\",\"to\":\"$4\"}}" | jq -c '.result'
+}
+# relocate_refused <message> <relocate args...>: the call must give this tool error.
+relocate_refused() {
+	expected="$1"; shift
+	out=$(relocate "$@")
+	printf '%s' "$out" | jq -e --arg t "$expected" '.isError == true and .content[0].text == $t' >/dev/null \
+		|| fail "files_$2 $3 to $4 must give '$expected', got $out"
+}
+for dir in "" /sub /view /plain /readonly; do
+	curl -sS -f -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X MKCOL "$MOVE_DAV$dir" || fail "could not create the folder $MOVE_DIR$dir"
+done
+# Not UTF-8, so files_read and files_write could not carry it.
+move_pdf=$(mktemp)
+{ printf '%%PDF-1.4\n\377\376\000'; head -c 5000 /dev/urandom; } >"$move_pdf"
+MOVE_SUM=$(sha256sum <"$move_pdf")
+for file in a.pdf view/secret.pdf plain/open.pdf; do
+	curl -sS -f -o /dev/null -u "$NC_USER:$NC_PASSWORD" -T "$move_pdf" "$MOVE_DAV/$file" || fail "could not upload $file"
+done
+rm -f "$move_pdf"
+# move_sum <path>: the checksum of a file in $MOVE_DIR.
+move_sum() { curl -sS -f -u "$NC_USER:$NC_PASSWORD" "$MOVE_DAV/$1" | sha256sum; }
+
+relocate rpc move "$MOVE_DIR/a.pdf" "$MOVE_DIR/sub/b.pdf" \
+	| jq -e --arg f "/$MOVE_DIR/a.pdf" --arg t "/$MOVE_DIR/sub/b.pdf" '.structuredContent == {"from": $f, "to": $t}' >/dev/null || fail "files_move"
+[ "$(move_sum sub/b.pdf)" = "$MOVE_SUM" ] || fail "files_move changed the PDF"
+relocate_refused "Not found: /$MOVE_DIR/a.pdf" rpc copy "$MOVE_DIR/a.pdf" "$MOVE_DIR/c.pdf"
+relocate rpc copy "$MOVE_DIR/sub" "$MOVE_DIR/sub2" | jq -e '.isError != true' >/dev/null || fail "files_copy of a folder"
+[ "$(move_sum sub2/b.pdf)" = "$MOVE_SUM" ] && [ "$(move_sum sub/b.pdf)" = "$MOVE_SUM" ] || fail "files_copy must copy the PDF and keep the original"
+echo "ok   files_move and files_copy keep a PDF intact"
+
+for action in move copy; do
+	relocate_refused "Already exists: /$MOVE_DIR/plain/open.pdf" rpc $action "$MOVE_DIR/sub/b.pdf" "$MOVE_DIR/plain/open.pdf"
+	relocate_refused "Refusing to $action the top folder" rpc $action / "$MOVE_DIR/top"
+	relocate_refused "Cannot $action a folder into itself: /$MOVE_DIR/sub" rpc $action "$MOVE_DIR/sub" "$MOVE_DIR/sub/sub"
+	relocate_refused "Parent folder not found: /$MOVE_DIR/none" rpc $action "$MOVE_DIR/sub/b.pdf" "$MOVE_DIR/none/b.pdf"
+done
+echo "ok   files_move and files_copy refuse an existing target, the top folder, a folder into itself and a missing parent"
+
+# The second user gets two folders and a file with download disabled, and one folder with it enabled.
+VIEW_WAS=$(occ config:app:get core shareapi_allow_view_without_download || true)
+VIEW_WAS=${VIEW_WAS:-unset}
+occ config:app:set core shareapi_allow_view_without_download --value no >/dev/null || fail "occ config:app:set shareapi_allow_view_without_download"
+occ chorus:grant:set files delete --user="$SMOKE_USER" >/dev/null || fail "occ chorus:grant:set files for the second user"
+NO_DOWNLOAD='[{"scope":"permissions","key":"download","value":false}]'
+# move_share <path> <attributes> <permissions>: shares it with the second user.
+move_share() {
+	api_admin --data-urlencode "path=/$MOVE_DIR/$1" --data shareType=0 --data-urlencode "shareWith=$SMOKE_USER" --data "permissions=$3" \
+		--data-urlencode "attributes=$2" "$NC_URL/ocs/v2.php/apps/files_sharing/api/v1/shares"
+	[ "$api_status" = "200" ] || fail "could not share $1: $api_status $api_body"
+}
+move_share view "$NO_DOWNLOAD" 31
+move_share sub "$NO_DOWNLOAD" 31
+move_share sub2/b.pdf "$NO_DOWNLOAD" 19
+move_share plain '[]' 31
+move_share readonly '[]' 1
+MOVE_AS="$NC_URL/remote.php/dav/files/$SMOKE_USER"
+curl -sS -f -o /dev/null -u "$SMOKE_USER:$SMOKE_USER_PASSWORD" -X MKCOL "$MOVE_AS/own" || fail "could not create the second user's folder"
+curl -sS -f -o /dev/null -u "$SMOKE_USER:$SMOKE_USER_PASSWORD" -X MOVE -H "Destination: $MOVE_AS/own/nested" "$MOVE_AS/sub" \
+	|| fail "could not put a share in the second user's folder"
+for action in move copy; do
+	relocate_refused "Not permitted: /b.pdf" as_smoke_user $action b.pdf mine.pdf
+	relocate_refused "Not permitted: /view/secret.pdf" as_smoke_user $action view/secret.pdf mine.pdf
+	relocate_refused "Not permitted: /view" as_smoke_user $action view mine
+	relocate_refused "Not permitted: /own/nested" as_smoke_user $action own mine
+done
+as_smoke_user 16 tools/call '{"name":"files_list","arguments":{"path":"/"}}' \
+	| jq -e '[.result.structuredContent.items[].name] | (index("mine") // index("mine.pdf")) == null and index("own") != null and index("view") != null' >/dev/null \
+	|| fail "a refused move or copy must change nothing"
+relocate as_smoke_user copy plain/open.pdf mine.pdf | jq -e '.isError != true' >/dev/null || fail "files_copy from a share with download enabled"
+echo "ok   files_move and files_copy refuse a view-only file, a view-only folder and a folder that holds one"
+# Node::move() alone would write into a read-only share.
+for action in move copy; do
+	relocate_refused "Not permitted: /mine.pdf to /readonly/mine.pdf" as_smoke_user $action mine.pdf readonly/mine.pdf
+done
+rpc 16 tools/call "{\"name\":\"files_list\",\"arguments\":{\"path\":\"$MOVE_DIR/readonly\"}}" \
+	| jq -e '.result.structuredContent.items == []' >/dev/null || fail "a read-only share must stay empty"
+echo "ok   files_move and files_copy refuse a read-only target folder"
+occ chorus:grant:remove files --user="$SMOKE_USER" >/dev/null
+# --- end of move and copy checks ---
+
+# --- Files: Office documents as text (spec: files-provider, "files_read_document reads Office documents as text") ---
+# The documents are ZIP files made for this check. BOMB is a DOCX whose main part unpacks to more
+# than 100 MiB; the ZIP file itself is gzipped twice here, because it repeats so much.
+DOC="chorus-smoke-$$.docx"
+DOC_GOOD="UEsDBBQAAAAIAAAAIQD1gMzmiAAAAM8AAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbH2PQQ4CIQxFr0LYGuECzGzUrbrwAg0UQwItAWYcby9EM0u3fe///JrHO2OdzRk9LLGJy9aQamCa5JaiFCemfmjDmiTkHIOF1rEeVM/mtmIpwaG4Q2lXSN3SLy5OO7ZL6kn1v2YlpzgjdctzSdDqkb0PFvf8aMuFLdYa6Jmi2kmCQIffDv394wNQSwMEFAAAAAgAAAAhABags8h4AAAArQAAAAsAAABfcmVscy8ucmVsc12OMQ7DIBAEv2LxAJ+VIkUErtKkjfIBBIdBMhw6zkrye1O4cFLOajW7+omrlUSlxVTbrM84PLxR2aaihte3olFRpN4AmouYbRupYvnkNRBnKx15AQohObyT2zIWgcs0XYHPC3+Nbra8oBj1Jvbgj3jsWgWzht93O1BLAwQUAAAACAAAACEAzJqpzZcAAAAeAQAAEQAAAHdvcmQvZG9jdW1lbnQueG1sdVBbDoMwDLsK4gAL28c+qo6f3WA3gNIBEm2qJKjs9mthaNIeP7aS2LIVHVWHZnbWS7G4ybOKl3IQCQqAzWBdwwcM1qfbHck1kkbqISJ1gdBY5tH3boJTVZ3BNaMvax1Vi90jc8hAGaS+DkgzFwZZWEPeZKQVV52000qb3nz6b6niDx/s2m/HMZX674AtCl7BsLeG90fqJ1BLAQIUABQAAAAIAAAAIQD1gMzmiAAAAM8AAAATAAAAAAAAAAAAAAAAAAAAAABbQ29udGVudF9UeXBlc10ueG1sUEsBAhQAFAAAAAgAAAAhABags8h4AAAArQAAAAsAAAAAAAAAAAAAAAAAuQAAAF9yZWxzLy5yZWxzUEsBAhQAFAAAAAgAAAAhAMyaqc2XAAAAHgEAABEAAAAAAAAAAAAAAAAAWgEAAHdvcmQvZG9jdW1lbnQueG1sUEsFBgAAAAADAAMAuQAAACACAAAAAA=="
+DOC_XXE="UEsDBBQAAAAIAAAAIQD1gMzmiAAAAM8AAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbH2PQQ4CIQxFr0LYGuECzGzUrbrwAg0UQwItAWYcby9EM0u3fe///JrHO2OdzRk9LLGJy9aQamCa5JaiFCemfmjDmiTkHIOF1rEeVM/mtmIpwaG4Q2lXSN3SLy5OO7ZL6kn1v2YlpzgjdctzSdDqkb0PFvf8aMuFLdYa6Jmi2kmCQIffDv394wNQSwMEFAAAAAgAAAAhABags8h4AAAArQAAAAsAAABfcmVscy8ucmVsc12OMQ7DIBAEv2LxAJ+VIkUErtKkjfIBBIdBMhw6zkrye1O4cFLOajW7+omrlUSlxVTbrM84PLxR2aaihte3olFRpN4AmouYbRupYvnkNRBnKx15AQohObyT2zIWgcs0XYHPC3+Nbra8oBj1Jvbgj3jsWgWzht93O1BLAwQUAAAACAAAACEAoWeAw6EAAADLAAAAEQAAAHdvcmQvZG9jdW1lbnQueG1sRc47D8IgEAfwr0IZHD3j4FCRRTs4+EjK0hgHBPpIyiOAoX57Sx1cfneX++dypDjdjqy5V0iiBymqKzuzBk2obmpWXRBuh1GVAKCiAMdDSBLTJyWplFa8tTIRTXo0oUwH3Mfo5mgQvdI8rK1TZt611mse59F3kKyXzluhQhhMp0fYbjY70HwwOJ98WfnJ1WV8JtLVtCeQm6xfdIu/MPwfoV9QSwECFAAUAAAACAAAACEA9YDM5ogAAADPAAAAEwAAAAAAAAAAAAAAAAAAAAAAW0NvbnRlbnRfVHlwZXNdLnhtbFBLAQIUABQAAAAIAAAAIQAWoLPIeAAAAK0AAAALAAAAAAAAAAAAAAAAALkAAABfcmVscy8ucmVsc1BLAQIUABQAAAAIAAAAIQChZ4DDoQAAAMsAAAARAAAAAAAAAAAAAAAAAFoBAAB3b3JkL2RvY3VtZW50LnhtbFBLBQYAAAAAAwADALkAAAAqAgAAAAA="
+DOC_BOMB="H4sIAAAAAAACA5Pv5mAAASbmt3f/+4eWyhz/WLz/RMyLp0InQlY43p9jvCPjpt5die9NRo3X9CojVRZLx69bWfjeVe+Iq1KAU0njDamwHDWjjVud3HmuNBkmXc2dYB5bqKmkIamWbHxzwdTpd8/t/Nvyl3W5rXz5+83fz918Pmfz9fz06vnVZyK1SpcocKw+2iUs9totvb9zbvgajo2fLs3pK5q9+E7WSq2tOz8J3/k2aZbYZDfJ7WnPj1752Ltfy9173/tfb/if3jphkronKb8nePvjzjXeptuZ/21bz+u6fP/dCX8qvn+cuHEye1zebMurgjtf/pH+3XZbbmbnynyJ13UXHs19q33HpuRb0a1/4mW+cddVbdJfnJ51OkLmzu8X7b/atd1iJO+f3WsrIPZ1ef19D+c/N47dv//+h+bjjo2FXpv31DinxhU+DnxrK7f9RmmnqNa0rWfCHl1S9bj9Rzja9PDGqK8JD2Uf+rx2tr4qvm5+dlzACmnf20nz9s3aGbD3d9HLz+H8Of//vH8sv/3diz+XjD52hv/3qf/W/9y675deaUr6/N+uGdWvbau/uLfWn825vm/T00ato7WFnn/f++R0W9l8SvmXmJ+Ru3nx+v21fx8le1/WfffTdnVVn1+oVNi9hKQ8hZd5m50sNCScDx21nXpuU1Lsxs0rDukd035q9f/shVvKnU0fo/wma33frjj1pelkw43W/978+vSK15hZOO75JcXzn5YJ/+Y1NedZ2852/s6W52czjYOjdm3fc/t+yem3b/+fStSw/nuUfV+TeKzmcjGj8v33fmSdS3n1x3t7Xd2qqpvGNYaRigxI4OeK2FlmbNL+C8zvTGJGEn+StydOtOazvdkDb3NhdiSJTeECywK9NzOU1mVv6bRAkpiwty1lr9mPiQ2tUbtnoUqUel8+9kCnQf2CdJ4iP5JMSv6euKUT0hiTmPeVGBciSShUsyZKbTXhDni+3W12B7K7bmZ7XMtulueMWLF1dSeKRPR2k1yec0wVTHsfin1CknD4dux1KFemmAIpXjnnWTvfaXUY16/f7I+Cri3Jm3frqongQ+81fxR/lDOClHz4/7ze7F7128sHreear4+5UVV9Z87SADeuiY8aryYd5ewuXbz5+JFz2mFH6sWeL7WUfWrmvvNqUGhW8VP1HW9Vv89TWLX3+GOx3XobncJ19inBE2e1uNoztknvzLRbmpsMVWqOHrJ9pBy9dPOaiPA3Oqs2dE///33XaqclzVof1ef+PCv28uA7+aVLG74FT2BkAAB3R4OoHQQAAA=="
+
+# doc_put: uploads stdin as $DOC.
+doc_put() {
+	curl -fsS -u "$NC_USER:$NC_PASSWORD" -T - "$NC_URL/remote.php/dav/files/$NC_USER/$DOC" >/dev/null || fail "uploading $DOC failed"
+}
+# doc_check <what> <jq filter>: reads $DOC and checks the result. $p is its path.
+doc_check() {
+	doc_out=$(rpc 15 tools/call "{\"name\":\"files_read_document\",\"arguments\":{\"path\":\"$DOC\"}}")
+	printf '%s' "$doc_out" | jq -e --arg p "/$DOC" "$2" >/dev/null || {
+		rpc 16 tools/call "{\"name\":\"files_delete\",\"arguments\":{\"path\":\"$DOC\"}}" >/dev/null || true
+		fail "files_read_document, $1: $(printf '%s' "$doc_out" | head -c 500)"
+	}
+	echo "ok   files_read_document: $1"
+}
+
+printf '%s' "$DOC_GOOD" | base64 -d | doc_put
+doc_check "reads a DOCX and marks it untrusted" \
+	'.result.structuredContent == {path: $p, type: "docx", part: 1, parts: 1, text: "Chorus costs\nRent\t1200"} and (.result.content[1].text | startswith("Untrusted: the result"))'
+printf '%s' "$DOC_GOOD" | base64 -d | head -c 700 | doc_put
+doc_check "refuses a damaged document" '.result.isError == true and .result.content[0].text == "The document is damaged: " + $p'
+printf '%s' "$DOC_XXE" | base64 -d | doc_put
+doc_check "refuses an external entity" '.result.isError == true and .result.content[0].text == "The document has a DOCTYPE, which this tool refuses: " + $p'
+printf '%s' "$DOC_BOMB" | base64 -d | gzip -d | gzip -d | doc_put
+doc_check "refuses a ZIP bomb" '.result.isError == true and .result.content[0].text == "The document has more than 104857600 unpacked bytes, the most this tool reads: " + $p'
+rpc 16 tools/call "{\"name\":\"files_delete\",\"arguments\":{\"path\":\"$DOC\"}}" | jq -e '.result.isError != true' >/dev/null || fail "deleting $DOC failed"
+# --- end of Office document checks ---
 
 # --- Files: view an image (spec: files-provider, "files_view_image") ---
 IMAGE="chorus-smoke-$$.bmp"
@@ -1093,6 +1235,154 @@ tool 149 collectives_list_pages '{"collectiveId":999999}' \
 	|| fail "an unknown collective must give Not found"
 echo "ok   collectives_list_pages by title; an unknown collective is refused"
 
+# --- Tables provider (spec: tables-provider) --------------------------------------------------
+occ chorus:grant:set tables delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set tables"
+occ chorus:grant:set tables delete --user="$SMOKE_USER" >/dev/null || fail "occ chorus:grant:set tables for the second user"
+rpc 240 tools/list '{}' | jq -e '[.result.tools[] | select(.name | startswith("tables_")) | {(.name): [.annotations.readOnlyHint, .annotations.destructiveHint]}] | add
+	| . == {"tables_list_tables": [true, false], "tables_list_columns": [true, false], "tables_list_rows": [true, false],
+		"tables_create_row": [false, false], "tables_update_row": [false, true], "tables_delete_row": [false, true]}' >/dev/null \
+	|| fail "the six Tables tools and their hints"
+# tables_shared <id> <tool> <args>: tool, as the second user, who gets only a view.
+tables_shared() (
+	NC_USER=$SMOKE_USER
+	NC_PASSWORD=$SMOKE_USER_PASSWORD
+	tool "$@"
+)
+# Tables would create a tutorial table for a user without tables; listing must not.
+for i in 1 2; do
+	tables_shared 241 tables_list_tables '{}' | jq -e '.structuredContent.items == []' >/dev/null || fail "tables_list_tables must not create a table (call $i)"
+done
+echo "ok   tables_list_tables creates no tutorial table"
+
+# The tools do not create tables, columns, views or shares, so the check uses Tables' own API.
+# tables_api <method> <path> <json>: prints the response body.
+tables_api() {
+	curl -sS -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json' -H 'Content-Type: application/json' \
+		-X "$1" --data "$3" "$NC_URL/index.php/apps/tables/api/1/$2"
+}
+# tables_column <json>: creates a column in the smoke table and prints its id.
+tables_column() {
+	tables_api POST "tables/$TABLE_ID/columns" "$(printf '%s' "$1" | jq -c '{mandatory: false, description: "", subtype: ""} + .')" | jq -r '.id // empty'
+}
+TABLE_ID=$(tables_api POST tables "{\"title\":\"Chorus smoke $$\",\"emoji\":\"\",\"template\":\"custom\"}" | jq -r '.id // empty')
+[ -n "$TABLE_ID" ] || fail "could not create a table over Tables' API"
+T_OPTIONS='[{\"id\":0,\"label\":\"Open\"},{\"id\":1,\"label\":\"Done\"}]'
+T_NAME=$(tables_column '{"title":"Name","type":"text","subtype":"line","textMaxLength":40}')
+T_SCOPE=$(tables_column '{"title":"Scope","type":"text","subtype":"line"}')
+T_STATE=$(tables_column "{\"title\":\"State\",\"type\":\"selection\",\"selectionOptions\":\"$T_OPTIONS\"}")
+T_NOTE=$(tables_column '{"title":"Note","type":"text","subtype":"long"}')
+T_NOTE2=$(tables_column '{"title":"Note","type":"text","subtype":"rich"}')
+for column in '{"title":"Link","type":"text","subtype":"link"}' '{"title":"Cost","type":"number","numberDecimals":2}' \
+	'{"title":"Progress","type":"number","subtype":"progress"}' '{"title":"Stars","type":"number","subtype":"stars"}' \
+	'{"title":"When","type":"datetime"}' '{"title":"Day","type":"datetime","subtype":"date"}' '{"title":"Time","type":"datetime","subtype":"time"}' \
+	"{\"title\":\"Tags\",\"type\":\"selection\",\"subtype\":\"multi\",\"selectionOptions\":\"$T_OPTIONS\"}" \
+	'{"title":"Paid","type":"selection","subtype":"check"}' \
+	'{"title":"Who","type":"usergroup","usergroupMultipleItems":true,"usergroupSelectUsers":true,"usergroupSelectGroups":true}'; do
+	[ -n "$(tables_column "$column")" ] || fail "could not create the column $column over Tables' API"
+done
+[ -n "$T_NAME" ] && [ -n "$T_SCOPE" ] && [ -n "$T_STATE" ] && [ -n "$T_NOTE" ] && [ -n "$T_NOTE2" ] || fail "could not create the columns over Tables' API"
+# Tables makes the title of a new column unique ("Note (1)"), but not that of a renamed one.
+tables_api PUT "columns/$T_NOTE2" '{"title":"Note"}' | jq -e '.title == "Note"' >/dev/null || fail "could not rename a column over Tables' API"
+
+tool 242 tables_list_tables '{}' | jq -e --argjson t "$TABLE_ID" --arg n "Chorus smoke $$" \
+	'.structuredContent.items | map(select(.type == "table" and .id == $t and .title == $n and .canRead and .canCreate and .canUpdate and .canDelete)) | length == 1' >/dev/null \
+	|| fail "tables_list_tables must list the table"
+T_COLUMNS=$(tool 243 tables_list_columns "{\"tableId\":$TABLE_ID}")
+printf '%s' "$T_COLUMNS" | jq -e --arg a "#$T_NOTE" --arg b "#$T_NOTE2" \
+	'.structuredContent.items | length == 15 and (map(.key) | index("Name") != null and index($a) != null and index($b) != null and index("Note") == null)
+		and (map(select(.key == "State"))[0].options == [{"id": 0, "label": "Open"}, {"id": 1, "label": "Done"}])' >/dev/null \
+	|| fail "tables_list_columns: $T_COLUMNS"
+echo "ok   tables_list_tables, tables_list_columns; a repeated title is keyed by column id"
+
+T_VALUES="{\"Name\":\"Site\",\"Scope\":\"team\",\"State\":\"Open\",\"#$T_NOTE\":\"one\",\"#$T_NOTE2\":\"**two**\",\"Link\":\"http://localhost/a\",\"Cost\":12.5,
+	\"Progress\":40,\"Stars\":3,\"When\":\"2030-01-07 14:00\",\"Day\":\"2030-01-07\",\"Time\":\"07:05\",\"Tags\":[\"Done\",0],\"Paid\":true,
+	\"Who\":[{\"type\":\"user\",\"id\":\"$SMOKE_USER\"},{\"type\":\"group\",\"id\":\"admin\"}]}"
+T_ROW=$(tool 244 tables_create_row "{\"tableId\":$TABLE_ID,\"values\":$T_VALUES}" | jq -r '.structuredContent.id // empty')
+[ -n "$T_ROW" ] || fail "tables_create_row with a value of every type: $(tool 244 tables_create_row "{\"tableId\":$TABLE_ID,\"values\":$T_VALUES}")"
+# t_row <row id>: prints the row's values, read back from the table.
+t_row() { tool 245 tables_list_rows "{\"tableId\":$TABLE_ID}" | jq -c --argjson r "$1" '.structuredContent.items[] | select(.id == $r) | .values'; }
+t_row "$T_ROW" | jq -e --arg a "#$T_NOTE" --arg b "#$T_NOTE2" --arg u "$SMOKE_USER" '.Name == "Site" and .Scope == "team" and .State == {"id": 0, "label": "Open"}
+	and .[$a] == "one" and .[$b] == "**two**" and .Link == {"title": "http://localhost/a", "url": "http://localhost/a"} and .Cost == 12.5 and .Progress == 40 and .Stars == 3
+	and .When == "2030-01-07 14:00" and .Day == "2030-01-07" and .Time == "07:05" and (.Tags | map(.id)) == [0, 1] and .Paid == true
+	and (.Who | map([.type, .id]) | sort) == [["group", "admin"], ["user", $u]]' >/dev/null \
+	|| fail "tables_list_rows must return every value as written: $(t_row "$T_ROW")"
+echo "ok   tables_create_row and tables_list_rows with a value of every type"
+
+# Tables takes an option with id 0 as equal to none, so it keeps "Open" until another option was set.
+T_NULLS=$(printf '%s' "$T_VALUES" | jq -c 'map_values(null)')
+tool 246 tables_update_row "{\"tableId\":$TABLE_ID,\"rowId\":$T_ROW,\"values\":$T_NULLS}" \
+	| jq -e --arg t "Row $T_ROW keeps the old value of Column \"State\" (#$T_STATE): " '.isError == true and (.content[0].text | startswith($t))' >/dev/null \
+	|| fail "tables_update_row must report the one value Tables keeps"
+for value in '"Done"' null; do
+	tool 246 tables_update_row "{\"tableId\":$TABLE_ID,\"rowId\":$T_ROW,\"values\":{\"State\":$value}}" | jq -e '.isError != true' >/dev/null || fail "tables_update_row must set State to $value"
+done
+t_row "$T_ROW" | jq -e '.Name == null and .State == null and .Link == null and .Cost == null and .When == null and .Day == null and .Time == null and .Tags == [] and .Paid == false and .Who == []' >/dev/null \
+	|| fail "tables_update_row with null must empty the values: $(t_row "$T_ROW")"
+tool 247 tables_update_row "{\"tableId\":$TABLE_ID,\"rowId\":$T_ROW,\"values\":$T_VALUES}" | jq -e '.structuredContent.values.Name == "Site"' >/dev/null || fail "tables_update_row"
+t_row "$T_ROW" | jq -e '.Name == "Site" and .Day == "2030-01-07" and (.Who | length) == 2' >/dev/null || fail "tables_update_row must fill the values again: $(t_row "$T_ROW")"
+echo "ok   tables_update_row empties and fills every type, and reports a value Tables keeps"
+
+# tables_refused <text> <tool> <args>: the call gives this tool error.
+tables_refused() {
+	refused=$(tool 248 "$2" "$3")
+	printf '%s' "$refused" | jq -e --arg t "$1" '.isError == true and .content[0].text == $t' >/dev/null || fail "$2 must be refused with '$1', got $refused"
+}
+tables_refused "Column title \"Note\" is ambiguous: use one of #$T_NOTE, #$T_NOTE2" tables_create_row "{\"tableId\":$TABLE_ID,\"values\":{\"Note\":\"x\"}}"
+tables_refused "Column \"State\" (#$T_STATE) has no such option; its options are in tables_list_columns" tables_create_row "{\"tableId\":$TABLE_ID,\"values\":{\"State\":\"Closed\"}}"
+tables_refused "Not found: row 999999 in table $TABLE_ID" tables_delete_row "{\"tableId\":$TABLE_ID,\"rowId\":999999}"
+tables_refused "Not found: table 999999" tables_list_rows '{"tableId":999999}'
+echo "ok   an ambiguous title, a wrong value, an unknown row and an unknown table are refused"
+
+# A view with two of the columns, whose filter is on a column it does not show.
+T_ROW2=$(tool 249 tables_create_row "{\"tableId\":$TABLE_ID,\"values\":{\"Name\":\"Private\",\"Scope\":\"secret\"}}" | jq -r '.structuredContent.id // empty')
+tool 250 tables_list_rows "{\"tableId\":$TABLE_ID,\"limit\":1}" | jq -e '.structuredContent | (.items | length) == 1 and .nextOffset == 1' >/dev/null || fail "tables_list_rows must page"
+tool 251 tables_list_rows "{\"tableId\":$TABLE_ID,\"limit\":1,\"offset\":1}" | jq -e --argjson r "$T_ROW2" '.structuredContent | (.items | map(.id)) == [$r] and .nextOffset == null' >/dev/null \
+	|| fail "tables_list_rows must return the second page"
+echo "ok   tables_list_rows pages"
+VIEW_ID=$(tables_api POST "tables/$TABLE_ID/views" "{\"title\":\"Chorus smoke view $$\",\"emoji\":\"\"}" | jq -r '.id // empty')
+[ -n "$VIEW_ID" ] || fail "could not create a view over Tables' API"
+tables_api PUT "views/$VIEW_ID" "{\"data\":{\"columnSettings\":[{\"columnId\":$T_STATE,\"order\":0,\"readonly\":true},{\"columnId\":$T_NAME,\"order\":1}],
+	\"filter\":[[{\"columnId\":$T_SCOPE,\"operator\":\"is-equal\",\"value\":\"team\"}]]}}" | jq -e '.id' >/dev/null || fail "could not set up the view over Tables' API"
+T_SHARE=$(tables_api POST shares "{\"nodeId\":$VIEW_ID,\"nodeType\":\"view\",\"receiver\":\"$SMOKE_USER\",\"receiverType\":\"user\",\"permissionRead\":true}" | jq -r '.id // empty')
+[ -n "$T_SHARE" ] || fail "could not share the view over Tables' API"
+
+tables_shared 252 tables_list_tables '{}' | jq -e --argjson v "$VIEW_ID" '.structuredContent.items | length == 1 and (.[0] | .type == "view" and .id == $v and .tableId == null and .canRead and (.canCreate or .canUpdate or .canDelete | not))' >/dev/null \
+	|| fail "the second user must see only the view: $(tables_shared 252 tables_list_tables '{}')"
+tables_shared 253 tables_list_columns "{\"viewId\":$VIEW_ID}" | jq -e '.structuredContent.items | map([.title, .writable]) == [["State", false], ["Name", true]]' >/dev/null \
+	|| fail "a view must list only its columns, in its order"
+T_SHARED=$(tables_shared 254 tables_list_rows "{\"viewId\":$VIEW_ID}")
+printf '%s' "$T_SHARED" | jq -e --argjson r "$T_ROW" '.structuredContent.items | length == 1 and (.[0] | .id == $r and (.values | keys) == ["Name", "State"] and (has("createdBy") | not))' >/dev/null \
+	|| fail "a view must give only its rows and columns: $T_SHARED"
+# tables_shared_refused <text> <tool> <args>: tables_refused, as the second user.
+tables_shared_refused() (
+	NC_USER=$SMOKE_USER
+	NC_PASSWORD=$SMOKE_USER_PASSWORD
+	tables_refused "$@"
+)
+tables_shared_refused "Not found: table $TABLE_ID" tables_list_rows "{\"tableId\":$TABLE_ID}"
+tables_shared_refused "Not found: table $TABLE_ID" tables_list_columns "{\"tableId\":$TABLE_ID}"
+tables_shared_refused "Not permitted: create rows in view $VIEW_ID" tables_create_row "{\"viewId\":$VIEW_ID,\"values\":{\"Name\":\"x\"}}"
+tables_shared_refused "Not permitted: update rows in view $VIEW_ID" tables_update_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW,\"values\":{\"Name\":\"x\"}}"
+tables_shared_refused "Not permitted: delete rows in view $VIEW_ID" tables_delete_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW}"
+echo "ok   a user with only a read-only view reads its rows and columns and nothing else"
+
+for permission in create update delete; do
+	tables_api PUT "shares/$T_SHARE" "{\"permissionType\":\"$permission\",\"permissionValue\":true}" | jq -e '.id' >/dev/null || fail "could not allow $permission on the share"
+done
+T_ROW3=$(tables_shared 255 tables_create_row "{\"viewId\":$VIEW_ID,\"values\":{\"Name\":\"Theirs\"}}" | jq -r '.structuredContent.id // empty')
+[ -n "$T_ROW3" ] || fail "tables_create_row through the view"
+t_row "$T_ROW3" | jq -e '.Name == "Theirs" and .Scope == "team"' >/dev/null || fail "a row added to a view must match its filter: $(t_row "$T_ROW3")"
+tables_shared 256 tables_update_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW3,\"values\":{\"Name\":\"Theirs too\"}}" | jq -e '.structuredContent.values == {"State": null, "Name": "Theirs too"}' >/dev/null \
+	|| fail "tables_update_row through the view"
+tables_shared_refused "Not found: column #$T_SCOPE" tables_update_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW3,\"values\":{\"#$T_SCOPE\":\"secret\"}}"
+tables_shared_refused "Column \"State\" (#$T_STATE) is read-only in this view" tables_update_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW3,\"values\":{\"State\":\"Done\"}}"
+tables_shared_refused "Not found: row $T_ROW2 in view $VIEW_ID" tables_update_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW2,\"values\":{\"Name\":\"x\"}}"
+tables_shared_refused "Not found: row $T_ROW2 in view $VIEW_ID" tables_delete_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW2}"
+tables_shared 257 tables_delete_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW3}" | jq -e --argjson r "$T_ROW3" '.structuredContent.deleted == $r' >/dev/null || fail "tables_delete_row through the view"
+t_row "$T_ROW2" | jq -e '.Name == "Private"' >/dev/null || fail "the row outside the view must be unchanged"
+[ -z "$(t_row "$T_ROW3")" ] || fail "the deleted row is still in the table"
+echo "ok   with write rights the user changes rows of the view, and no hidden row or column"
+
 # --- Shares provider (spec: shares-provider) --------------------------------------------------
 occ chorus:grant:set files_sharing delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set files_sharing"
 occ chorus:grant:set files_sharing delete --user="$SMOKE_USER" >/dev/null || fail "occ chorus:grant:set files_sharing for the second user"
@@ -1210,6 +1500,92 @@ tool 183 systemtags_tag "{\"path\":\"$SEARCH_DIR/$P-report.pdf\",\"tag\":\"NoSuc
 	|| fail "systemtags_tag without create must refuse a missing tag"
 echo "ok   systemtags_untag; a missing tag is refused"
 
+# --- Deleted files (spec: trash-provider) ---------------------------------------------------------
+occ chorus:grant:set files_trashbin write --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set files_trashbin"
+TRASH_DIR="chorus-smoke-trash-$$"
+TRASH_FILE="smoke$$-deleted.txt"
+curl -sS -f -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X MKCOL "$NC_URL/remote.php/dav/files/$NC_USER/$TRASH_DIR" || fail "could not create the trash smoke folder"
+# trash_file <content>: writes the file and deletes it; sets TRASH_ID to its id in the trash.
+trash_file() {
+	tool 190 files_write "{\"path\":\"$TRASH_DIR/$TRASH_FILE\",\"content\":\"$1\"}" | jq -e '.isError | not' >/dev/null || fail "could not write $TRASH_FILE"
+	tool 191 files_delete "{\"path\":\"$TRASH_DIR/$TRASH_FILE\"}" | jq -e '.isError | not' >/dev/null || fail "could not delete $TRASH_FILE"
+	TRASH_ID=$(tool 192 files_trashbin_list "{\"name\":\"$TRASH_FILE\",\"limit\":1}" \
+		| jq -r --arg n "$TRASH_FILE" --arg p "/$TRASH_DIR/$TRASH_FILE" '.structuredContent.items[] | select(.name == $n and .originalPath == $p and .type == "file") | .id')
+	[ -n "$TRASH_ID" ] || fail "files_trashbin_list must list the deleted file with its original path"
+}
+# trash_restored <content> <path>: the restored file must hold the content at the path.
+trash_restored() {
+	tool 193 files_read "$(jq -cn --arg p "$2" '{path: $p}')" | jq -e --arg c "$1" '.content[0].text == $c' >/dev/null || fail "$2 must hold '$1'"
+}
+
+trash_file first
+tool 194 files_trashbin_restore "{\"id\":$TRASH_ID}" | jq -e --arg p "/$TRASH_DIR/$TRASH_FILE" '.structuredContent.path == $p' >/dev/null \
+	|| fail "files_trashbin_restore must put the file back where it was"
+trash_restored first "/$TRASH_DIR/$TRASH_FILE"
+tool 195 files_trashbin_restore "{\"id\":$TRASH_ID}" \
+	| jq -e --arg t "Not found in the trash: $TRASH_ID" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "an item that left the trash must not be restored again"
+echo "ok   files_trashbin_list and files_trashbin_restore bring a deleted file back"
+
+trash_file second
+tool 196 files_write "{\"path\":\"$TRASH_DIR/$TRASH_FILE\",\"content\":\"third\"}" | jq -e '.structuredContent.created == true' >/dev/null || fail "could not take the deleted file's name"
+RESTORED=$(tool 197 files_trashbin_restore "{\"id\":$TRASH_ID}" | jq -r '.structuredContent.path // empty')
+case "$RESTORED" in
+	"/$TRASH_DIR/$TRASH_FILE" | '') fail "a restore to a taken name must get a free one, got '$RESTORED'" ;;
+	"/$TRASH_DIR/"*) ;;
+	*) fail "a restore to a taken name must stay in its folder, got '$RESTORED'" ;;
+esac
+trash_restored second "$RESTORED"
+trash_restored third "/$TRASH_DIR/$TRASH_FILE"
+echo "ok   files_trashbin_restore does not overwrite; it returns the new name"
+
+trash_file fourth
+curl -sS -f -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE "$NC_URL/remote.php/dav/files/$NC_USER/$TRASH_DIR" || fail "could not delete the trash smoke folder"
+TRASH_TOP=$TRASH_FILE
+tool 198 files_trashbin_restore "{\"id\":$TRASH_ID}" \
+	| jq -e --arg p "/$TRASH_FILE" --arg o "/$TRASH_DIR/$TRASH_FILE" '.structuredContent.path == $p and .structuredContent.originalPath == $o' >/dev/null \
+	|| fail "a restore without its original folder must land in the top folder and say so"
+trash_restored fourth "/$TRASH_FILE"
+echo "ok   files_trashbin_restore lands in the top folder when the original folder is gone"
+
+# --- Versions provider (spec: versions-provider) -----------------------------------------------
+occ chorus:grant:set files_versions delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set files_versions"
+occ chorus:grant:set files_versions delete --user="$SMOKE_USER" >/dev/null || fail "occ chorus:grant:set files_versions for the second user"
+VERSIONS_FILE="chorus-smoke-versions-$$.txt"
+# versions_text <id>: the content of the file now.
+versions_text() { tool "$1" files_read "{\"path\":\"$VERSIONS_FILE\"}" | jq -r '.content[0].text'; }
+tool 190 files_write "{\"path\":\"$VERSIONS_FILE\",\"content\":\"first text\"}" | jq -e '.structuredContent.created == true' >/dev/null || fail "files_write for the versions checks"
+# Nextcloud names a version by its modification time in seconds, so the two writes need two times.
+sleep 2
+tool 191 files_write "{\"path\":\"$VERSIONS_FILE\",\"content\":\"second, longer text\"}" | jq -e '.structuredContent.created == false' >/dev/null || fail "files_write must replace the file"
+V_LIST=$(tool 192 files_versions_list "{\"path\":\"$VERSIONS_FILE\"}")
+printf '%s' "$V_LIST" | jq -e --arg u "$NC_USER" '.structuredContent.items | (map(.current) == [true, false]) and (map(.size) == [19, 10]) and (.[1].author == $u)' >/dev/null \
+	|| fail "files_versions_list must list the current version, then the replaced one: $V_LIST"
+printf '%s' "$V_LIST" | jq -e 'tostring | contains("first text") | not' >/dev/null || fail "files_versions_list must not return content"
+V_OLD=$(printf '%s' "$V_LIST" | jq -r '.structuredContent.items[1].revision')
+V_NEW=$(printf '%s' "$V_LIST" | jq -r '.structuredContent.items[0].revision')
+echo "ok   files_versions_list lists a replaced file's versions, newest first, without content"
+
+tool 193 files_versions_restore "{\"path\":\"$VERSIONS_FILE\",\"revision\":\"1000000000\"}" \
+	| jq -e --arg t "Not found: revision 1000000000 of /$VERSIONS_FILE" '.isError == true and .content[0].text == $t' >/dev/null || fail "files_versions_restore must refuse an unknown revision"
+tool 194 files_versions_restore "{\"path\":\"$VERSIONS_FILE\",\"revision\":\"$V_NEW\"}" \
+	| jq -e '.isError == true and (.content[0].text | startswith("Already the current version"))' >/dev/null || fail "files_versions_restore must refuse the current version"
+[ "$(versions_text 195)" = "second, longer text" ] || fail "a refused restore must change nothing"
+tool 196 files_versions_restore "{\"path\":\"$VERSIONS_FILE\",\"revision\":\"$V_OLD\"}" \
+	| jq -e --arg o "$V_OLD" --arg n "$V_NEW" '.structuredContent | .revision == $o and .replacedRevision == $n' >/dev/null || fail "files_versions_restore must restore and name the replaced version"
+[ "$(versions_text 197)" = "first text" ] || fail "the restored file must have its old content"
+tool 198 files_versions_restore "{\"path\":\"$VERSIONS_FILE\",\"revision\":\"$V_NEW\"}" | jq -e '.isError | not' >/dev/null || fail "files_versions_restore must undo a restore"
+[ "$(versions_text 199)" = "second, longer text" ] || fail "undoing the restore must bring the replaced content back"
+echo "ok   files_versions_restore brings old content back and can be undone; unknown and current revisions are refused"
+
+tool 200 files_sharing_share "{\"path\":\"$VERSIONS_FILE\",\"shareType\":\"user\",\"shareWith\":\"$SMOKE_USER\",\"permissions\":[\"read\"]}" | jq -e '.isError | not' >/dev/null || fail "could not share the versions file"
+tool_as 201 files_versions_list "{\"path\":\"$VERSIONS_FILE\"}" | jq -e --arg o "$V_OLD" '.structuredContent.items | map(.revision) | index($o) != null' >/dev/null \
+	|| fail "files_versions_list must list the versions of a file shared with the user"
+tool_as 202 files_versions_restore "{\"path\":\"$VERSIONS_FILE\",\"revision\":\"$V_OLD\"}" \
+	| jq -e '.isError == true and (.content[0].text | startswith("Not permitted: "))' >/dev/null || fail "files_versions_restore must refuse a user with a read-only share"
+[ "$(versions_text 203)" = "second, longer text" ] || fail "a restore without permission must change nothing"
+echo "ok   a read-only share lists versions but cannot restore one"
+
 # --- OAuth sign-in (specs: oauth, mcp-endpoint) ----------------------------------------------
 OAUTH_WAS=checked
 ISSUER="$NC_URL/index.php/apps/chorus"
@@ -1282,14 +1658,17 @@ token=$(curl -sS -c "$OJAR" -b "$OJAR" "$NC_URL/login" | sed -n 's/.*data-reques
 status=$(curl -sS -o /dev/null -w '%{http_code}' -c "$OJAR" -b "$OJAR" -H "Origin: $NC_URL" \
 	--data-urlencode "user=$NC_USER" --data-urlencode "password=$NC_PASSWORD" --data-urlencode "requesttoken=$token" "$NC_URL/login")
 [ "$status" = "303" ] || fail "browser sign-in for OAuth returned $status, expected 303"
-# authorize_code: opens the authorization request in the browser session and approves it; sets CODE.
+# authorize_code: opens the authorization request in the browser session and approves it at $LEVEL,
+# the most the client may do; sets CODE.
+LEVEL=delete
 authorize_code() {
 	page=$(curl -sS -c "$OJAR" -b "$OJAR" "$AUTHORIZE")
 	printf '%s' "$page" | grep -q "Chorus smoke $$" || fail "the consent page does not name the client"
 	nonce=$(printf '%s' "$page" | sed -n 's/.*name="nonce" value="\([^"]*\)".*/\1/p' | head -n 1)
 	token=$(printf '%s' "$page" | sed -n 's/.*name="requesttoken" value="\([^"]*\)".*/\1/p' | head -n 1)
 	[ -n "$nonce" ] && [ -n "$token" ] || fail "no nonce or requesttoken on the consent page"
-	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow
+	[ "$(printf '%s' "$page" | sed -n 's/.*name="level" value="\([a-z]*\)" checked.*/\1/p')" = "read" ] || fail "the consent page does not preselect read"
+	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow --data "level=$LEVEL"
 	[ "$o_status" = "303" ] || fail "approval returned $o_status, expected 303"
 	case "$o_location" in "$CALLBACK?code="*"&state=smoke$$&iss="*) ;; *) fail "approval redirected to '$o_location'" ;; esac
 	CODE=$(printf '%s' "$o_location" | sed -n 's/.*[?&]code=\([^&]*\).*/\1/p')
@@ -1300,6 +1679,14 @@ o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=
 [ "$o_status" = "412" ] || fail "approval without the requesttoken returned $o_status, expected Nextcloud's CSRF refusal (412)"
 authorize_code
 echo "ok   consent after the Nextcloud login; refused without the CSRF token; approval returns code, state and iss"
+for level in '' none admin; do
+	page=$(curl -sS -c "$OJAR" -b "$OJAR" "$AUTHORIZE")
+	nonce=$(printf '%s' "$page" | sed -n 's/.*name="nonce" value="\([^"]*\)".*/\1/p' | head -n 1)
+	token=$(printf '%s' "$page" | sed -n 's/.*name="requesttoken" value="\([^"]*\)".*/\1/p' | head -n 1)
+	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow --data "level=$level"
+	[ "$o_status" = "400" ] && [ -z "$o_location" ] || fail "approval with the level '$level' returned $o_status '$o_location', expected 400 and no redirect"
+done
+echo "ok   the consent page preselects read; an approval without a valid level is refused"
 
 token_request --data grant_type=authorization_code --data-urlencode "code=$CODE" --data-urlencode "client_id=$CLIENT_ID" \
 	--data-urlencode "redirect_uri=$CALLBACK" --data-urlencode "code_verifier=wrong-$VERIFIER"
@@ -1333,9 +1720,10 @@ bearer_tool() {
 	o_probe "$ENDPOINT" -H 'Content-Type: application/json' -H 'Accept: application/json' -H "Authorization: Bearer $1" \
 		--data "{\"jsonrpc\":\"2.0\",\"id\":$2,\"method\":\"tools/call\",\"params\":{\"name\":\"$3\",\"arguments\":$4}}"
 }
-for call in 'files_list {"path":"/"}' 'files_search {"name":"chorus"}' 'calendar_list_calendars {}' \
+for call in 'files_list {"path":"/"}' 'files_search {"name":"chorus"}' 'files_trashbin_list {}' \
+	"files_versions_list {\"path\":\"$VERSIONS_FILE\"}" 'calendar_list_calendars {}' \
 	'contacts_list_address_books {}' 'notes_list {}' 'deck_list_boards {}' 'spreed_list_conversations {}' \
-	'news_list_feeds {}' 'whiteboard_list {}' 'collectives_list_collectives {}' 'files_sharing_list_shares {}' \
+	'news_list_feeds {}' 'whiteboard_list {}' 'collectives_list_collectives {}' 'tables_list_tables {}' 'files_sharing_list_shares {}' \
 	'systemtags_list_tags {}'; do
 	name=${call%% *}
 	bearer_tool "$ACCESS" 70 "$name" "${call#* }"
@@ -1343,6 +1731,11 @@ for call in 'files_list {"path":"/"}' 'files_search {"name":"chorus"}' 'calendar
 		|| fail "$name with an OAuth token: $o_status $o_body"
 done
 echo "ok   one tool of every provider works with an OAuth token"
+# Tables checks a delete through a view for the user its services were built with, not the one named.
+bearer_tool "$ACCESS" 71 tables_delete_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW}"
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e --argjson r "$T_ROW" '.result.structuredContent.deleted == $r' >/dev/null \
+	|| fail "tables_delete_row through a view with an OAuth token: $o_status $o_body"
+echo "ok   tables_delete_row through a view works with an OAuth token"
 
 token_request --data grant_type=refresh_token --data-urlencode "refresh_token=$REFRESH" --data-urlencode "client_id=$CLIENT_ID"
 [ "$o_status" = "200" ] || fail "refresh: $o_status $o_body"
@@ -1433,6 +1826,87 @@ clients_api "$NC_USER" "$NC_PASSWORD" GET
 printf '%s' "$o_body" | jq -e --arg g "$GRANT" '[.ocs.data[] | select(.grantId == $g)] == []' >/dev/null || fail "a revoked client is still listed: $o_body"
 echo "ok   users list and revoke their own MCP clients; another user's grant id gets the same 404 as an unknown one"
 
+# Spec: oauth, "Cap on a client" and "Change own client's level"; grants, "Client caps narrow grants".
+# set_level <user> <password> <grant id> <level>: sets o_status and o_body.
+set_level() { o_probe "$CLIENTS_API/$3" -u "$1:$2" -X PUT -H 'OCS-APIRequest: true' -H 'Accept: application/json' --data-urlencode "level=$4"; }
+CAP_WRITE="{\"path\":\"/$FILE\",\"content\":\"capped\"}"
+# expect_capped <token> <why>: only read-only tools are listed, and calling files_write is refused.
+expect_capped() {
+	mcp_bearer "$1" tools/list
+	printf '%s' "$o_body" | jq -e '([.result.tools[].name] | index("files_read") != null) and all(.result.tools[]; .annotations.readOnlyHint == true)' >/dev/null \
+		|| fail "$2: tools/list is not capped at read: $o_status $o_body"
+	bearer_tool "$1" 71 files_write "$CAP_WRITE"
+	printf '%s' "$o_body" | jq -e '.error.message == "Unknown tool: files_write"' >/dev/null || fail "$2: files_write was not refused: $o_status $o_body"
+}
+# expect_writes <token> <why>: files_write is listed and runs.
+expect_writes() {
+	mcp_bearer "$1" tools/list
+	printf '%s' "$o_body" | jq -e '[.result.tools[].name] | index("files_write") != null' >/dev/null || fail "$2: files_write is not listed: $o_status $o_body"
+	bearer_tool "$1" 72 files_write "$CAP_WRITE"
+	[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.result and (.result.isError | not)' >/dev/null || fail "$2: files_write failed: $o_status $o_body"
+}
+# cap_tokens: reads CAP_ACCESS and CAP_REFRESH from a token response.
+cap_tokens() {
+	[ "$o_status" = "200" ] || fail "token request of a capped client: $o_status $o_body"
+	CAP_ACCESS=$(printf '%s' "$o_body" | jq -r '.access_token')
+	CAP_REFRESH=$(printf '%s' "$o_body" | jq -r '.refresh_token')
+}
+cap_refresh() {
+	token_request --data grant_type=refresh_token --data-urlencode "refresh_token=$CAP_REFRESH" --data-urlencode "client_id=$CLIENT_ID"
+	cap_tokens
+}
+occ chorus:grant:set files delete --user="$NC_USER" >/dev/null || fail "granting delete on files to $NC_USER"
+LEVEL=read
+authorize_code
+LEVEL=delete
+exchange
+cap_tokens
+expect_capped "$CAP_ACCESS" "a client capped at read"
+cap_refresh
+expect_capped "$CAP_ACCESS" "a client capped at read, after a refresh"
+# The admin's browser session next to the token does not lift the cap, nor stand in for a dead token.
+o_probe "$ENDPOINT" -b "$OJAR" -H 'Content-Type: application/json' -H 'Accept: application/json' -H "Authorization: Bearer $CAP_ACCESS" \
+	--data '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e 'all(.result.tools[]; .annotations.readOnlyHint == true)' >/dev/null \
+	|| fail "a browser session lifts the client's cap: $o_status $o_body"
+o_probe "$ENDPOINT" -b "$OJAR" -H 'Content-Type: application/json' -H 'Accept: application/json' -H "Authorization: Bearer $ACCESS4" --data "$EP_PING"
+[ "$o_status" = "401" ] || fail "a browser session stands in for a revoked token ($o_status)"
+rpc 73 tools/list '{}' | jq -e '[.result.tools[].name] | index("files_write") != null' >/dev/null || fail "an app-password sign-in lost files_write"
+echo "ok   a client capped at read neither lists nor runs files_write for a user with delete, also after a refresh"
+
+clients_api "$NC_USER" "$NC_PASSWORD" GET
+CAP_GRANT=$(printf '%s' "$o_body" | jq -r --arg n "Chorus smoke $$" '[.ocs.data[] | select(.clientName == $n and .maxLevel == "read")] | if length == 1 then .[0].grantId else empty end')
+[ -n "$CAP_GRANT" ] || fail "the capped client is not listed once with maxLevel read: $o_body"
+# The client cannot lift its own cap: its token opens the MCP endpoint only.
+for probe in "GET $CLIENTS_API" "PUT $CLIENTS_API/$CAP_GRANT" "DELETE $CLIENTS_API/$CAP_GRANT"; do
+	o_probe "${probe#* }" -X "${probe%% *}" -H "Authorization: Bearer $CAP_ACCESS" -H 'OCS-APIRequest: true' -H 'Accept: application/json' --data level=delete
+	[ "$o_status" = "401" ] || fail "the settings API answered a Chorus token's ${probe%% *} with $o_status: $o_body"
+done
+set_level "$SMOKE_USER" "$SMOKE_USER_PASSWORD" "$CAP_GRANT" delete
+[ "$o_status" = "404" ] && printf '%s' "$o_body" | jq -e '.ocs.meta.message == "No such MCP client"' >/dev/null || fail "another user's level change: $o_status $o_body"
+for level in none admin; do
+	set_level "$NC_USER" "$NC_PASSWORD" "$CAP_GRANT" "$level"
+	[ "$o_status" = "400" ] || fail "setting the level '$level' returned $o_status: $o_body"
+done
+expect_capped "$CAP_ACCESS" "after refused level changes"
+echo "ok   the settings API refuses the client's own token, another user and a level that is not a choice"
+
+set_level "$NC_USER" "$NC_PASSWORD" "$CAP_GRANT" delete
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.ocs.data.maxLevel == "delete"' >/dev/null || fail "raising the level: $o_status $o_body"
+expect_writes "$CAP_ACCESS" "after raising the level"
+cap_refresh
+expect_writes "$CAP_ACCESS" "after raising the level and a refresh"
+bearer_tool "$CAP_ACCESS" 75 files_delete "{\"path\":\"/$FILE\"}"
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.result and (.result.isError | not)' >/dev/null || fail "files_delete at level delete: $o_status $o_body"
+set_level "$NC_USER" "$NC_PASSWORD" "$CAP_GRANT" read
+[ "$o_status" = "200" ] || fail "lowering the level: $o_status $o_body"
+expect_capped "$CAP_ACCESS" "after lowering the level"
+cap_refresh
+expect_capped "$CAP_ACCESS" "after lowering the level and a refresh"
+clients_api "$NC_USER" "$NC_PASSWORD" DELETE "$CAP_GRANT"
+[ "$o_status" = "200" ] || fail "revoking the capped client returned $o_status: $o_body"
+echo "ok   raising and lowering a client's level takes effect at once and survives a refresh"
+
 # Spec: oauth, "Registration switch", "Document URL", "Document fetch", "Document clients at the
 # token endpoint" and "Consent page names the client".
 oauth_registration() {
@@ -1465,7 +1939,7 @@ if curl -fsS --max-time 10 "$DOC_URL" 2>/dev/null | jq -e --arg u "$DOC_URL" '.c
 	done
 	nonce=$(printf '%s' "$page" | sed -n 's/.*name="nonce" value="\([^"]*\)".*/\1/p' | head -n 1)
 	token=$(printf '%s' "$page" | sed -n 's/.*name="requesttoken" value="\([^"]*\)".*/\1/p' | head -n 1)
-	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow
+	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow --data "level=$LEVEL"
 	DOC_CODE=$(printf '%s' "$o_location" | sed -n 's/.*[?&]code=\([^&]*\).*/\1/p')
 	[ "$o_status" = "303" ] && [ -n "$DOC_CODE" ] || fail "approving a document client: $o_status '$o_location'"
 	token_request --data grant_type=authorization_code --data-urlencode "code=$DOC_CODE" --data-urlencode "client_id=$DOC_URL" \

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Tests\Unit\OAuth;
 
+use OCA\Chorus\Grants\Level;
 use OCA\Chorus\OAuth\Client;
 use OCA\Chorus\OAuth\Code;
 use OCA\Chorus\OAuth\IOAuthStore;
@@ -60,7 +61,7 @@ class FakeOAuthStore implements IOAuthStore {
 		if ($token === null || $token->used) {
 			return false;
 		}
-		$this->tokens[$hash] = new Token($token->hash, $token->kind, $token->grantId, $token->clientId, $token->userId, $token->expiresAt, true);
+		$this->tokens[$hash] = new Token($token->hash, $token->kind, $token->grantId, $token->clientId, $token->userId, $token->expiresAt, true, $token->maxLevel);
 		return true;
 	}
 
@@ -76,12 +77,30 @@ class FakeOAuthStore implements IOAuthStore {
 			}
 			$known = $grants[$token->grantId]['expires'] ?? null;
 			if ($known === null || $token->expiresAt > $known) {
-				$grants[$token->grantId] = ['grantId' => $token->grantId, 'clientId' => $token->clientId, 'expires' => $token->expiresAt];
+				$grants[$token->grantId] = ['grantId' => $token->grantId, 'clientId' => $token->clientId, 'expires' => $token->expiresAt, 'maxLevel' => $token->maxLevel];
 			}
 		}
 		$grants = array_values($grants);
 		usort($grants, static fn (array $a, array $b): int => $b['expires'] <=> $a['expires'] ?: strcmp($a['grantId'], $b['grantId']));
 		return $grants;
+	}
+
+	public function setGrantLevel(string $userId, string $grantId, Level $level): bool {
+		$found = false;
+		foreach ($this->tokens as $hash => $token) {
+			if ($token->grantId === $grantId && $token->userId === $userId) {
+				$this->setTokenLevel((string)$hash, $level);
+				$found = true;
+			}
+		}
+		return $found;
+	}
+
+	public function setTokenLevel(string $hash, ?Level $level): void {
+		$token = $this->tokens[$hash] ?? null;
+		if ($token !== null) {
+			$this->tokens[$hash] = new Token($token->hash, $token->kind, $token->grantId, $token->clientId, $token->userId, $token->expiresAt, $token->used, $level);
+		}
 	}
 
 	public function deleteUserGrant(string $userId, string $grantId): int {
