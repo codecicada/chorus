@@ -26,6 +26,9 @@ and versions follow [semantic versioning](https://semver.org).
   `tables_list_rows`, `tables_create_row` (needs `write`), `tables_update_row` and
   `tables_delete_row` (both need `delete`). It works on tables and on views, so also for a user who
   has only a view shared with them. Written against Tables 2.5.0.
+- Files: `files_move` and `files_copy` move, rename and copy files and folders of any type. They
+  never replace an existing file, and refuse a source that a share gives without download. Both
+  need the `delete` grant.
 
 ## 0.23.0 - 2026-12-20
 

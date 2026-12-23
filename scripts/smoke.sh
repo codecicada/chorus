@@ -187,6 +187,14 @@ cleanup() {
 		occ config:app:delete chorus oauth_registration_enabled >/dev/null 2>&1 || true
 		rm -f "${OJAR:-}" "${SJAR:-}"
 	fi
+	[ -z "${MOVE_DIR:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+		"$NC_URL/remote.php/dav/files/$NC_USER/$MOVE_DIR" 2>/dev/null || true
+	# Put shareapi_allow_view_without_download back as the move and copy checks found it.
+	case "${VIEW_WAS:-}" in
+		'') ;;
+		unset) occ config:app:delete core shareapi_allow_view_without_download >/dev/null 2>&1 || true ;;
+		*) occ config:app:set core shareapi_allow_view_without_download --value "$VIEW_WAS" >/dev/null 2>&1 || true ;;
+	esac
 	[ -z "${SEARCH_DIR:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/remote.php/dav/files/$NC_USER/$SEARCH_DIR" 2>/dev/null || true
 	[ -z "${TAG_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
@@ -444,6 +452,92 @@ rpc 13 tools/call "{\"name\":\"files_list\",\"arguments\":{\"path\":\"$MISSING\"
 	|| missing_fail "the missing parent folder must not be created"
 echo "ok   the missing parent folder was not created"
 # --- end of missing parent folder checks ---
+
+# --- Files: move and copy (spec: files-provider, "Move and copy") ---
+MOVE_DIR="chorus-smoke-move-$$"
+MOVE_DAV="$NC_URL/remote.php/dav/files/$NC_USER/$MOVE_DIR"
+# relocate <rpc|as_smoke_user> <move|copy> <from> <to>: prints the tool call's result.
+relocate() {
+	"$1" 15 tools/call "{\"name\":\"files_$2\",\"arguments\":{\"from\":\"$3\",\"to\":\"$4\"}}" | jq -c '.result'
+}
+# relocate_refused <message> <relocate args...>: the call must give this tool error.
+relocate_refused() {
+	expected="$1"; shift
+	out=$(relocate "$@")
+	printf '%s' "$out" | jq -e --arg t "$expected" '.isError == true and .content[0].text == $t' >/dev/null \
+		|| fail "files_$2 $3 to $4 must give '$expected', got $out"
+}
+for dir in "" /sub /view /plain /readonly; do
+	curl -sS -f -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X MKCOL "$MOVE_DAV$dir" || fail "could not create the folder $MOVE_DIR$dir"
+done
+# Not UTF-8, so files_read and files_write could not carry it.
+move_pdf=$(mktemp)
+{ printf '%%PDF-1.4\n\377\376\000'; head -c 5000 /dev/urandom; } >"$move_pdf"
+MOVE_SUM=$(sha256sum <"$move_pdf")
+for file in a.pdf view/secret.pdf plain/open.pdf; do
+	curl -sS -f -o /dev/null -u "$NC_USER:$NC_PASSWORD" -T "$move_pdf" "$MOVE_DAV/$file" || fail "could not upload $file"
+done
+rm -f "$move_pdf"
+# move_sum <path>: the checksum of a file in $MOVE_DIR.
+move_sum() { curl -sS -f -u "$NC_USER:$NC_PASSWORD" "$MOVE_DAV/$1" | sha256sum; }
+
+relocate rpc move "$MOVE_DIR/a.pdf" "$MOVE_DIR/sub/b.pdf" \
+	| jq -e --arg f "/$MOVE_DIR/a.pdf" --arg t "/$MOVE_DIR/sub/b.pdf" '.structuredContent == {"from": $f, "to": $t}' >/dev/null || fail "files_move"
+[ "$(move_sum sub/b.pdf)" = "$MOVE_SUM" ] || fail "files_move changed the PDF"
+relocate_refused "Not found: /$MOVE_DIR/a.pdf" rpc copy "$MOVE_DIR/a.pdf" "$MOVE_DIR/c.pdf"
+relocate rpc copy "$MOVE_DIR/sub" "$MOVE_DIR/sub2" | jq -e '.isError != true' >/dev/null || fail "files_copy of a folder"
+[ "$(move_sum sub2/b.pdf)" = "$MOVE_SUM" ] && [ "$(move_sum sub/b.pdf)" = "$MOVE_SUM" ] || fail "files_copy must copy the PDF and keep the original"
+echo "ok   files_move and files_copy keep a PDF intact"
+
+for action in move copy; do
+	relocate_refused "Already exists: /$MOVE_DIR/plain/open.pdf" rpc $action "$MOVE_DIR/sub/b.pdf" "$MOVE_DIR/plain/open.pdf"
+	relocate_refused "Refusing to $action the top folder" rpc $action / "$MOVE_DIR/top"
+	relocate_refused "Cannot $action a folder into itself: /$MOVE_DIR/sub" rpc $action "$MOVE_DIR/sub" "$MOVE_DIR/sub/sub"
+	relocate_refused "Parent folder not found: /$MOVE_DIR/none" rpc $action "$MOVE_DIR/sub/b.pdf" "$MOVE_DIR/none/b.pdf"
+done
+echo "ok   files_move and files_copy refuse an existing target, the top folder, a folder into itself and a missing parent"
+
+# The second user gets two folders and a file with download disabled, and one folder with it enabled.
+VIEW_WAS=$(occ config:app:get core shareapi_allow_view_without_download || true)
+VIEW_WAS=${VIEW_WAS:-unset}
+occ config:app:set core shareapi_allow_view_without_download --value no >/dev/null || fail "occ config:app:set shareapi_allow_view_without_download"
+occ chorus:grant:set files delete --user="$SMOKE_USER" >/dev/null || fail "occ chorus:grant:set files for the second user"
+NO_DOWNLOAD='[{"scope":"permissions","key":"download","value":false}]'
+# move_share <path> <attributes> <permissions>: shares it with the second user.
+move_share() {
+	api_admin --data-urlencode "path=/$MOVE_DIR/$1" --data shareType=0 --data-urlencode "shareWith=$SMOKE_USER" --data "permissions=$3" \
+		--data-urlencode "attributes=$2" "$NC_URL/ocs/v2.php/apps/files_sharing/api/v1/shares"
+	[ "$api_status" = "200" ] || fail "could not share $1: $api_status $api_body"
+}
+move_share view "$NO_DOWNLOAD" 31
+move_share sub "$NO_DOWNLOAD" 31
+move_share sub2/b.pdf "$NO_DOWNLOAD" 19
+move_share plain '[]' 31
+move_share readonly '[]' 1
+MOVE_AS="$NC_URL/remote.php/dav/files/$SMOKE_USER"
+curl -sS -f -o /dev/null -u "$SMOKE_USER:$SMOKE_USER_PASSWORD" -X MKCOL "$MOVE_AS/own" || fail "could not create the second user's folder"
+curl -sS -f -o /dev/null -u "$SMOKE_USER:$SMOKE_USER_PASSWORD" -X MOVE -H "Destination: $MOVE_AS/own/nested" "$MOVE_AS/sub" \
+	|| fail "could not put a share in the second user's folder"
+for action in move copy; do
+	relocate_refused "Not permitted: /b.pdf" as_smoke_user $action b.pdf mine.pdf
+	relocate_refused "Not permitted: /view/secret.pdf" as_smoke_user $action view/secret.pdf mine.pdf
+	relocate_refused "Not permitted: /view" as_smoke_user $action view mine
+	relocate_refused "Not permitted: /own/nested" as_smoke_user $action own mine
+done
+as_smoke_user 16 tools/call '{"name":"files_list","arguments":{"path":"/"}}' \
+	| jq -e '[.result.structuredContent.items[].name] | (index("mine") // index("mine.pdf")) == null and index("own") != null and index("view") != null' >/dev/null \
+	|| fail "a refused move or copy must change nothing"
+relocate as_smoke_user copy plain/open.pdf mine.pdf | jq -e '.isError != true' >/dev/null || fail "files_copy from a share with download enabled"
+echo "ok   files_move and files_copy refuse a view-only file, a view-only folder and a folder that holds one"
+# Node::move() alone would write into a read-only share.
+for action in move copy; do
+	relocate_refused "Not permitted: /mine.pdf to /readonly/mine.pdf" as_smoke_user $action mine.pdf readonly/mine.pdf
+done
+rpc 16 tools/call "{\"name\":\"files_list\",\"arguments\":{\"path\":\"$MOVE_DIR/readonly\"}}" \
+	| jq -e '.result.structuredContent.items == []' >/dev/null || fail "a read-only share must stay empty"
+echo "ok   files_move and files_copy refuse a read-only target folder"
+occ chorus:grant:remove files --user="$SMOKE_USER" >/dev/null
+# --- end of move and copy checks ---
 
 # Argument validation (spec: provider-contract, "Required-argument check"): Chorus refuses the
 # wrong type before the provider runs.
