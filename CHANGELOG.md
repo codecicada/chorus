@@ -5,6 +5,15 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Versions (app id `files_versions`): `files_versions_list` lists the versions Nextcloud keeps of a
+  file and `files_versions_restore` brings one back, so a client can undo a `files_write`. Restoring
+  needs the `delete` grant: it replaces the file's content, which Nextcloud keeps as a version until
+  it expires. Versions have their own grants under `files_versions`: where `files` is set to `none`,
+  set `files_versions` to `none` too, or the dates, sizes, authors and labels of a file's versions
+  show with the default `read`.
+
 ## 0.23.0 - 2026-12-20
 
 ### Added
