@@ -12,6 +12,7 @@ namespace OCA\Chorus\Mcp;
 use OCA\Chorus\AppInfo\Application;
 use OCA\Chorus\OAuth\OAuthConfig;
 use OCA\Chorus\OAuth\OAuthUrls;
+use OCA\Chorus\OAuth\Token;
 use OCA\Chorus\OAuth\TokenService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http;
@@ -43,6 +44,12 @@ use OCP\IUserSession;
  * session that carries a user id without a matching login token is refused by Nextcloud anyway,
  * so the token stays usable at the MCP endpoint only.
  *
+ * A token may carry a cap, the most its client may do. It goes to Caller, which narrows the user's
+ * grants with it until end() (spec: oauth, "Cap on a client"). When the request carries a browser
+ * session next to the token, Nextcloud signs the user in from the session. The cap holds then too,
+ * and a token that has ended or is another user's is refused: the session must not give a client
+ * more than its token does.
+ *
  * A refused token is not throttled: tokens have about 285 bits, so guessing is hopeless, and
  * Nextcloud's brute-force delay would slow every request from the address, including clients that
  * merely hold an expired token and the app-password clients behind the same address.
@@ -59,6 +66,7 @@ class SignIn {
 		private TokenService $tokens,
 		private OAuthUrls $urls,
 		private ISession $session,
+		private Caller $caller,
 	) {
 	}
 
@@ -66,14 +74,18 @@ class SignIn {
 	 * @return IUser|Response the signed-in user, or the response that refuses the request
 	 */
 	public function signIn(IRequest $request): IUser|Response {
+		$this->caller->clear();
 		if (!self::carriesCredentials($request)) {
 			return $this->refuse($request, false);
 		}
 		$user = $this->userSession->getUser();
 		$badToken = false;
-		if ($user === null) {
-			if (preg_match('/^Bearer\s(.*)$/is', $request->getHeader('Authorization'), $match) === 1) {
-				$user = $this->config->isEnabled() ? $this->userOfToken(trim($match[1])) : null;
+		$token = null;
+		if (preg_match('/^Bearer\s(.*)$/is', $request->getHeader('Authorization'), $match) === 1) {
+			$bearer = trim($match[1]);
+			$token = $this->config->isEnabled() ? $this->tokens->accessToken($bearer) : null;
+			if ($user === null) {
+				$user = $token === null ? null : $this->userOfToken($token);
 				if ($user === null) {
 					$badToken = true;
 				} else {
@@ -81,6 +93,8 @@ class SignIn {
 					$this->session->set('user_id', $user->getUID());
 					$this->sessionUserSet = true;
 				}
+			} elseif (TokenService::looksIssued($bearer) && $token?->userId !== $user->getUID()) {
+				return $this->refuse($request, true);
 			}
 		}
 
@@ -91,13 +105,16 @@ class SignIn {
 		if (!$this->appManager->isEnabledForUser(Application::APP_ID, $user)) {
 			return new JSONResponse(['message' => 'App is not enabled'], Http::STATUS_PRECONDITION_FAILED);
 		}
+		$this->caller->signedIn($token?->maxLevel);
 		return $user;
 	}
 
 	/**
-	 * Ends a token sign-in: the user id leaves the session, so nothing after this request sees it.
+	 * Ends a sign-in: the client's cap goes, and a token's user id leaves the session, so nothing
+	 * after this request sees them.
 	 */
 	public function end(): void {
+		$this->caller->clear();
 		if ($this->sessionUserSet) {
 			$this->session->remove('user_id');
 			$this->sessionUserSet = false;
@@ -116,9 +133,8 @@ class SignIn {
 		return !empty($request->server['PHP_AUTH_USER']);
 	}
 
-	private function userOfToken(string $token): ?IUser {
-		$uid = $this->tokens->userIdForAccessToken($token);
-		$user = $uid === null ? null : $this->userManager->get($uid);
+	private function userOfToken(Token $token): ?IUser {
+		$user = $this->userManager->get($token->userId);
 		return $user !== null && $user->isEnabled() ? $user : null;
 	}
 

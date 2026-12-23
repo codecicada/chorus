@@ -20,6 +20,9 @@ enum Level: string {
 	case Write = 'write';
 	case Delete = 'delete';
 
+	/** The levels a user can cap a client at (spec: oauth, "Cap on a client"). */
+	public const CAPS = [self::Read, self::Write, self::Delete];
+
 	/**
 	 * The level a tool needs, from its hints. readOnly overrides destructive, as for annotations.
 	 */
@@ -28,6 +31,27 @@ enum Level: string {
 			return self::Read;
 		}
 		return $tool->destructive ? self::Delete : self::Write;
+	}
+
+	/**
+	 * A client's cap as stored. Null is no cap. A value that is not a level allows nothing, so it
+	 * never reads as no cap.
+	 */
+	public static function storedCap(?string $value): ?self {
+		return $value === null ? null : (self::tryFrom($value) ?? self::None);
+	}
+
+	/**
+	 * A client's cap as a user sent it. It throws rather than return null, which would mean no cap.
+	 *
+	 * @throws InvalidGrantInputException
+	 */
+	public static function chosenCap(mixed $value): self {
+		$level = is_string($value) ? self::tryFrom($value) : null;
+		if ($level === null || !in_array($level, self::CAPS, true)) {
+			throw new InvalidGrantInputException('The level must be read, write or delete');
+		}
+		return $level;
 	}
 
 	public function allows(self $required): bool {
