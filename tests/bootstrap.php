@@ -11,6 +11,10 @@ declare(strict_types=1);
 require_once __DIR__ . '/../vendor/autoload.php';
 // Private OC\ interfaces that some OCP interfaces extend.
 require_once __DIR__ . '/stubs/OC/Hooks/Emitter.php';
+// Nextcloud's private unified search classes; the Search provider mocks them.
+foreach (['Search/FilterCollection', 'Search/SearchQuery', 'Search/SearchComposer', 'AppFramework/Bootstrap/ServiceRegistration', 'AppFramework/Bootstrap/RegistrationContext', 'AppFramework/Bootstrap/Coordinator'] as $stub) {
+	require_once __DIR__ . '/stubs/OC/' . $stub . '.php';
+}
 // Stubs of the Notes app, which nextcloud/ocp does not ship; the Notes provider mocks them.
 foreach (glob(__DIR__ . '/stubs/OCA/Notes/Service/*.php') ?: [] as $stub) {
 	require_once $stub;

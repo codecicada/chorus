@@ -27,6 +27,7 @@ request, and an OpenSpec change or a change to GOVERNANCE.md needs both core mai
 | Collectives (`lib/Providers/Collectives`) | core maintainers |
 | Shares (`lib/Providers/Shares`) | core maintainers |
 | Tags (`lib/Providers/SystemTags`) | core maintainers |
+| Search (`lib/Providers/Search`) | core maintainers |
 
 ## Emeritus
 

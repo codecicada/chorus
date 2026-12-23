@@ -5,6 +5,12 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Search: `chorus_search` looks in every app at once (files, tags, calendar, contacts, notes, Deck,
+  Talk, News and Collectives) and groups the hits by app, with the ids other tools take. It
+  searches only the apps the user has enabled and holds at least `read` on.
+
 ## 0.23.0 - 2026-12-20
 
 ### Added

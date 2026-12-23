@@ -170,6 +170,12 @@ cleanup() {
 	occ chorus:grant:remove files_sharing --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove files_sharing --user="$SMOKE_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove systemtags --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove chorus --user="$NC_USER" >/dev/null 2>&1 || true
+	[ -z "${DECK_LIMITED:-}" ] || occ app:enable deck >/dev/null 2>&1 || true
+	[ -z "${FIND_NOTE:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+		"$NC_URL/index.php/apps/notes/api/v1/notes/$FIND_NOTE" 2>/dev/null || true
+	[ -z "${FIND_ROOM:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
+		"$NC_URL/ocs/v2.php/apps/spreed/api/v4/room/$FIND_ROOM" 2>/dev/null || true
 	# Put the fallback grant and the app's enablement back as the fallback checks found them.
 	[ -z "${FALLBACK_WAS:-}" ] || occ chorus:grant:fallback "$FALLBACK_WAS" >/dev/null 2>&1 || true
 	[ -z "${ENABLED_WAS:-}" ] || occ app:enable chorus >/dev/null 2>&1 || true
@@ -1186,6 +1192,42 @@ tool 183 systemtags_tag "{\"path\":\"$SEARCH_DIR/$P-report.pdf\",\"tag\":\"NoSuc
 	|| fail "systemtags_tag without create must refuse a missing tag"
 echo "ok   systemtags_untag; a missing tag is refused"
 
+# --- Unified search (spec: search-provider) ---------------------------------------------------
+# One word in a file name, a note's content and a Talk message.
+FIND="zebra$$"
+put "$FIND.md" 1700000000
+FIND_NOTE=$(tool 190 notes_create "{\"title\":\"Smoke animals $$\",\"content\":\"A $FIND at the zoo\"}" | jq -r '.structuredContent.id // empty')
+[ -n "$FIND_NOTE" ] || fail "could not create the note to search for"
+FIND_ROOM=$(tool 191 spreed_create_conversation "{\"name\":\"Smoke secret $$\"}" | jq -r '.structuredContent.token // empty')
+[ -n "$FIND_ROOM" ] || fail "could not create the conversation to search in"
+tool 192 spreed_send_message "{\"token\":\"$FIND_ROOM\",\"message\":\"$FIND in Talk\"}" | jq -e '.structuredContent.id' >/dev/null || fail "could not send the message to search for"
+
+tool 193 chorus_search "{\"query\":\"$FIND\"}" | jq -e --arg p "$SEARCH_DIR/$FIND.md" --argjson n "$FIND_NOTE" --arg r "$FIND_ROOM" \
+	'.structuredContent | (.warnings == []) and ([.apps[] | {(.app): [.items[].ids]}] | add
+		| (.files == [{"path": $p}]) and (.notes == [{"noteId": $n}]) and (.spreed | length == 1 and .[0].token == $r and .[0].messageId > 0))' >/dev/null \
+	|| fail "chorus_search must find the file, the note and the message, each with its ids"
+tool 194 chorus_search "{\"query\":\"$FIND\",\"apps\":[\"notes\"]}" | jq -e '.structuredContent | .searched == ["notes"] and (.apps | map(.app)) == ["notes"]' >/dev/null \
+	|| fail "chorus_search with apps must search only those"
+echo "ok   chorus_search finds a file, a note and a Talk message, with ids; apps narrows it"
+
+occ chorus:grant:set spreed none --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set spreed none"
+tool 195 chorus_search "{\"query\":\"$FIND\"}" | jq -e --arg r "$FIND_ROOM" \
+	'(.structuredContent.apps | map(.app) | index("files") != null) and (tostring | (contains("spreed") or contains($r) or contains("Smoke secret") or contains("in Talk")) | not)' >/dev/null \
+	|| fail "with grant none on Talk, chorus_search must show nothing of Talk"
+# refused_app <id> <app>: the refusal of an app, without the app's own name.
+refused_app() { tool "$1" chorus_search "{\"query\":\"$FIND\",\"apps\":[\"$2\"]}" | jq -r --arg a "$2" 'select(.isError == true) | .content[0].text | sub($a; "APP")'; }
+[ -n "$(refused_app 196 spreed)" ] && [ "$(refused_app 196 spreed)" = "$(refused_app 197 nosuchapp)" ] \
+	|| fail "an app the user may not search must be refused like an unknown one"
+occ chorus:grant:set spreed delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set spreed"
+echo "ok   with grant none on Talk, chorus_search shows nothing of it and refuses it like an unknown app"
+
+tool_as 198 chorus_search "{\"query\":\"$FIND\"}" | jq -e '.structuredContent | .apps == [] and (.searched | index("files") != null)' >/dev/null \
+	|| fail "chorus_search must not show one user's data to another"
+occ chorus:grant:set chorus none --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set chorus none"
+rpc 199 tools/list '{}' | jq -e '[.result.tools[].name] | index("chorus_search") == null' >/dev/null || fail "grant none on chorus must hide chorus_search"
+occ chorus:grant:remove chorus --user="$NC_USER" >/dev/null || fail "occ chorus:grant:remove chorus"
+echo "ok   another user finds none of it; grant none on chorus hides the tool"
+
 # --- OAuth sign-in (specs: oauth, mcp-endpoint) ----------------------------------------------
 OAUTH_WAS=checked
 ISSUER="$NC_URL/index.php/apps/chorus"
@@ -1312,13 +1354,24 @@ bearer_tool() {
 for call in 'files_list {"path":"/"}' 'files_search {"name":"chorus"}' 'calendar_list_calendars {}' \
 	'contacts_list_address_books {}' 'notes_list {}' 'deck_list_boards {}' 'spreed_list_conversations {}' \
 	'news_list_feeds {}' 'whiteboard_list {}' 'collectives_list_collectives {}' 'files_sharing_list_shares {}' \
-	'systemtags_list_tags {}'; do
+	'systemtags_list_tags {}' 'chorus_search {"query":"chorus"}'; do
 	name=${call%% *}
 	bearer_tool "$ACCESS" 70 "$name" "${call#* }"
 	[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.result and (.result.isError | not)' >/dev/null \
 		|| fail "$name with an OAuth token: $o_status $o_body"
 done
 echo "ok   one tool of every provider works with an OAuth token"
+# Nextcloud loads an app limited to a group before the token's user is known, search providers too.
+if [ "$(occ config:app:get deck enabled)" = "yes" ]; then
+	DECK_LIMITED=1
+	occ app:enable deck --groups "$SHARE_GROUP" >/dev/null || fail "occ app:enable deck --groups"
+	bearer_tool "$ACCESS" 71 chorus_search "{\"query\":\"$FIND\"}"
+	printf '%s' "$o_body" | jq -e '.result.structuredContent.searched | (index("files") != null) and (index("deck") == null)' >/dev/null \
+		|| fail "chorus_search with an OAuth token must not search an app the user does not have: $o_body"
+	occ app:enable deck >/dev/null || fail "occ app:enable deck"
+	DECK_LIMITED=
+	echo "ok   chorus_search with an OAuth token leaves out an app limited to another group"
+fi
 
 token_request --data grant_type=refresh_token --data-urlencode "refresh_token=$REFRESH" --data-urlencode "client_id=$CLIENT_ID"
 [ "$o_status" = "200" ] || fail "refresh: $o_status $o_body"

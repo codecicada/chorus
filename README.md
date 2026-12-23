@@ -174,6 +174,7 @@ reaches beyond what the user can do in Nextcloud. The security model is written 
 | Collectives (needs the Collectives app) | `collectives_list_collectives`, `collectives_list_pages`, `collectives_read_page`, `collectives_create_page`, `collectives_update_page` | [lib/Providers/Collectives](lib/Providers/Collectives) |
 | Shares (app id `files_sharing`) | `files_sharing_list_shares`, `files_sharing_share`, `files_sharing_update_share`, `files_sharing_unshare` | [lib/Providers/Shares](lib/Providers/Shares) |
 | Tags (app id `systemtags`) | `systemtags_list_tags`, `systemtags_tag`, `systemtags_untag` | [lib/Providers/SystemTags](lib/Providers/SystemTags) |
+| Search (app id `chorus`): one search over files, tags, events, tasks, contacts, notes, Deck, Talk, News and Collectives, in the apps the user has and may read | `chorus_search` | [lib/Providers/Search](lib/Providers/Search) |
 
 ## Add tools for your app
 
