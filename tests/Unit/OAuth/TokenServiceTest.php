@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Tests\Unit\OAuth;
 
+use OCA\Chorus\Grants\Level;
 use OCA\Chorus\OAuth\OAuthError;
 use OCA\Chorus\OAuth\Token;
 use OCA\Chorus\OAuth\TokenService;
@@ -16,11 +17,12 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IUser;
 use OCP\IUserManager;
 use OCP\Security\ISecureRandom;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
  * spec: oauth, "Consent" (codes), "Token request", "Refresh", "Bearer token at the endpoint" (expiry),
- * "Tokens only for enabled users".
+ * "Tokens only for enabled users", "Cap on a client".
  */
 class TokenServiceTest extends TestCase {
 	private const CALLBACK = 'http://127.0.0.1:33418/callback';
@@ -53,8 +55,8 @@ class TokenServiceTest extends TestCase {
 		$this->service = new TokenService($this->store, $time, $random, $userManager);
 	}
 
-	private function code(): string {
-		return $this->service->issueCode('desk', 'alice', self::CALLBACK, self::CHALLENGE);
+	private function code(?Level $maxLevel = null): string {
+		return $this->service->issueCode('desk', 'alice', self::CALLBACK, self::CHALLENGE, $maxLevel);
 	}
 
 	/** @return array<string, mixed> */
@@ -74,10 +76,17 @@ class TokenServiceTest extends TestCase {
 
 		$this->assertSame(['access_token', 'token_type', 'expires_in', 'refresh_token', 'scope'], array_keys($tokens));
 		$this->assertSame(['Bearer', 3600, 'mcp'], [$tokens['token_type'], $tokens['expires_in'], $tokens['scope']]);
-		$this->assertSame('alice', $this->service->userIdForAccessToken($tokens['access_token']));
+		$this->assertSame('alice', $this->service->accessToken($tokens['access_token'])?->userId);
 		$refresh = $this->store->findToken(hash('sha256', $tokens['refresh_token']));
 		$this->assertSame([Token::REFRESH, $this->now + 30 * 86400], [$refresh->kind, $refresh->expiresAt]);
-		$this->assertNull($this->service->userIdForAccessToken($tokens['refresh_token']));
+		$this->assertNull($this->service->accessToken($tokens['refresh_token'])?->userId);
+	}
+
+	public function testRecognisesTheFormOfItsTokens(): void {
+		$this->assertTrue(TokenService::looksIssued($this->exchange($this->code())['access_token']));
+		foreach (['', 'nope', 'aB3dE-fG4hJ-kL5mN-pQ6rS-tU7vW', str_repeat('a', 72), str_repeat('a', 47) . '.', str_repeat('a', 48) . "\n"] as $other) {
+			$this->assertFalse(TokenService::looksIssued($other), $other);
+		}
 	}
 
 	public function testWrongVerifier(): void {
@@ -106,7 +115,7 @@ class TokenServiceTest extends TestCase {
 		$second = $this->service->refresh($first['refresh_token'], 'desk')->toArray();
 
 		$this->assertNotSame($first['access_token'], $second['access_token']);
-		$this->assertSame('alice', $this->service->userIdForAccessToken($second['access_token']));
+		$this->assertSame('alice', $this->service->accessToken($second['access_token'])?->userId);
 		$this->assertInvalidGrant(fn () => $this->service->refresh($second['refresh_token'], 'other'));
 	}
 
@@ -115,21 +124,21 @@ class TokenServiceTest extends TestCase {
 		$second = $this->service->refresh($first['refresh_token'], 'desk')->toArray();
 
 		$this->assertInvalidGrant(fn () => $this->service->refresh($first['refresh_token'], 'desk'));
-		$this->assertNull($this->service->userIdForAccessToken($second['access_token']));
+		$this->assertNull($this->service->accessToken($second['access_token'])?->userId);
 		$this->assertInvalidGrant(fn () => $this->service->refresh($second['refresh_token'], 'desk'));
 	}
 
 	public function testExpiredTokens(): void {
 		$tokens = $this->exchange($this->code());
 		$this->now += 3601;
-		$this->assertNull($this->service->userIdForAccessToken($tokens['access_token']));
+		$this->assertNull($this->service->accessToken($tokens['access_token'])?->userId);
 		$this->now += 30 * 86400;
 		$this->assertInvalidGrant(fn () => $this->service->refresh($tokens['refresh_token'], 'desk'));
 	}
 
 	public function testUnknownTokens(): void {
-		$this->assertNull($this->service->userIdForAccessToken('nope'));
-		$this->assertNull($this->service->userIdForAccessToken(''));
+		$this->assertNull($this->service->accessToken('nope')?->userId);
+		$this->assertNull($this->service->accessToken('')?->userId);
 		$this->assertInvalidGrant(fn () => $this->service->refresh('nope', 'desk'));
 	}
 
@@ -170,7 +179,7 @@ class TokenServiceTest extends TestCase {
 		$tokens = $this->exchange($this->code());
 		$this->code();
 		$this->assertSame(3, $this->service->revokeUser('alice'));
-		$this->assertNull($this->service->userIdForAccessToken($tokens['access_token']));
+		$this->assertNull($this->service->accessToken($tokens['access_token'])?->userId);
 	}
 
 	/**
@@ -193,6 +202,98 @@ class TokenServiceTest extends TestCase {
 		};
 		$racing->tokens = $this->store->tokens;
 		$racing->revokeOnMarkUsed = $grantId;
+		$service = $this->serviceOn($racing);
+
+		$this->assertInvalidGrant(fn () => $service->refresh($first['refresh_token'], 'desk'));
+		$this->assertSame([], $racing->tokens);
+		$this->assertSame([], $racing->listUserGrants('alice', $this->now));
+	}
+
+	public function testTheCapPassesFromTheCodeToTheTokensAndSurvivesEveryRefresh(): void {
+		$tokens = $this->exchange($this->code(Level::Read));
+		$this->assertSame(Level::Read, $this->service->accessToken($tokens['access_token'])->maxLevel);
+		for ($i = 0; $i < 3; $i++) {
+			$tokens = $this->service->refresh($tokens['refresh_token'], 'desk')->toArray();
+			$this->assertSame(Level::Read, $this->service->accessToken($tokens['access_token'])->maxLevel);
+		}
+		foreach ($this->store->tokens as $token) {
+			$this->assertSame(Level::Read, $token->maxLevel);
+		}
+	}
+
+	public function testAClientWithoutACapStaysWithoutOne(): void {
+		$tokens = $this->exchange($this->code());
+		$tokens = $this->service->refresh($tokens['refresh_token'], 'desk')->toArray();
+		$token = $this->service->accessToken($tokens['access_token']);
+		$this->assertNotNull($token);
+		$this->assertNull($token->maxLevel);
+	}
+
+	/** @return iterable<string, array{?Level, list<array{string, Level}>}> the level before, and each change with the store call it follows */
+	public static function levelChangesDuringARefresh(): iterable {
+		yield 'before the new tokens are stored' => [Level::Delete, [['markUsed', Level::Read]]];
+		yield 'between the two new tokens' => [Level::Delete, [['addToken', Level::Read]]];
+		yield 'after the new tokens are stored' => [Level::Delete, [['findToken', Level::Read]]];
+		yield 'again while the refresh corrects its tokens' => [Level::Delete, [['markUsed', Level::Write], ['findToken', Level::Read]]];
+		yield 'raised' => [Level::Read, [['markUsed', Level::Delete]]];
+		yield 'on a client without a cap' => [null, [['markUsed', Level::Read]]];
+	}
+
+	/**
+	 * spec: oauth, "Level changed during a refresh": the new tokens carry the new level.
+	 *
+	 * @param list<array{string, Level}> $changes
+	 */
+	#[DataProvider('levelChangesDuringARefresh')]
+	public function testALevelChangeDuringARefreshIsNotUndone(?Level $before, array $changes): void {
+		$first = $this->exchange($this->code($before));
+		// The user picks another level right after the named store call of the refresh.
+		$racing = new class extends FakeOAuthStore {
+			public string $grantId = '';
+			/** @var list<array{string, Level}> */
+			public array $changes = [];
+
+			private function after(string $call): void {
+				if (($this->changes[0][0] ?? null) === $call) {
+					$this->setGrantLevel('alice', $this->grantId, array_shift($this->changes)[1]);
+				}
+			}
+
+			public function markUsed(string $hash): bool {
+				$marked = parent::markUsed($hash);
+				$this->after('markUsed');
+				return $marked;
+			}
+
+			public function addToken(Token $token): void {
+				parent::addToken($token);
+				$this->after('addToken');
+			}
+
+			public function findToken(string $hash): ?Token {
+				$token = parent::findToken($hash);
+				// Only the read of the used token, after the new ones are stored.
+				if ($token !== null && $token->used) {
+					$this->after('findToken');
+				}
+				return $token;
+			}
+		};
+		$racing->tokens = $this->store->tokens;
+		$racing->grantId = $this->store->findToken(hash('sha256', $first['refresh_token']))->grantId;
+		$racing->changes = $changes;
+
+		$this->serviceOn($racing)->refresh($first['refresh_token'], 'desk');
+
+		$this->assertSame([], $racing->changes, 'every change ran');
+		$this->assertCount(4, $racing->tokens);
+		foreach ($racing->tokens as $token) {
+			$this->assertSame(end($changes)[1], $token->maxLevel, $token->kind);
+		}
+	}
+
+	/** A service like setUp()'s, for alice only, on another store. */
+	private function serviceOn(FakeOAuthStore $store): TokenService {
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturn($this->now);
 		$random = $this->createMock(ISecureRandom::class);
@@ -201,11 +302,7 @@ class TokenServiceTest extends TestCase {
 		$alice->method('isEnabled')->willReturn(true);
 		$userManager = $this->createMock(IUserManager::class);
 		$userManager->method('get')->willReturn($alice);
-		$service = new TokenService($racing, $time, $random, $userManager);
-
-		$this->assertInvalidGrant(fn () => $service->refresh($first['refresh_token'], 'desk'));
-		$this->assertSame([], $racing->tokens);
-		$this->assertSame([], $racing->listUserGrants('alice', $this->now));
+		return new TokenService($store, $time, $random, $userManager);
 	}
 
 	private function assertInvalidGrant(callable $call): void {

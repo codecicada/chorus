@@ -1311,14 +1311,17 @@ token=$(curl -sS -c "$OJAR" -b "$OJAR" "$NC_URL/login" | sed -n 's/.*data-reques
 status=$(curl -sS -o /dev/null -w '%{http_code}' -c "$OJAR" -b "$OJAR" -H "Origin: $NC_URL" \
 	--data-urlencode "user=$NC_USER" --data-urlencode "password=$NC_PASSWORD" --data-urlencode "requesttoken=$token" "$NC_URL/login")
 [ "$status" = "303" ] || fail "browser sign-in for OAuth returned $status, expected 303"
-# authorize_code: opens the authorization request in the browser session and approves it; sets CODE.
+# authorize_code: opens the authorization request in the browser session and approves it at $LEVEL,
+# the most the client may do; sets CODE.
+LEVEL=delete
 authorize_code() {
 	page=$(curl -sS -c "$OJAR" -b "$OJAR" "$AUTHORIZE")
 	printf '%s' "$page" | grep -q "Chorus smoke $$" || fail "the consent page does not name the client"
 	nonce=$(printf '%s' "$page" | sed -n 's/.*name="nonce" value="\([^"]*\)".*/\1/p' | head -n 1)
 	token=$(printf '%s' "$page" | sed -n 's/.*name="requesttoken" value="\([^"]*\)".*/\1/p' | head -n 1)
 	[ -n "$nonce" ] && [ -n "$token" ] || fail "no nonce or requesttoken on the consent page"
-	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow
+	[ "$(printf '%s' "$page" | sed -n 's/.*name="level" value="\([a-z]*\)" checked.*/\1/p')" = "read" ] || fail "the consent page does not preselect read"
+	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow --data "level=$LEVEL"
 	[ "$o_status" = "303" ] || fail "approval returned $o_status, expected 303"
 	case "$o_location" in "$CALLBACK?code="*"&state=smoke$$&iss="*) ;; *) fail "approval redirected to '$o_location'" ;; esac
 	CODE=$(printf '%s' "$o_location" | sed -n 's/.*[?&]code=\([^&]*\).*/\1/p')
@@ -1329,6 +1332,14 @@ o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=
 [ "$o_status" = "412" ] || fail "approval without the requesttoken returned $o_status, expected Nextcloud's CSRF refusal (412)"
 authorize_code
 echo "ok   consent after the Nextcloud login; refused without the CSRF token; approval returns code, state and iss"
+for level in '' none admin; do
+	page=$(curl -sS -c "$OJAR" -b "$OJAR" "$AUTHORIZE")
+	nonce=$(printf '%s' "$page" | sed -n 's/.*name="nonce" value="\([^"]*\)".*/\1/p' | head -n 1)
+	token=$(printf '%s' "$page" | sed -n 's/.*name="requesttoken" value="\([^"]*\)".*/\1/p' | head -n 1)
+	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow --data "level=$level"
+	[ "$o_status" = "400" ] && [ -z "$o_location" ] || fail "approval with the level '$level' returned $o_status '$o_location', expected 400 and no redirect"
+done
+echo "ok   the consent page preselects read; an approval without a valid level is refused"
 
 token_request --data grant_type=authorization_code --data-urlencode "code=$CODE" --data-urlencode "client_id=$CLIENT_ID" \
 	--data-urlencode "redirect_uri=$CALLBACK" --data-urlencode "code_verifier=wrong-$VERIFIER"
@@ -1462,6 +1473,87 @@ clients_api "$NC_USER" "$NC_PASSWORD" GET
 printf '%s' "$o_body" | jq -e --arg g "$GRANT" '[.ocs.data[] | select(.grantId == $g)] == []' >/dev/null || fail "a revoked client is still listed: $o_body"
 echo "ok   users list and revoke their own MCP clients; another user's grant id gets the same 404 as an unknown one"
 
+# Spec: oauth, "Cap on a client" and "Change own client's level"; grants, "Client caps narrow grants".
+# set_level <user> <password> <grant id> <level>: sets o_status and o_body.
+set_level() { o_probe "$CLIENTS_API/$3" -u "$1:$2" -X PUT -H 'OCS-APIRequest: true' -H 'Accept: application/json' --data-urlencode "level=$4"; }
+CAP_WRITE="{\"path\":\"/$FILE\",\"content\":\"capped\"}"
+# expect_capped <token> <why>: only read-only tools are listed, and calling files_write is refused.
+expect_capped() {
+	mcp_bearer "$1" tools/list
+	printf '%s' "$o_body" | jq -e '([.result.tools[].name] | index("files_read") != null) and all(.result.tools[]; .annotations.readOnlyHint == true)' >/dev/null \
+		|| fail "$2: tools/list is not capped at read: $o_status $o_body"
+	bearer_tool "$1" 71 files_write "$CAP_WRITE"
+	printf '%s' "$o_body" | jq -e '.error.message == "Unknown tool: files_write"' >/dev/null || fail "$2: files_write was not refused: $o_status $o_body"
+}
+# expect_writes <token> <why>: files_write is listed and runs.
+expect_writes() {
+	mcp_bearer "$1" tools/list
+	printf '%s' "$o_body" | jq -e '[.result.tools[].name] | index("files_write") != null' >/dev/null || fail "$2: files_write is not listed: $o_status $o_body"
+	bearer_tool "$1" 72 files_write "$CAP_WRITE"
+	[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.result and (.result.isError | not)' >/dev/null || fail "$2: files_write failed: $o_status $o_body"
+}
+# cap_tokens: reads CAP_ACCESS and CAP_REFRESH from a token response.
+cap_tokens() {
+	[ "$o_status" = "200" ] || fail "token request of a capped client: $o_status $o_body"
+	CAP_ACCESS=$(printf '%s' "$o_body" | jq -r '.access_token')
+	CAP_REFRESH=$(printf '%s' "$o_body" | jq -r '.refresh_token')
+}
+cap_refresh() {
+	token_request --data grant_type=refresh_token --data-urlencode "refresh_token=$CAP_REFRESH" --data-urlencode "client_id=$CLIENT_ID"
+	cap_tokens
+}
+occ chorus:grant:set files delete --user="$NC_USER" >/dev/null || fail "granting delete on files to $NC_USER"
+LEVEL=read
+authorize_code
+LEVEL=delete
+exchange
+cap_tokens
+expect_capped "$CAP_ACCESS" "a client capped at read"
+cap_refresh
+expect_capped "$CAP_ACCESS" "a client capped at read, after a refresh"
+# The admin's browser session next to the token does not lift the cap, nor stand in for a dead token.
+o_probe "$ENDPOINT" -b "$OJAR" -H 'Content-Type: application/json' -H 'Accept: application/json' -H "Authorization: Bearer $CAP_ACCESS" \
+	--data '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e 'all(.result.tools[]; .annotations.readOnlyHint == true)' >/dev/null \
+	|| fail "a browser session lifts the client's cap: $o_status $o_body"
+o_probe "$ENDPOINT" -b "$OJAR" -H 'Content-Type: application/json' -H 'Accept: application/json' -H "Authorization: Bearer $ACCESS4" --data "$EP_PING"
+[ "$o_status" = "401" ] || fail "a browser session stands in for a revoked token ($o_status)"
+rpc 73 tools/list '{}' | jq -e '[.result.tools[].name] | index("files_write") != null' >/dev/null || fail "an app-password sign-in lost files_write"
+echo "ok   a client capped at read neither lists nor runs files_write for a user with delete, also after a refresh"
+
+clients_api "$NC_USER" "$NC_PASSWORD" GET
+CAP_GRANT=$(printf '%s' "$o_body" | jq -r --arg n "Chorus smoke $$" '[.ocs.data[] | select(.clientName == $n and .maxLevel == "read")] | if length == 1 then .[0].grantId else empty end')
+[ -n "$CAP_GRANT" ] || fail "the capped client is not listed once with maxLevel read: $o_body"
+# The client cannot lift its own cap: its token opens the MCP endpoint only.
+for probe in "GET $CLIENTS_API" "PUT $CLIENTS_API/$CAP_GRANT" "DELETE $CLIENTS_API/$CAP_GRANT"; do
+	o_probe "${probe#* }" -X "${probe%% *}" -H "Authorization: Bearer $CAP_ACCESS" -H 'OCS-APIRequest: true' -H 'Accept: application/json' --data level=delete
+	[ "$o_status" = "401" ] || fail "the settings API answered a Chorus token's ${probe%% *} with $o_status: $o_body"
+done
+set_level "$SMOKE_USER" "$SMOKE_USER_PASSWORD" "$CAP_GRANT" delete
+[ "$o_status" = "404" ] && printf '%s' "$o_body" | jq -e '.ocs.meta.message == "No such MCP client"' >/dev/null || fail "another user's level change: $o_status $o_body"
+for level in none admin; do
+	set_level "$NC_USER" "$NC_PASSWORD" "$CAP_GRANT" "$level"
+	[ "$o_status" = "400" ] || fail "setting the level '$level' returned $o_status: $o_body"
+done
+expect_capped "$CAP_ACCESS" "after refused level changes"
+echo "ok   the settings API refuses the client's own token, another user and a level that is not a choice"
+
+set_level "$NC_USER" "$NC_PASSWORD" "$CAP_GRANT" delete
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.ocs.data.maxLevel == "delete"' >/dev/null || fail "raising the level: $o_status $o_body"
+expect_writes "$CAP_ACCESS" "after raising the level"
+cap_refresh
+expect_writes "$CAP_ACCESS" "after raising the level and a refresh"
+bearer_tool "$CAP_ACCESS" 75 files_delete "{\"path\":\"/$FILE\"}"
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.result and (.result.isError | not)' >/dev/null || fail "files_delete at level delete: $o_status $o_body"
+set_level "$NC_USER" "$NC_PASSWORD" "$CAP_GRANT" read
+[ "$o_status" = "200" ] || fail "lowering the level: $o_status $o_body"
+expect_capped "$CAP_ACCESS" "after lowering the level"
+cap_refresh
+expect_capped "$CAP_ACCESS" "after lowering the level and a refresh"
+clients_api "$NC_USER" "$NC_PASSWORD" DELETE "$CAP_GRANT"
+[ "$o_status" = "200" ] || fail "revoking the capped client returned $o_status: $o_body"
+echo "ok   raising and lowering a client's level takes effect at once and survives a refresh"
+
 # Spec: oauth, "Registration switch", "Document URL", "Document fetch", "Document clients at the
 # token endpoint" and "Consent page names the client".
 oauth_registration() {
@@ -1494,7 +1586,7 @@ if curl -fsS --max-time 10 "$DOC_URL" 2>/dev/null | jq -e --arg u "$DOC_URL" '.c
 	done
 	nonce=$(printf '%s' "$page" | sed -n 's/.*name="nonce" value="\([^"]*\)".*/\1/p' | head -n 1)
 	token=$(printf '%s' "$page" | sed -n 's/.*name="requesttoken" value="\([^"]*\)".*/\1/p' | head -n 1)
-	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow
+	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow --data "level=$LEVEL"
 	DOC_CODE=$(printf '%s' "$o_location" | sed -n 's/.*[?&]code=\([^&]*\).*/\1/p')
 	[ "$o_status" = "303" ] && [ -n "$DOC_CODE" ] || fail "approving a document client: $o_status '$o_location'"
 	token_request --data grant_type=authorization_code --data-urlencode "code=$DOC_CODE" --data-urlencode "client_id=$DOC_URL" \

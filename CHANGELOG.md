@@ -7,6 +7,10 @@ and versions follow [semantic versioning](https://semver.org).
 
 ### Added
 
+- OAuth: a user picks the most a client may do, `read` (preselected), `write` or `delete`, when
+  approving it, and can change it later at *Personal settings → Chorus*. The client gets the lower
+  of that level and the user's grant. Clients approved before keep working without a limit. A browser
+  session sent next to a Chorus token no longer stands in for a token that has ended.
 - Deleted files: `files_trashbin_list` lists the user's trash and `files_trashbin_restore` restores
   an item from it. A restore needs the `write` grant, never overwrites a file, and returns the path
   where the item landed. No tool empties the trash or deletes from it. The trash has its own grants
