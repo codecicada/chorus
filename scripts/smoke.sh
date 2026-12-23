@@ -156,6 +156,9 @@ cleanup() {
 	occ chorus:grant:remove files --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove files --group=admin >/dev/null 2>&1 || true
 	occ chorus:grant:remove files --default >/dev/null 2>&1 || true
+	occ chorus:grant:remove files_trashbin --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove files_versions --user="$NC_USER" >/dev/null 2>&1 || true
+	occ chorus:grant:remove files_versions --user="$SMOKE_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove calendar --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove contacts --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove notes --user="$NC_USER" >/dev/null 2>&1 || true
@@ -188,6 +191,12 @@ cleanup() {
 		"$NC_URL/remote.php/dav/files/$NC_USER/$SEARCH_DIR" 2>/dev/null || true
 	[ -z "${TAG_ID:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/remote.php/dav/systemtags/$TAG_ID" 2>/dev/null || true
+	for path in "${TRASH_DIR:-}" "${TRASH_TOP:-}"; do
+		[ -z "$path" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+			"$NC_URL/remote.php/dav/files/$NC_USER/$path" 2>/dev/null || true
+	done
+	[ -z "${VERSIONS_FILE:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
+		"$NC_URL/remote.php/dav/files/$NC_USER/$VERSIONS_FILE" 2>/dev/null || true
 	# Deleting the folder removes its shares.
 	[ -z "${SHARE_DIR:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE \
 		"$NC_URL/remote.php/dav/files/$NC_USER/$SHARE_DIR" 2>/dev/null || true
@@ -1339,6 +1348,92 @@ tool 183 systemtags_tag "{\"path\":\"$SEARCH_DIR/$P-report.pdf\",\"tag\":\"NoSuc
 	|| fail "systemtags_tag without create must refuse a missing tag"
 echo "ok   systemtags_untag; a missing tag is refused"
 
+# --- Deleted files (spec: trash-provider) ---------------------------------------------------------
+occ chorus:grant:set files_trashbin write --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set files_trashbin"
+TRASH_DIR="chorus-smoke-trash-$$"
+TRASH_FILE="smoke$$-deleted.txt"
+curl -sS -f -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X MKCOL "$NC_URL/remote.php/dav/files/$NC_USER/$TRASH_DIR" || fail "could not create the trash smoke folder"
+# trash_file <content>: writes the file and deletes it; sets TRASH_ID to its id in the trash.
+trash_file() {
+	tool 190 files_write "{\"path\":\"$TRASH_DIR/$TRASH_FILE\",\"content\":\"$1\"}" | jq -e '.isError | not' >/dev/null || fail "could not write $TRASH_FILE"
+	tool 191 files_delete "{\"path\":\"$TRASH_DIR/$TRASH_FILE\"}" | jq -e '.isError | not' >/dev/null || fail "could not delete $TRASH_FILE"
+	TRASH_ID=$(tool 192 files_trashbin_list "{\"name\":\"$TRASH_FILE\",\"limit\":1}" \
+		| jq -r --arg n "$TRASH_FILE" --arg p "/$TRASH_DIR/$TRASH_FILE" '.structuredContent.items[] | select(.name == $n and .originalPath == $p and .type == "file") | .id')
+	[ -n "$TRASH_ID" ] || fail "files_trashbin_list must list the deleted file with its original path"
+}
+# trash_restored <content> <path>: the restored file must hold the content at the path.
+trash_restored() {
+	tool 193 files_read "$(jq -cn --arg p "$2" '{path: $p}')" | jq -e --arg c "$1" '.content[0].text == $c' >/dev/null || fail "$2 must hold '$1'"
+}
+
+trash_file first
+tool 194 files_trashbin_restore "{\"id\":$TRASH_ID}" | jq -e --arg p "/$TRASH_DIR/$TRASH_FILE" '.structuredContent.path == $p' >/dev/null \
+	|| fail "files_trashbin_restore must put the file back where it was"
+trash_restored first "/$TRASH_DIR/$TRASH_FILE"
+tool 195 files_trashbin_restore "{\"id\":$TRASH_ID}" \
+	| jq -e --arg t "Not found in the trash: $TRASH_ID" '.isError == true and .content[0].text == $t' >/dev/null \
+	|| fail "an item that left the trash must not be restored again"
+echo "ok   files_trashbin_list and files_trashbin_restore bring a deleted file back"
+
+trash_file second
+tool 196 files_write "{\"path\":\"$TRASH_DIR/$TRASH_FILE\",\"content\":\"third\"}" | jq -e '.structuredContent.created == true' >/dev/null || fail "could not take the deleted file's name"
+RESTORED=$(tool 197 files_trashbin_restore "{\"id\":$TRASH_ID}" | jq -r '.structuredContent.path // empty')
+case "$RESTORED" in
+	"/$TRASH_DIR/$TRASH_FILE" | '') fail "a restore to a taken name must get a free one, got '$RESTORED'" ;;
+	"/$TRASH_DIR/"*) ;;
+	*) fail "a restore to a taken name must stay in its folder, got '$RESTORED'" ;;
+esac
+trash_restored second "$RESTORED"
+trash_restored third "/$TRASH_DIR/$TRASH_FILE"
+echo "ok   files_trashbin_restore does not overwrite; it returns the new name"
+
+trash_file fourth
+curl -sS -f -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE "$NC_URL/remote.php/dav/files/$NC_USER/$TRASH_DIR" || fail "could not delete the trash smoke folder"
+TRASH_TOP=$TRASH_FILE
+tool 198 files_trashbin_restore "{\"id\":$TRASH_ID}" \
+	| jq -e --arg p "/$TRASH_FILE" --arg o "/$TRASH_DIR/$TRASH_FILE" '.structuredContent.path == $p and .structuredContent.originalPath == $o' >/dev/null \
+	|| fail "a restore without its original folder must land in the top folder and say so"
+trash_restored fourth "/$TRASH_FILE"
+echo "ok   files_trashbin_restore lands in the top folder when the original folder is gone"
+
+# --- Versions provider (spec: versions-provider) -----------------------------------------------
+occ chorus:grant:set files_versions delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set files_versions"
+occ chorus:grant:set files_versions delete --user="$SMOKE_USER" >/dev/null || fail "occ chorus:grant:set files_versions for the second user"
+VERSIONS_FILE="chorus-smoke-versions-$$.txt"
+# versions_text <id>: the content of the file now.
+versions_text() { tool "$1" files_read "{\"path\":\"$VERSIONS_FILE\"}" | jq -r '.content[0].text'; }
+tool 190 files_write "{\"path\":\"$VERSIONS_FILE\",\"content\":\"first text\"}" | jq -e '.structuredContent.created == true' >/dev/null || fail "files_write for the versions checks"
+# Nextcloud names a version by its modification time in seconds, so the two writes need two times.
+sleep 2
+tool 191 files_write "{\"path\":\"$VERSIONS_FILE\",\"content\":\"second, longer text\"}" | jq -e '.structuredContent.created == false' >/dev/null || fail "files_write must replace the file"
+V_LIST=$(tool 192 files_versions_list "{\"path\":\"$VERSIONS_FILE\"}")
+printf '%s' "$V_LIST" | jq -e --arg u "$NC_USER" '.structuredContent.items | (map(.current) == [true, false]) and (map(.size) == [19, 10]) and (.[1].author == $u)' >/dev/null \
+	|| fail "files_versions_list must list the current version, then the replaced one: $V_LIST"
+printf '%s' "$V_LIST" | jq -e 'tostring | contains("first text") | not' >/dev/null || fail "files_versions_list must not return content"
+V_OLD=$(printf '%s' "$V_LIST" | jq -r '.structuredContent.items[1].revision')
+V_NEW=$(printf '%s' "$V_LIST" | jq -r '.structuredContent.items[0].revision')
+echo "ok   files_versions_list lists a replaced file's versions, newest first, without content"
+
+tool 193 files_versions_restore "{\"path\":\"$VERSIONS_FILE\",\"revision\":\"1000000000\"}" \
+	| jq -e --arg t "Not found: revision 1000000000 of /$VERSIONS_FILE" '.isError == true and .content[0].text == $t' >/dev/null || fail "files_versions_restore must refuse an unknown revision"
+tool 194 files_versions_restore "{\"path\":\"$VERSIONS_FILE\",\"revision\":\"$V_NEW\"}" \
+	| jq -e '.isError == true and (.content[0].text | startswith("Already the current version"))' >/dev/null || fail "files_versions_restore must refuse the current version"
+[ "$(versions_text 195)" = "second, longer text" ] || fail "a refused restore must change nothing"
+tool 196 files_versions_restore "{\"path\":\"$VERSIONS_FILE\",\"revision\":\"$V_OLD\"}" \
+	| jq -e --arg o "$V_OLD" --arg n "$V_NEW" '.structuredContent | .revision == $o and .replacedRevision == $n' >/dev/null || fail "files_versions_restore must restore and name the replaced version"
+[ "$(versions_text 197)" = "first text" ] || fail "the restored file must have its old content"
+tool 198 files_versions_restore "{\"path\":\"$VERSIONS_FILE\",\"revision\":\"$V_NEW\"}" | jq -e '.isError | not' >/dev/null || fail "files_versions_restore must undo a restore"
+[ "$(versions_text 199)" = "second, longer text" ] || fail "undoing the restore must bring the replaced content back"
+echo "ok   files_versions_restore brings old content back and can be undone; unknown and current revisions are refused"
+
+tool 200 files_sharing_share "{\"path\":\"$VERSIONS_FILE\",\"shareType\":\"user\",\"shareWith\":\"$SMOKE_USER\",\"permissions\":[\"read\"]}" | jq -e '.isError | not' >/dev/null || fail "could not share the versions file"
+tool_as 201 files_versions_list "{\"path\":\"$VERSIONS_FILE\"}" | jq -e --arg o "$V_OLD" '.structuredContent.items | map(.revision) | index($o) != null' >/dev/null \
+	|| fail "files_versions_list must list the versions of a file shared with the user"
+tool_as 202 files_versions_restore "{\"path\":\"$VERSIONS_FILE\",\"revision\":\"$V_OLD\"}" \
+	| jq -e '.isError == true and (.content[0].text | startswith("Not permitted: "))' >/dev/null || fail "files_versions_restore must refuse a user with a read-only share"
+[ "$(versions_text 203)" = "second, longer text" ] || fail "a restore without permission must change nothing"
+echo "ok   a read-only share lists versions but cannot restore one"
+
 # --- OAuth sign-in (specs: oauth, mcp-endpoint) ----------------------------------------------
 OAUTH_WAS=checked
 ISSUER="$NC_URL/index.php/apps/chorus"
@@ -1411,14 +1506,17 @@ token=$(curl -sS -c "$OJAR" -b "$OJAR" "$NC_URL/login" | sed -n 's/.*data-reques
 status=$(curl -sS -o /dev/null -w '%{http_code}' -c "$OJAR" -b "$OJAR" -H "Origin: $NC_URL" \
 	--data-urlencode "user=$NC_USER" --data-urlencode "password=$NC_PASSWORD" --data-urlencode "requesttoken=$token" "$NC_URL/login")
 [ "$status" = "303" ] || fail "browser sign-in for OAuth returned $status, expected 303"
-# authorize_code: opens the authorization request in the browser session and approves it; sets CODE.
+# authorize_code: opens the authorization request in the browser session and approves it at $LEVEL,
+# the most the client may do; sets CODE.
+LEVEL=delete
 authorize_code() {
 	page=$(curl -sS -c "$OJAR" -b "$OJAR" "$AUTHORIZE")
 	printf '%s' "$page" | grep -q "Chorus smoke $$" || fail "the consent page does not name the client"
 	nonce=$(printf '%s' "$page" | sed -n 's/.*name="nonce" value="\([^"]*\)".*/\1/p' | head -n 1)
 	token=$(printf '%s' "$page" | sed -n 's/.*name="requesttoken" value="\([^"]*\)".*/\1/p' | head -n 1)
 	[ -n "$nonce" ] && [ -n "$token" ] || fail "no nonce or requesttoken on the consent page"
-	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow
+	[ "$(printf '%s' "$page" | sed -n 's/.*name="level" value="\([a-z]*\)" checked.*/\1/p')" = "read" ] || fail "the consent page does not preselect read"
+	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow --data "level=$LEVEL"
 	[ "$o_status" = "303" ] || fail "approval returned $o_status, expected 303"
 	case "$o_location" in "$CALLBACK?code="*"&state=smoke$$&iss="*) ;; *) fail "approval redirected to '$o_location'" ;; esac
 	CODE=$(printf '%s' "$o_location" | sed -n 's/.*[?&]code=\([^&]*\).*/\1/p')
@@ -1429,6 +1527,14 @@ o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=
 [ "$o_status" = "412" ] || fail "approval without the requesttoken returned $o_status, expected Nextcloud's CSRF refusal (412)"
 authorize_code
 echo "ok   consent after the Nextcloud login; refused without the CSRF token; approval returns code, state and iss"
+for level in '' none admin; do
+	page=$(curl -sS -c "$OJAR" -b "$OJAR" "$AUTHORIZE")
+	nonce=$(printf '%s' "$page" | sed -n 's/.*name="nonce" value="\([^"]*\)".*/\1/p' | head -n 1)
+	token=$(printf '%s' "$page" | sed -n 's/.*name="requesttoken" value="\([^"]*\)".*/\1/p' | head -n 1)
+	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow --data "level=$level"
+	[ "$o_status" = "400" ] && [ -z "$o_location" ] || fail "approval with the level '$level' returned $o_status '$o_location', expected 400 and no redirect"
+done
+echo "ok   the consent page preselects read; an approval without a valid level is refused"
 
 token_request --data grant_type=authorization_code --data-urlencode "code=$CODE" --data-urlencode "client_id=$CLIENT_ID" \
 	--data-urlencode "redirect_uri=$CALLBACK" --data-urlencode "code_verifier=wrong-$VERIFIER"
@@ -1462,7 +1568,8 @@ bearer_tool() {
 	o_probe "$ENDPOINT" -H 'Content-Type: application/json' -H 'Accept: application/json' -H "Authorization: Bearer $1" \
 		--data "{\"jsonrpc\":\"2.0\",\"id\":$2,\"method\":\"tools/call\",\"params\":{\"name\":\"$3\",\"arguments\":$4}}"
 }
-for call in 'files_list {"path":"/"}' 'files_search {"name":"chorus"}' 'calendar_list_calendars {}' \
+for call in 'files_list {"path":"/"}' 'files_search {"name":"chorus"}' 'files_trashbin_list {}' \
+	"files_versions_list {\"path\":\"$VERSIONS_FILE\"}" 'calendar_list_calendars {}' \
 	'contacts_list_address_books {}' 'notes_list {}' 'deck_list_boards {}' 'spreed_list_conversations {}' \
 	'news_list_feeds {}' 'whiteboard_list {}' 'collectives_list_collectives {}' 'tables_list_tables {}' 'files_sharing_list_shares {}' \
 	'systemtags_list_tags {}'; do
@@ -1567,6 +1674,87 @@ clients_api "$NC_USER" "$NC_PASSWORD" GET
 printf '%s' "$o_body" | jq -e --arg g "$GRANT" '[.ocs.data[] | select(.grantId == $g)] == []' >/dev/null || fail "a revoked client is still listed: $o_body"
 echo "ok   users list and revoke their own MCP clients; another user's grant id gets the same 404 as an unknown one"
 
+# Spec: oauth, "Cap on a client" and "Change own client's level"; grants, "Client caps narrow grants".
+# set_level <user> <password> <grant id> <level>: sets o_status and o_body.
+set_level() { o_probe "$CLIENTS_API/$3" -u "$1:$2" -X PUT -H 'OCS-APIRequest: true' -H 'Accept: application/json' --data-urlencode "level=$4"; }
+CAP_WRITE="{\"path\":\"/$FILE\",\"content\":\"capped\"}"
+# expect_capped <token> <why>: only read-only tools are listed, and calling files_write is refused.
+expect_capped() {
+	mcp_bearer "$1" tools/list
+	printf '%s' "$o_body" | jq -e '([.result.tools[].name] | index("files_read") != null) and all(.result.tools[]; .annotations.readOnlyHint == true)' >/dev/null \
+		|| fail "$2: tools/list is not capped at read: $o_status $o_body"
+	bearer_tool "$1" 71 files_write "$CAP_WRITE"
+	printf '%s' "$o_body" | jq -e '.error.message == "Unknown tool: files_write"' >/dev/null || fail "$2: files_write was not refused: $o_status $o_body"
+}
+# expect_writes <token> <why>: files_write is listed and runs.
+expect_writes() {
+	mcp_bearer "$1" tools/list
+	printf '%s' "$o_body" | jq -e '[.result.tools[].name] | index("files_write") != null' >/dev/null || fail "$2: files_write is not listed: $o_status $o_body"
+	bearer_tool "$1" 72 files_write "$CAP_WRITE"
+	[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.result and (.result.isError | not)' >/dev/null || fail "$2: files_write failed: $o_status $o_body"
+}
+# cap_tokens: reads CAP_ACCESS and CAP_REFRESH from a token response.
+cap_tokens() {
+	[ "$o_status" = "200" ] || fail "token request of a capped client: $o_status $o_body"
+	CAP_ACCESS=$(printf '%s' "$o_body" | jq -r '.access_token')
+	CAP_REFRESH=$(printf '%s' "$o_body" | jq -r '.refresh_token')
+}
+cap_refresh() {
+	token_request --data grant_type=refresh_token --data-urlencode "refresh_token=$CAP_REFRESH" --data-urlencode "client_id=$CLIENT_ID"
+	cap_tokens
+}
+occ chorus:grant:set files delete --user="$NC_USER" >/dev/null || fail "granting delete on files to $NC_USER"
+LEVEL=read
+authorize_code
+LEVEL=delete
+exchange
+cap_tokens
+expect_capped "$CAP_ACCESS" "a client capped at read"
+cap_refresh
+expect_capped "$CAP_ACCESS" "a client capped at read, after a refresh"
+# The admin's browser session next to the token does not lift the cap, nor stand in for a dead token.
+o_probe "$ENDPOINT" -b "$OJAR" -H 'Content-Type: application/json' -H 'Accept: application/json' -H "Authorization: Bearer $CAP_ACCESS" \
+	--data '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e 'all(.result.tools[]; .annotations.readOnlyHint == true)' >/dev/null \
+	|| fail "a browser session lifts the client's cap: $o_status $o_body"
+o_probe "$ENDPOINT" -b "$OJAR" -H 'Content-Type: application/json' -H 'Accept: application/json' -H "Authorization: Bearer $ACCESS4" --data "$EP_PING"
+[ "$o_status" = "401" ] || fail "a browser session stands in for a revoked token ($o_status)"
+rpc 73 tools/list '{}' | jq -e '[.result.tools[].name] | index("files_write") != null' >/dev/null || fail "an app-password sign-in lost files_write"
+echo "ok   a client capped at read neither lists nor runs files_write for a user with delete, also after a refresh"
+
+clients_api "$NC_USER" "$NC_PASSWORD" GET
+CAP_GRANT=$(printf '%s' "$o_body" | jq -r --arg n "Chorus smoke $$" '[.ocs.data[] | select(.clientName == $n and .maxLevel == "read")] | if length == 1 then .[0].grantId else empty end')
+[ -n "$CAP_GRANT" ] || fail "the capped client is not listed once with maxLevel read: $o_body"
+# The client cannot lift its own cap: its token opens the MCP endpoint only.
+for probe in "GET $CLIENTS_API" "PUT $CLIENTS_API/$CAP_GRANT" "DELETE $CLIENTS_API/$CAP_GRANT"; do
+	o_probe "${probe#* }" -X "${probe%% *}" -H "Authorization: Bearer $CAP_ACCESS" -H 'OCS-APIRequest: true' -H 'Accept: application/json' --data level=delete
+	[ "$o_status" = "401" ] || fail "the settings API answered a Chorus token's ${probe%% *} with $o_status: $o_body"
+done
+set_level "$SMOKE_USER" "$SMOKE_USER_PASSWORD" "$CAP_GRANT" delete
+[ "$o_status" = "404" ] && printf '%s' "$o_body" | jq -e '.ocs.meta.message == "No such MCP client"' >/dev/null || fail "another user's level change: $o_status $o_body"
+for level in none admin; do
+	set_level "$NC_USER" "$NC_PASSWORD" "$CAP_GRANT" "$level"
+	[ "$o_status" = "400" ] || fail "setting the level '$level' returned $o_status: $o_body"
+done
+expect_capped "$CAP_ACCESS" "after refused level changes"
+echo "ok   the settings API refuses the client's own token, another user and a level that is not a choice"
+
+set_level "$NC_USER" "$NC_PASSWORD" "$CAP_GRANT" delete
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.ocs.data.maxLevel == "delete"' >/dev/null || fail "raising the level: $o_status $o_body"
+expect_writes "$CAP_ACCESS" "after raising the level"
+cap_refresh
+expect_writes "$CAP_ACCESS" "after raising the level and a refresh"
+bearer_tool "$CAP_ACCESS" 75 files_delete "{\"path\":\"/$FILE\"}"
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.result and (.result.isError | not)' >/dev/null || fail "files_delete at level delete: $o_status $o_body"
+set_level "$NC_USER" "$NC_PASSWORD" "$CAP_GRANT" read
+[ "$o_status" = "200" ] || fail "lowering the level: $o_status $o_body"
+expect_capped "$CAP_ACCESS" "after lowering the level"
+cap_refresh
+expect_capped "$CAP_ACCESS" "after lowering the level and a refresh"
+clients_api "$NC_USER" "$NC_PASSWORD" DELETE "$CAP_GRANT"
+[ "$o_status" = "200" ] || fail "revoking the capped client returned $o_status: $o_body"
+echo "ok   raising and lowering a client's level takes effect at once and survives a refresh"
+
 # Spec: oauth, "Registration switch", "Document URL", "Document fetch", "Document clients at the
 # token endpoint" and "Consent page names the client".
 oauth_registration() {
@@ -1599,7 +1787,7 @@ if curl -fsS --max-time 10 "$DOC_URL" 2>/dev/null | jq -e --arg u "$DOC_URL" '.c
 	done
 	nonce=$(printf '%s' "$page" | sed -n 's/.*name="nonce" value="\([^"]*\)".*/\1/p' | head -n 1)
 	token=$(printf '%s' "$page" | sed -n 's/.*name="requesttoken" value="\([^"]*\)".*/\1/p' | head -n 1)
-	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow
+	o_probe "$ISSUER/oauth/authorize" -c "$OJAR" -b "$OJAR" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow --data "level=$LEVEL"
 	DOC_CODE=$(printf '%s' "$o_location" | sed -n 's/.*[?&]code=\([^&]*\).*/\1/p')
 	[ "$o_status" = "303" ] && [ -n "$DOC_CODE" ] || fail "approving a document client: $o_status '$o_location'"
 	token_request --data grant_type=authorization_code --data-urlencode "code=$DOC_CODE" --data-urlencode "client_id=$DOC_URL" \

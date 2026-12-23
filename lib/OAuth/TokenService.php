@@ -9,13 +9,14 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\OAuth;
 
+use OCA\Chorus\Grants\Level;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IUserManager;
 use OCP\Security\ISecureRandom;
 
 /**
  * Codes and tokens (spec: oauth, "Consent", "Token request", "Refresh", "Bearer token at the endpoint",
- * "Tokens only for enabled users").
+ * "Tokens only for enabled users", "Cap on a client").
  *
  * Codes and tokens are random strings stored only as SHA-256 hashes. They are Chorus's own: no
  * Nextcloud token is created, so they work at the MCP endpoint only.
@@ -36,9 +37,12 @@ class TokenService {
 	) {
 	}
 
-	public function issueCode(string $clientId, string $userId, string $redirectUri, string $codeChallenge): string {
+	/**
+	 * @param Level|null $maxLevel the most the client may do; null is no cap
+	 */
+	public function issueCode(string $clientId, string $userId, string $redirectUri, string $codeChallenge, ?Level $maxLevel): string {
 		$code = $this->secret();
-		$this->store->addCode(new Code(self::hash($code), $clientId, $userId, $redirectUri, $codeChallenge, $this->time->getTime() + self::CODE_TTL));
+		$this->store->addCode(new Code(self::hash($code), $clientId, $userId, $redirectUri, $codeChallenge, $this->time->getTime() + self::CODE_TTL, $maxLevel));
 		return $code;
 	}
 
@@ -57,7 +61,7 @@ class TokenService {
 		if (!$this->isActiveUser($stored->userId)) {
 			throw new OAuthError('invalid_grant', 'The user is disabled or no longer exists');
 		}
-		return $this->issueTokens($this->random->generate(32, ISecureRandom::CHAR_ALPHANUMERIC), $stored->clientId, $stored->userId);
+		return $this->issueTokens($this->random->generate(32, ISecureRandom::CHAR_ALPHANUMERIC), $stored->clientId, $stored->userId, $stored->maxLevel);
 	}
 
 	/**
@@ -87,19 +91,30 @@ class TokenService {
 			$this->store->deleteGrant($stored->grantId);
 			throw new OAuthError('invalid_grant', 'The refresh token was already used');
 		}
-		$pair = $this->issueTokens($stored->grantId, $stored->clientId, $stored->userId);
-		if ($this->store->findToken($hash) === null) {
-			// The grant was revoked while this request ran: do not bring it back.
-			$this->store->deleteGrant($stored->grantId);
-			throw new OAuthError('invalid_grant', 'The refresh token was revoked');
+		$maxLevel = $stored->maxLevel;
+		$pair = $this->issueTokens($stored->grantId, $stored->clientId, $stored->userId, $maxLevel);
+		// The user may revoke the grant or change its level while this request runs. Both reach the
+		// used token, but perhaps not the new ones, so read it again until the levels agree.
+		while (true) {
+			$used = $this->store->findToken($hash);
+			if ($used === null) {
+				// The grant was revoked while this request ran: do not bring it back.
+				$this->store->deleteGrant($stored->grantId);
+				throw new OAuthError('invalid_grant', 'The refresh token was revoked');
+			}
+			if ($used->maxLevel === $maxLevel) {
+				return $pair;
+			}
+			$maxLevel = $used->maxLevel;
+			$this->store->setTokenLevel(self::hash($pair->accessToken), $maxLevel);
+			$this->store->setTokenLevel(self::hash($pair->refreshToken), $maxLevel);
 		}
-		return $pair;
 	}
 
 	/**
-	 * @return string|null the user id of a valid, unexpired access token
+	 * @return Token|null the stored access token, if it is valid and unexpired
 	 */
-	public function userIdForAccessToken(string $accessToken): ?string {
+	public function accessToken(string $accessToken): ?Token {
 		if ($accessToken === '') {
 			return null;
 		}
@@ -107,7 +122,7 @@ class TokenService {
 		if ($stored === null || $stored->kind !== Token::ACCESS || $stored->expiresAt < $this->time->getTime()) {
 			return null;
 		}
-		return $stored->userId;
+		return $stored;
 	}
 
 	/**
@@ -117,17 +132,25 @@ class TokenService {
 		return $this->store->deleteUser($userId);
 	}
 
+	/**
+	 * Whether a Bearer value has the form of Chorus's own tokens. App passwords and the tokens of
+	 * Nextcloud's oauth2 app are longer or carry dashes.
+	 */
+	public static function looksIssued(string $token): bool {
+		return preg_match('/^[A-Za-z0-9]{' . self::TOKEN_LENGTH . '}$/D', $token) === 1;
+	}
+
 	private function isActiveUser(string $userId): bool {
 		$user = $this->users->get($userId);
 		return $user !== null && $user->isEnabled();
 	}
 
-	private function issueTokens(string $grantId, string $clientId, string $userId): TokenPair {
+	private function issueTokens(string $grantId, string $clientId, string $userId, ?Level $maxLevel): TokenPair {
 		$now = $this->time->getTime();
 		$access = $this->secret();
 		$refresh = $this->secret();
-		$this->store->addToken(new Token(self::hash($access), Token::ACCESS, $grantId, $clientId, $userId, $now + self::ACCESS_TTL));
-		$this->store->addToken(new Token(self::hash($refresh), Token::REFRESH, $grantId, $clientId, $userId, $now + self::REFRESH_TTL));
+		$this->store->addToken(new Token(self::hash($access), Token::ACCESS, $grantId, $clientId, $userId, $now + self::ACCESS_TTL, maxLevel: $maxLevel));
+		$this->store->addToken(new Token(self::hash($refresh), Token::REFRESH, $grantId, $clientId, $userId, $now + self::REFRESH_TTL, maxLevel: $maxLevel));
 		return new TokenPair($access, $refresh, self::ACCESS_TTL);
 	}
 

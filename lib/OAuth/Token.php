@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\OAuth;
 
+use OCA\Chorus\Grants\Level;
+
 /**
  * An access or refresh token, stored by its hash. The tokens one consent produced share a grant id.
  */
@@ -24,6 +26,8 @@ final class Token {
 		public readonly string $userId,
 		public readonly int $expiresAt,
 		public readonly bool $used = false,
+		/** The most the client may do; null is no cap. */
+		public readonly ?Level $maxLevel = null,
 	) {
 	}
 }

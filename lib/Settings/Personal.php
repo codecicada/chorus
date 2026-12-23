@@ -18,7 +18,7 @@ use OCP\Util;
 
 /**
  * The Chorus personal page: the user's MCP clients (spec: oauth, "Personal settings section").
- * js/personal-settings.js lists and revokes them through OAuthClientsApiController. The page is
+ * js/personal-settings.js lists them, changes their level and revokes them through OAuthClientsApiController. The page is
  * there whether OAuth is on or off, since tokens issued while it was on stay stored.
  */
 class Personal implements ISettings {

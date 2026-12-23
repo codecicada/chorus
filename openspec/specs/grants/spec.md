@@ -288,3 +288,26 @@ Before each change, the settings page SHALL ask for the admin's password with Ne
 - **GIVEN** the admin's last password confirmation is older than 30 minutes
 - **WHEN** the admin chooses `none` as the fallback grant on the page and confirms the password
 - **THEN** the fallback grant is `none`
+
+### Requirement: Client caps narrow grants
+
+When a request is signed in with an OAuth token that has a cap (`oauth`, "Cap on a client"), Chorus SHALL use the lower of the effective grant and the cap wherever a grant decides which tools are listed and callable. A cap SHALL NOT raise a grant. Requests signed in with an app password, or with a token without a cap, SHALL use the effective grant alone.
+
+#### Scenario: Capped below the grant
+
+- **GIVEN** `alice` has grant `delete` on `files` and client `Desk` is capped at `read`
+- **WHEN** `Desk` lists tools and calls `files_write`
+- **THEN** `files_read` is listed and `files_write` is not
+- **AND** the call is refused with `Unknown tool: files_write`
+
+#### Scenario: Capped above the grant
+
+- **GIVEN** `alice` has grant `read` on `files` and client `Desk` is capped at `delete`
+- **WHEN** `Desk` lists tools
+- **THEN** `files_write` is not listed
+
+#### Scenario: App password
+
+- **GIVEN** `alice` has grant `delete` on `files` and client `Desk` is capped at `read`
+- **WHEN** another client of `alice` lists tools with an app password
+- **THEN** `files_write` is listed
