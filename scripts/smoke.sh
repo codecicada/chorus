@@ -431,6 +431,40 @@ rpc 13 tools/call "{\"name\":\"files_list\",\"arguments\":{\"path\":\"$MISSING\"
 echo "ok   the missing parent folder was not created"
 # --- end of missing parent folder checks ---
 
+# --- Files: Office documents as text (spec: files-provider, "files_read_document reads Office documents as text") ---
+# The documents are ZIP files made for this check. BOMB is a DOCX whose main part unpacks to more
+# than 100 MiB; the ZIP file itself is gzipped twice here, because it repeats so much.
+DOC="chorus-smoke-$$.docx"
+DOC_GOOD="UEsDBBQAAAAIAAAAIQD1gMzmiAAAAM8AAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbH2PQQ4CIQxFr0LYGuECzGzUrbrwAg0UQwItAWYcby9EM0u3fe///JrHO2OdzRk9LLGJy9aQamCa5JaiFCemfmjDmiTkHIOF1rEeVM/mtmIpwaG4Q2lXSN3SLy5OO7ZL6kn1v2YlpzgjdctzSdDqkb0PFvf8aMuFLdYa6Jmi2kmCQIffDv394wNQSwMEFAAAAAgAAAAhABags8h4AAAArQAAAAsAAABfcmVscy8ucmVsc12OMQ7DIBAEv2LxAJ+VIkUErtKkjfIBBIdBMhw6zkrye1O4cFLOajW7+omrlUSlxVTbrM84PLxR2aaihte3olFRpN4AmouYbRupYvnkNRBnKx15AQohObyT2zIWgcs0XYHPC3+Nbra8oBj1Jvbgj3jsWgWzht93O1BLAwQUAAAACAAAACEAzJqpzZcAAAAeAQAAEQAAAHdvcmQvZG9jdW1lbnQueG1sdVBbDoMwDLsK4gAL28c+qo6f3WA3gNIBEm2qJKjs9mthaNIeP7aS2LIVHVWHZnbWS7G4ybOKl3IQCQqAzWBdwwcM1qfbHck1kkbqISJ1gdBY5tH3boJTVZ3BNaMvax1Vi90jc8hAGaS+DkgzFwZZWEPeZKQVV52000qb3nz6b6niDx/s2m/HMZX674AtCl7BsLeG90fqJ1BLAQIUABQAAAAIAAAAIQD1gMzmiAAAAM8AAAATAAAAAAAAAAAAAAAAAAAAAABbQ29udGVudF9UeXBlc10ueG1sUEsBAhQAFAAAAAgAAAAhABags8h4AAAArQAAAAsAAAAAAAAAAAAAAAAAuQAAAF9yZWxzLy5yZWxzUEsBAhQAFAAAAAgAAAAhAMyaqc2XAAAAHgEAABEAAAAAAAAAAAAAAAAAWgEAAHdvcmQvZG9jdW1lbnQueG1sUEsFBgAAAAADAAMAuQAAACACAAAAAA=="
+DOC_XXE="UEsDBBQAAAAIAAAAIQD1gMzmiAAAAM8AAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbH2PQQ4CIQxFr0LYGuECzGzUrbrwAg0UQwItAWYcby9EM0u3fe///JrHO2OdzRk9LLGJy9aQamCa5JaiFCemfmjDmiTkHIOF1rEeVM/mtmIpwaG4Q2lXSN3SLy5OO7ZL6kn1v2YlpzgjdctzSdDqkb0PFvf8aMuFLdYa6Jmi2kmCQIffDv394wNQSwMEFAAAAAgAAAAhABags8h4AAAArQAAAAsAAABfcmVscy8ucmVsc12OMQ7DIBAEv2LxAJ+VIkUErtKkjfIBBIdBMhw6zkrye1O4cFLOajW7+omrlUSlxVTbrM84PLxR2aaihte3olFRpN4AmouYbRupYvnkNRBnKx15AQohObyT2zIWgcs0XYHPC3+Nbra8oBj1Jvbgj3jsWgWzht93O1BLAwQUAAAACAAAACEAoWeAw6EAAADLAAAAEQAAAHdvcmQvZG9jdW1lbnQueG1sRc47D8IgEAfwr0IZHD3j4FCRRTs4+EjK0hgHBPpIyiOAoX57Sx1cfneX++dypDjdjqy5V0iiBymqKzuzBk2obmpWXRBuh1GVAKCiAMdDSBLTJyWplFa8tTIRTXo0oUwH3Mfo5mgQvdI8rK1TZt611mse59F3kKyXzluhQhhMp0fYbjY70HwwOJ98WfnJ1WV8JtLVtCeQm6xfdIu/MPwfoV9QSwECFAAUAAAACAAAACEA9YDM5ogAAADPAAAAEwAAAAAAAAAAAAAAAAAAAAAAW0NvbnRlbnRfVHlwZXNdLnhtbFBLAQIUABQAAAAIAAAAIQAWoLPIeAAAAK0AAAALAAAAAAAAAAAAAAAAALkAAABfcmVscy8ucmVsc1BLAQIUABQAAAAIAAAAIQChZ4DDoQAAAMsAAAARAAAAAAAAAAAAAAAAAFoBAAB3b3JkL2RvY3VtZW50LnhtbFBLBQYAAAAAAwADALkAAAAqAgAAAAA="
+DOC_BOMB="H4sIAAAAAAACA5Pv5mAAASbmt3f/+4eWyhz/WLz/RMyLp0InQlY43p9jvCPjpt5die9NRo3X9CojVRZLx69bWfjeVe+Iq1KAU0njDamwHDWjjVud3HmuNBkmXc2dYB5bqKmkIamWbHxzwdTpd8/t/Nvyl3W5rXz5+83fz918Pmfz9fz06vnVZyK1SpcocKw+2iUs9totvb9zbvgajo2fLs3pK5q9+E7WSq2tOz8J3/k2aZbYZDfJ7WnPj1752Ltfy9173/tfb/if3jphkronKb8nePvjzjXeptuZ/21bz+u6fP/dCX8qvn+cuHEye1zebMurgjtf/pH+3XZbbmbnynyJ13UXHs19q33HpuRb0a1/4mW+cddVbdJfnJ51OkLmzu8X7b/atd1iJO+f3WsrIPZ1ef19D+c/N47dv//+h+bjjo2FXpv31DinxhU+DnxrK7f9RmmnqNa0rWfCHl1S9bj9Rzja9PDGqK8JD2Uf+rx2tr4qvm5+dlzACmnf20nz9s3aGbD3d9HLz+H8Of//vH8sv/3diz+XjD52hv/3qf/W/9y675deaUr6/N+uGdWvbau/uLfWn825vm/T00ato7WFnn/f++R0W9l8SvmXmJ+Ru3nx+v21fx8le1/WfffTdnVVn1+oVNi9hKQ8hZd5m50sNCScDx21nXpuU1Lsxs0rDukd035q9f/shVvKnU0fo/wma33frjj1pelkw43W/978+vSK15hZOO75JcXzn5YJ/+Y1NedZ2852/s6W52czjYOjdm3fc/t+yem3b/+fStSw/nuUfV+TeKzmcjGj8v33fmSdS3n1x3t7Xd2qqpvGNYaRigxI4OeK2FlmbNL+C8zvTGJGEn+StydOtOazvdkDb3NhdiSJTeECywK9NzOU1mVv6bRAkpiwty1lr9mPiQ2tUbtnoUqUel8+9kCnQf2CdJ4iP5JMSv6euKUT0hiTmPeVGBciSShUsyZKbTXhDni+3W12B7K7bmZ7XMtulueMWLF1dSeKRPR2k1yec0wVTHsfin1CknD4dux1KFemmAIpXjnnWTvfaXUY16/f7I+Cri3Jm3frqongQ+81fxR/lDOClHz4/7ze7F7128sHreear4+5UVV9Z87SADeuiY8aryYd5ewuXbz5+JFz2mFH6sWeL7WUfWrmvvNqUGhW8VP1HW9Vv89TWLX3+GOx3XobncJ19inBE2e1uNoztknvzLRbmpsMVWqOHrJ9pBy9dPOaiPA3Oqs2dE///33XaqclzVof1ef+PCv28uA7+aVLG74FT2BkAAB3R4OoHQQAAA=="
+
+# doc_put: uploads stdin as $DOC.
+doc_put() {
+	curl -fsS -u "$NC_USER:$NC_PASSWORD" -T - "$NC_URL/remote.php/dav/files/$NC_USER/$DOC" >/dev/null || fail "uploading $DOC failed"
+}
+# doc_check <what> <jq filter>: reads $DOC and checks the result. $p is its path.
+doc_check() {
+	doc_out=$(rpc 15 tools/call "{\"name\":\"files_read_document\",\"arguments\":{\"path\":\"$DOC\"}}")
+	printf '%s' "$doc_out" | jq -e --arg p "/$DOC" "$2" >/dev/null || {
+		rpc 16 tools/call "{\"name\":\"files_delete\",\"arguments\":{\"path\":\"$DOC\"}}" >/dev/null || true
+		fail "files_read_document, $1: $(printf '%s' "$doc_out" | head -c 500)"
+	}
+	echo "ok   files_read_document: $1"
+}
+
+printf '%s' "$DOC_GOOD" | base64 -d | doc_put
+doc_check "reads a DOCX and marks it untrusted" \
+	'.result.structuredContent == {path: $p, type: "docx", part: 1, parts: 1, text: "Chorus costs\nRent\t1200"} and (.result.content[1].text | startswith("Untrusted: the result"))'
+printf '%s' "$DOC_GOOD" | base64 -d | head -c 700 | doc_put
+doc_check "refuses a damaged document" '.result.isError == true and .result.content[0].text == "The document is damaged: " + $p'
+printf '%s' "$DOC_XXE" | base64 -d | doc_put
+doc_check "refuses an external entity" '.result.isError == true and .result.content[0].text == "The document has a DOCTYPE, which this tool refuses: " + $p'
+printf '%s' "$DOC_BOMB" | base64 -d | gzip -d | gzip -d | doc_put
+doc_check "refuses a ZIP bomb" '.result.isError == true and .result.content[0].text == "The document has more than 104857600 unpacked bytes, the most this tool reads: " + $p'
+rpc 16 tools/call "{\"name\":\"files_delete\",\"arguments\":{\"path\":\"$DOC\"}}" | jq -e '.result.isError != true' >/dev/null || fail "deleting $DOC failed"
+# --- end of Office document checks ---
+
 # Argument validation (spec: provider-contract, "Required-argument check"): Chorus refuses the
 # wrong type before the provider runs.
 rpc 17 tools/call '{"name":"files_list","arguments":{"path":3}}' \

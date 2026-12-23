@@ -5,6 +5,13 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- Files: `files_read_document` reads the text of a DOCX, XLSX, PPTX, ODT, ODS or ODP document of at
+  most 20 MiB, in parts of 100,000 characters. It needs the `read` grant. It refuses documents that
+  unpack to too much, have a DOCTYPE, are damaged or have a password, and leaves out headers,
+  footers, footnotes, speaker notes and comments.
+
 ## 0.23.0 - 2026-12-20
 
 ### Added
