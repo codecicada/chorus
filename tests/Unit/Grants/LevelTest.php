@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Tests\Unit\Grants;
 
+use OCA\Chorus\Grants\InvalidGrantInputException;
 use OCA\Chorus\Grants\Level;
 use OCA\Chorus\Provider\ToolDefinition;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -53,5 +54,31 @@ class LevelTest extends TestCase {
 	public function testParsesLevelNames(): void {
 		$this->assertSame(Level::Write, Level::tryFrom('write'));
 		$this->assertNull(Level::tryFrom('admin'));
+	}
+
+	/**
+	 * spec: oauth, "Cap on a client": no stored value is no cap; an unknown one allows nothing.
+	 */
+	public function testReadsAStoredCap(): void {
+		$this->assertNull(Level::storedCap(null));
+		$this->assertSame(Level::Read, Level::storedCap('read'));
+		$this->assertSame(Level::Delete, Level::storedCap('delete'));
+		foreach (['', 'admin', 'Read', 'none'] as $value) {
+			$this->assertSame(Level::None, Level::storedCap($value), $value);
+		}
+	}
+
+	public function testOnlyReadWriteAndDeleteCanBeChosenAsACap(): void {
+		foreach ([Level::Read, Level::Write, Level::Delete] as $level) {
+			$this->assertSame($level, Level::chosenCap($level->value));
+		}
+		foreach ([null, '', 'none', 'admin', 'Read', ['read'], 1, true] as $value) {
+			try {
+				Level::chosenCap($value);
+				$this->fail('accepted ' . json_encode($value));
+			} catch (InvalidGrantInputException $e) {
+				$this->assertSame('The level must be read, write or delete', $e->getMessage());
+			}
+		}
 	}
 }
