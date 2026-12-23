@@ -1366,10 +1366,15 @@ echo "ok   one tool of every provider works with an OAuth token"
 if [ "$(occ config:app:get deck enabled)" = "yes" ]; then
 	DECK_LIMITED=1
 	occ app:enable deck --groups "$SHARE_GROUP" >/dev/null || fail "occ app:enable deck --groups"
+	# OC\AppConfig::loadConfig() keeps app config, with each app's "enabled" value, for 3 s in the web
+	# server's APCu (LOCAL_CACHE_TTL), which occ cannot clear. Until then every tool still sees Deck, on
+	# Nextcloud 34 and 35 alike; without the wait, the check passes or fails by timing.
+	sleep 4
 	bearer_tool "$ACCESS" 71 chorus_search "{\"query\":\"$FIND\"}"
 	printf '%s' "$o_body" | jq -e '.result.structuredContent.searched | (index("files") != null) and (index("deck") == null)' >/dev/null \
 		|| fail "chorus_search with an OAuth token must not search an app the user does not have: $o_body"
 	occ app:enable deck >/dev/null || fail "occ app:enable deck"
+	sleep 4
 	DECK_LIMITED=
 	echo "ok   chorus_search with an OAuth token leaves out an app limited to another group"
 fi
