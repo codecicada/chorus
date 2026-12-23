@@ -19,6 +19,10 @@
   - tdd: yes — the published list changes
   - red: the command of 2.2 → `BundledHintsTest::testBundledToolsKeepTheirHints` `Failed asserting that two arrays are identical.`
   - Acceptance: `chorus_search` is listed readOnly, after every other tool
+- [x] 2.4 Call `SearchComposer::getProviders()` with its arguments of Nextcloud 34.0.7 and 35.0.4 (user first) and of 34.0.6 and 35.0.3 (no user), in `lib/Providers/Search/UnifiedSearch.php`, with the stub on the newer signature; verify with `composer test:unit`
+  - tdd: yes — the CI smoke test found the changed signature
+  - red: `vendor/bin/phpunit --filter SearchToolProviderTest` → `getProviders(): Argument #1 ($user) must be of type OCP\IUser, string given`
+  - Acceptance: the smoke test passes on a Nextcloud from before and one from after the change
 
 ## 3. Integration and docs
 

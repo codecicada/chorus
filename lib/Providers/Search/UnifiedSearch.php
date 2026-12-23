@@ -41,9 +41,10 @@ class UnifiedSearch {
 	 *
 	 * @return list<string>
 	 */
-	public function available(): array {
+	public function available(IUser $user): array {
 		$local = [];
-		foreach ($this->composer->getProviders('', []) as $provider) {
+		$arguments = self::listArguments(new \ReflectionMethod($this->composer, 'getProviders'), $user);
+		foreach ($this->composer->getProviders(...$arguments) as $provider) {
 			// Nextcloud sets isExternalProvider from OCP\Search\IExternalProvider. An external
 			// provider sends the query to a service outside Nextcloud.
 			$local[$provider['id']] = ($provider['isExternalProvider'] ?? true) === false;
@@ -53,6 +54,18 @@ class UnifiedSearch {
 			array_keys(SearchSources::ALL),
 			static fn (string $id): bool => ($local[$id] ?? false) && ($apps[$id] ?? []) === [SearchSources::ALL[$id]['from']],
 		));
+	}
+
+	/**
+	 * The arguments of SearchComposer::getProviders(). Nextcloud 34.0.7 and 35.0.4 put the user
+	 * before the route; 34.0.6 and 35.0.3 take no user.
+	 *
+	 * @internal public for the unit tests
+	 * @return list<mixed>
+	 */
+	public static function listArguments(\ReflectionFunctionAbstract $method, IUser $user): array {
+		$values = ['user' => $user, 'route' => '', 'routeParameters' => []];
+		return array_map(static fn (\ReflectionParameter $parameter): mixed => $values[$parameter->getName()], $method->getParameters());
 	}
 
 	/**

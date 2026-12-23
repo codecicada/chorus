@@ -30,7 +30,8 @@ use Psr\Log\LoggerInterface;
  * The grant on chorus opens this tool, not the apps it searches. So, unlike other providers, this
  * one asks for the user's grant on every app itself, and searches only the apps the user has
  * enabled and may read. Nextcloud registers search providers before Chorus signs a token's user
- * in, so a registered search provider does not mean that the user has its app.
+ * in, so a registered search provider does not mean that the user has its app. Nextcloud checks
+ * that itself only since 34.0.7 and 35.0.4.
  */
 class SearchToolProvider implements IToolProvider {
 	public const DEFAULT_LIMIT = 5;
@@ -140,7 +141,7 @@ class SearchToolProvider implements IToolProvider {
 	private function searchable(IUser $user): array {
 		$allowed = [];
 		$searchable = [];
-		foreach ($this->search->available() as $id) {
+		foreach ($this->search->available($user) as $id) {
 			$source = SearchSources::ALL[$id];
 			foreach ($source['needs'] as $app) {
 				$allowed[$app] ??= $this->appManager->isEnabledForUser($app, $user)

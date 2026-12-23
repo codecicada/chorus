@@ -14,15 +14,15 @@ use OCP\Search\ISearchQuery;
 use OCP\Search\SearchResult;
 
 /**
- * Stub of Nextcloud's private class (34.0.6, the same signatures in 35.0.3), for unit tests only:
- * the provider mocks it. Only what Chorus uses.
+ * Stub of Nextcloud's private class (35.0.4, the same signatures in 34.0.7), for unit tests only:
+ * the provider mocks it. Only what Chorus uses. Up to 34.0.6 and 35.0.3, getProviders() had no $user.
  */
 class SearchComposer {
 	/**
 	 * @param array<string, mixed> $routeParameters
 	 * @return list<array{id: string, appId: string, name: string, icon: string, order: int, isExternalProvider: bool, triggers: list<string>, filters: array<string, string>, inAppSearch: bool}>
 	 */
-	public function getProviders(string $route, array $routeParameters): array {
+	public function getProviders(IUser $user, string $route, array $routeParameters): array {
 		return [];
 	}
 

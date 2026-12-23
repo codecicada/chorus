@@ -4,7 +4,9 @@
 
 Nextcloud has no public API that runs a unified search. `core/Controller/UnifiedSearchController.php`
 uses the private `OC\Search\SearchComposer` and `OC\Search\SearchQuery`: `getProviders()`,
-`buildFilterList()`, then `search()`. The code of both classes is the same in 34.0.6 and 35.0.3.
+`buildFilterList()`, then `search()`. Both classes have the same code in 34.0.6 and 35.0.3. In
+34.0.7 and 35.0.4 `getProviders()` takes the user first, and the composer checks that the user has the
+app that registers a search provider.
 `getProviders()` keeps the last registration of an id, and `search()` runs the first.
 
 Search providers seen in the development container (Nextcloud 35.0.3, Calendar 6.7.2, Contacts
@@ -33,7 +35,7 @@ boards are files.
 Things Nextcloud leaves to the caller:
 
 - Search providers are registered when apps load, before Chorus signs a token's user in. So one can be
-  registered for an app that the user does not have.
+  registered for an app that the user does not have. Nextcloud checks this since 34.0.7 and 35.0.4.
 - Notes matches and quotes note content through the file API, which does not apply a share's disabled
   download. WebDAV does.
 - The calendar search also finds events in a calendar that is in the trash bin.
@@ -49,7 +51,8 @@ Seam: `lib/Tools/BundledProviders.php` and the `IToolProvider` contract, with
    provider, the app that registers it and the Chorus apps it needs. It fails closed: another id, a
    known id from another app, or a provider flagged external is not called. `UnifiedSearch` reads
    the registrations from `OC\AppFramework\Bootstrap\Coordinator`, as the composer does, and refuses
-   an id that two apps register ("An id that two apps register").
+   an id that two apps register ("An id that two apps register"). It fills the arguments of
+   `getProviders()` by parameter name, so it works before and after the change of its signature.
 2. **The provider asks for grants itself** ("Grant none on Talk"). Chorus checks the grant on
    `chorus` only, and the tool reads other apps' data. `GrantResolver` is injected like any service:
    it depends on no provider, so there is no cycle, and the container gives the registry's own

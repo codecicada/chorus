@@ -73,10 +73,13 @@ class SearchToolProviderTest extends TestCase {
 
 	private function provider(): SearchToolProvider {
 		$composer = $this->createMock(SearchComposer::class);
-		$composer->method('getProviders')->willReturnCallback(fn (): array => array_map(
-			fn (string $id): array => ['id' => $id, 'appId' => $this->registered[$id]['appId'], 'isExternalProvider' => $this->registered[$id]['external']],
-			array_keys($this->registered),
-		));
+		$composer->method('getProviders')->willReturnCallback(function (IUser $user, string $route, array $routeParameters): array {
+			$this->assertSame(['alice', '', []], [$user->getUID(), $route, $routeParameters]);
+			return array_map(
+				fn (string $id): array => ['id' => $id, 'appId' => $this->registered[$id]['appId'], 'isExternalProvider' => $this->registered[$id]['external']],
+				array_keys($this->registered),
+			);
+		});
 		$composer->method('buildFilterList')->willReturnCallback(function (string $id, array $parameters): FilterCollection {
 			if ($this->termTooShort) {
 				return new FilterCollection();
@@ -264,6 +267,15 @@ class SearchToolProviderTest extends TestCase {
 		$this->search();
 
 		$this->assertEqualsCanonicalizing(array_keys(SearchSources::ALL), $this->searched());
+	}
+
+	public function testBothSignaturesOfNextcloudsProviderListAreMet(): void {
+		$user = $this->createMock(IUser::class);
+		$since = new \ReflectionFunction(static fn (IUser $user, string $route, array $routeParameters): array => []);
+		$before = new \ReflectionFunction(static fn (string $route, array $routeParameters): array => []);
+
+		$this->assertSame([$user, '', []], UnifiedSearch::listArguments($since, $user));
+		$this->assertSame(['', []], UnifiedSearch::listArguments($before, $user));
 	}
 
 	public function testAnExternalSearchProviderIsNeverCalled(): void {
