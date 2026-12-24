@@ -25,6 +25,7 @@ Your Nextcloud is the MCP server. Point your MCP client at `/index.php/apps/chor
 - **Contacts:** search address books, create, update and delete contacts
 - **Notes**, **Deck** (cards and comments), **Talk** (conversations, messages and reactions),
   **News**, **Whiteboard**, **Collectives** and **Tables** (rows of tables and views)
+- **Search:** one search over files, calendar, contacts, notes, Deck, Talk, News and Collectives
 
 **You stay in control.**
 

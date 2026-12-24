@@ -180,6 +180,7 @@ reaches beyond what the user can do in Nextcloud. The security model is written 
 | Tables (needs the Tables app) | `tables_list_tables`, `tables_list_columns`, `tables_list_rows`, `tables_create_row`, `tables_update_row`, `tables_delete_row` | [lib/Providers/Tables](lib/Providers/Tables) |
 | Shares (app id `files_sharing`) | `files_sharing_list_shares`, `files_sharing_share`, `files_sharing_update_share`, `files_sharing_unshare` | [lib/Providers/Shares](lib/Providers/Shares) |
 | Tags (app id `systemtags`) | `systemtags_list_tags`, `systemtags_tag`, `systemtags_untag` | [lib/Providers/SystemTags](lib/Providers/SystemTags) |
+| Search (app id `chorus`): one search over files, tags, events, tasks, contacts, notes, Deck, Talk, News and Collectives, in the apps the user has and may read | `chorus_search` | [lib/Providers/Search](lib/Providers/Search) |
 
 ## Add tools for your app
 

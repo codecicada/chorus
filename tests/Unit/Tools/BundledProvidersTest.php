@@ -16,6 +16,7 @@ use OCA\Chorus\Providers\Deck\DeckToolProvider;
 use OCA\Chorus\Providers\Files\FilesToolProvider;
 use OCA\Chorus\Providers\News\NewsToolProvider;
 use OCA\Chorus\Providers\Notes\NotesToolProvider;
+use OCA\Chorus\Providers\Search\SearchToolProvider;
 use OCA\Chorus\Providers\Shares\SharesToolProvider;
 use OCA\Chorus\Providers\SystemTags\SystemTagsToolProvider;
 use OCA\Chorus\Providers\Tables\TablesToolProvider;
@@ -43,6 +44,7 @@ class BundledProvidersTest extends TestCase {
 			'tables' => TablesToolProvider::class,
 			'files_sharing' => SharesToolProvider::class,
 			'systemtags' => SystemTagsToolProvider::class,
+			'chorus' => SearchToolProvider::class,
 		], (new BundledProviders())->all());
 	}
 

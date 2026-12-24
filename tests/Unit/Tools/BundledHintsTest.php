@@ -120,6 +120,7 @@ class BundledHintsTest extends TestCase {
 		'systemtags_list_tags' => [true, false, false, false],
 		'systemtags_tag' => [false, false, false, false],
 		'systemtags_untag' => [false, false, true, false],
+		'chorus_search' => [true, false, false, false],
 	];
 
 	public function testBundledToolsKeepTheirHints(): void {
