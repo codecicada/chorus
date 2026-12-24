@@ -61,7 +61,7 @@ class FilesMoveCopyTest extends TestCase {
 		$user = $this->createMock(IUser::class);
 		$user->method('getUID')->willReturn('alice');
 		$this->context = new ToolContext($user);
-		$this->provider = new FilesToolProvider($this->root, $this->createMock(IUserManager::class), $this->createMock(IDateTimeZone::class));
+		$this->provider = new FilesToolProvider($this->root, $this->createMock(IUserManager::class), $this->createMock(IDateTimeZone::class), $this->createMock(\OCP\IPreview::class));
 	}
 
 	/**
@@ -340,7 +340,7 @@ class FilesMoveCopyTest extends TestCase {
 		$home->method('nodeExists')->willThrowException(new ForbiddenException('Invalid path', false));
 		$root = $this->createMock(IRootFolder::class);
 		$root->method('getUserFolder')->willReturn($home);
-		$this->provider = new FilesToolProvider($root, $this->createMock(IUserManager::class), $this->createMock(IDateTimeZone::class));
+		$this->provider = new FilesToolProvider($root, $this->createMock(IUserManager::class), $this->createMock(IDateTimeZone::class), $this->createMock(\OCP\IPreview::class));
 
 		$this->assertRefused('Not permitted: /a.md to /.htaccess', $this->call($tool, 'a.md', '.htaccess'));
 	}

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Chorus\Tests\Unit\Provider;
 
 use OCA\Chorus\Provider\ToolResult;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class ToolResultTest extends TestCase {
@@ -65,5 +66,43 @@ class ToolResultTest extends TestCase {
 
 		$this->assertTrue($result->isError());
 		$this->assertSame(['content' => [['type' => 'text', 'text' => 'Not found: /x']], 'isError' => true], $result->toArray());
+	}
+
+	public function testImageResultIsOneBase64ImageBlock(): void {
+		$result = ToolResult::image("\x89PNG\xff", 'image/png');
+
+		$this->assertFalse($result->isError());
+		$this->assertSame(['content' => [['type' => 'image', 'data' => 'iVBORw==', 'mimeType' => 'image/png']]], ToolResult::image("\x89PNG", 'image/png')->toArray());
+		$this->assertSame("\x89PNG\xff", base64_decode($result->toArray()['content'][0]['data'], true));
+	}
+
+	public function testANoticeFollowsTheImage(): void {
+		$this->assertSame([
+			['type' => 'image', 'data' => 'R0lG', 'mimeType' => 'image/gif'],
+			['type' => 'text', 'text' => 'Careful'],
+		], ToolResult::image('GIF', 'image/gif')->withNotice('Careful')->toArray()['content']);
+	}
+
+	public function testACaptionFollowsTheImageAndTheNoticeTheCaption(): void {
+		$this->assertSame([
+			['type' => 'image', 'data' => 'R0lG', 'mimeType' => 'image/gif'],
+			['type' => 'text', 'text' => 'Page 1'],
+			['type' => 'text', 'text' => 'Careful'],
+		], ToolResult::image('GIF', 'image/gif', 'Page 1')->withNotice('Careful')->toArray()['content']);
+	}
+
+	/** @return array<string, array{string, string}> */
+	public static function wrongImages(): array {
+		return [
+			'a type clients cannot show' => ['x', 'image/svg+xml'],
+			'not an image type' => ['x', 'text/plain'],
+			'no bytes' => ['', 'image/png'],
+		];
+	}
+
+	#[DataProvider('wrongImages')]
+	public function testImageRefusesAWrongTypeOrNoBytes(string $data, string $mimeType): void {
+		$this->expectException(\InvalidArgumentException::class);
+		ToolResult::image($data, $mimeType);
 	}
 }

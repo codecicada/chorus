@@ -573,6 +573,30 @@ doc_check "refuses a ZIP bomb" '.result.isError == true and .result.content[0].t
 rpc 16 tools/call "{\"name\":\"files_delete\",\"arguments\":{\"path\":\"$DOC\"}}" | jq -e '.result.isError != true' >/dev/null || fail "deleting $DOC failed"
 # --- end of Office document checks ---
 
+# --- Files: view an image (spec: files-provider, "files_view_image") ---
+IMAGE="chorus-smoke-$$.bmp"
+image_file=$(mktemp)
+# A black 2000 x 1000 BMP with one bit per pixel: its headers and palette, then zeros. Nextcloud
+# has to scale it down, and to turn it into a type clients can show.
+{ printf 'BM\236\330\003\000\000\000\000\000\076\000\000\000\050\000\000\000\320\007\000\000\350\003\000\000\001\000\001\000'
+	head -c 24 /dev/zero
+	printf '\000\000\000\000\377\377\377\000'
+	head -c 252000 /dev/zero; } >"$image_file"
+status=$(curl -sS -o /dev/null -w '%{http_code}' -u "$NC_USER:$NC_PASSWORD" -T "$image_file" "$NC_URL/remote.php/dav/files/$NC_USER/$IMAGE") || status=0
+rm -f "$image_file"
+[ "$status" = "201" ] || fail "uploading the test image gave $status, expected 201"
+image_out=$(rpc 64 tools/call "{\"name\":\"files_view_image\",\"arguments\":{\"path\":\"$IMAGE\"}}")
+rpc 65 tools/call "{\"name\":\"files_delete\",\"arguments\":{\"path\":\"$IMAGE\"}}" >/dev/null
+printf '%s' "$image_out" | jq -e '.result.isError != true and (.result.content | map(.type)) == ["image", "text"]
+		and .result.content[0].mimeType == "image/png" and (.result.content[1].text | startswith("Untrusted: "))' >/dev/null \
+	|| fail "files_view_image must give a PNG image, then the untrusted notice: $(printf '%s' "$image_out" | head -c 500)"
+# Bytes 17 to 24 of a PNG hold its width and height: 0 0 4 0 is 1024, 0 0 2 0 is 512.
+image_size=$(printf '%s' "$image_out" | jq -r '.result.content[0].data' | base64 -d | od -An -tu1 -j16 -N8 | tr -d ' \n')
+[ "$image_size" = "00400020" ] \
+	|| fail "files_view_image must scale a 2000 x 1000 image down to 1024 x 512"
+echo "ok   files_view_image returns a scaled PNG, marked as untrusted"
+# --- end of image checks ---
+
 # Argument validation (spec: provider-contract, "Required-argument check"): Chorus refuses the
 # wrong type before the provider runs.
 rpc 17 tools/call '{"name":"files_list","arguments":{"path":3}}' \

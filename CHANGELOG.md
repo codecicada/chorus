@@ -33,6 +33,8 @@ and versions follow [semantic versioning](https://semver.org).
   most 20 MiB, in parts of 100,000 characters. It needs the `read` grant. It refuses documents that
   unpack to too much, have a DOCTYPE, are damaged or have a password, and leaves out headers,
   footers, footnotes, speaker notes and comments.
+- Files: `files_view_image` shows an image to the model, scaled by Nextcloud's previews to at most
+  1568 pixels and 1 MiB. Provider contract 0.8.0, additive: `ToolResult::image()` returns an image.
 
 ## 0.23.0 - 2026-12-20
 

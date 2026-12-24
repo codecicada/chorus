@@ -26,6 +26,7 @@ use OCP\Files\NotFoundException;
 use OCP\Files\NotPermittedException;
 use OCP\Files\Storage\ISharedStorage;
 use OCP\IDateTimeZone;
+use OCP\IPreview;
 use OCP\IUserManager;
 use OCP\Server;
 
@@ -44,6 +45,7 @@ class FilesToolProvider implements IToolProvider {
 		private IRootFolder $rootFolder,
 		private IUserManager $userManager,
 		private IDateTimeZone $dateTimeZone,
+		private IPreview $previews,
 	) {
 	}
 
@@ -77,6 +79,7 @@ class FilesToolProvider implements IToolProvider {
 				readOnly: true,
 				untrusted: ['*'],
 			),
+			new ToolDefinition('view_image', 'View an image', 'See an image file, scaled down to at most ' . ImageView::MAX_SIDE . ' pixels on its longest side.', $pathOnly, readOnly: true, untrusted: ['*']),
 			new ToolDefinition(
 				'write',
 				'Write a text file',
@@ -154,6 +157,7 @@ class FilesToolProvider implements IToolProvider {
 				'list' => $this->list($home, $path),
 				'read' => $this->read($home, $path),
 				'read_document' => Server::get(DocumentReader::class)->read($home, $path, $arguments),
+				'view_image' => ImageView::run($this->previews, $home, $path),
 				'write' => $this->write($home, $path, $arguments['content'] ?? null),
 				'create_folder' => $this->createFolder($home, $path),
 				'delete' => $this->delete($home, $path),

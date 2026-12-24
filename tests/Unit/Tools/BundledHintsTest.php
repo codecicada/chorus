@@ -27,6 +27,7 @@ class BundledHintsTest extends TestCase {
 		'files_list' => [true, false, false, false],
 		'files_read' => [true, false, false, false],
 		'files_read_document' => [true, false, false, false],
+		'files_view_image' => [true, false, false, false],
 		'files_write' => [false, true, true, false],
 		'files_create_folder' => [false, false, false, false],
 		'files_delete' => [false, true, true, false],

@@ -39,7 +39,7 @@ class FilesToolProviderTest extends TestCase {
 		$user = $this->createMock(IUser::class);
 		$user->method('getUID')->willReturn('alice');
 		$this->context = new ToolContext($user);
-		$this->provider = new FilesToolProvider($root, $this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\IDateTimeZone::class));
+		$this->provider = new FilesToolProvider($root, $this->createMock(\OCP\IUserManager::class), $this->createMock(\OCP\IDateTimeZone::class), $this->createMock(\OCP\IPreview::class));
 	}
 
 	public function testEverySchemaIsOneChorusCanEnforce(): void {
@@ -76,6 +76,7 @@ class FilesToolProviderTest extends TestCase {
 			'list' => [true, false],
 			'read' => [true, false],
 			'read_document' => [true, false],
+			'view_image' => [true, false],
 			'write' => [false, true],
 			'create_folder' => [false, false],
 			'delete' => [false, true],
@@ -534,6 +535,7 @@ class FilesToolProviderTest extends TestCase {
 			'list' => [false, ['items[].name']],
 			'read' => [false, ['*']],
 			'read_document' => [false, ['*']],
+			'view_image' => [false, ['*']],
 			'search' => [false, ['items[].name', 'items[].path']],
 		], $marks);
 	}
