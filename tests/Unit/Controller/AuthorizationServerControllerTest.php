@@ -177,7 +177,7 @@ class AuthorizationServerControllerTest extends TestCase {
 
 	/** @return array<string, mixed> the token response */
 	private function approveAndExchange(string $clientId = 'desk'): array {
-		$this->params = ['nonce' => $this->consentNonce($clientId), 'decision' => 'allow'];
+		$this->params = ['nonce' => $this->consentNonce($clientId), 'decision' => 'allow', 'level' => 'read'];
 		$code = $this->clientRedirect($this->controller()->consent())['code'];
 		$this->params = ['grant_type' => 'authorization_code', 'code' => $code, 'client_id' => $clientId, 'redirect_uri' => self::CALLBACK, 'code_verifier' => self::VERIFIER];
 		return $this->json($this->controller()->token());
@@ -245,7 +245,7 @@ class AuthorizationServerControllerTest extends TestCase {
 		$this->assertInstanceOf(TemplateResponse::class, $page);
 		$this->assertSame(['Desk', '127.0.0.1', 'app.example', true], [$page->getParams()['client'], $page->getParams()['host'], $page->getParams()['clientHost'], $page->getParams()['loopbackOnly']]);
 
-		$this->params = ['nonce' => $page->getParams()['nonce'], 'decision' => 'allow'];
+		$this->params = ['nonce' => $page->getParams()['nonce'], 'decision' => 'allow', 'level' => 'read'];
 		$code = $this->clientRedirect($this->controller()->consent())['code'];
 		$this->params = ['grant_type' => 'authorization_code', 'code' => $code, 'client_id' => self::DOCUMENT, 'redirect_uri' => self::CALLBACK, 'code_verifier' => self::VERIFIER];
 		$tokens = $this->json($this->controller()->token());
@@ -331,13 +331,55 @@ class AuthorizationServerControllerTest extends TestCase {
 	}
 
 	public function testApprove(): void {
-		$this->params = ['nonce' => $this->consentNonce(), 'decision' => 'allow'];
+		$this->params = ['nonce' => $this->consentNonce(), 'decision' => 'allow', 'level' => 'read'];
 		$query = $this->clientRedirect($this->controller()->consent());
 
 		$this->assertSame(['xyz', self::ISSUER], [$query['state'], $query['iss']]);
 		$this->assertCount(1, $this->store->codes);
 		$this->assertArrayHasKey(hash('sha256', $query['code']), $this->store->codes);
 		$this->assertSame([], $this->session, 'the nonce is single-use');
+	}
+
+	/**
+	 * spec: oauth, "Cap on a client".
+	 */
+	public function testTheChosenLevelCapsTheCodeAndItsTokens(): void {
+		foreach (['read', 'write', 'delete'] as $level) {
+			$this->store->tokens = [];
+			$this->params = ['nonce' => $this->consentNonce(), 'decision' => 'allow', 'level' => $level];
+			$code = $this->clientRedirect($this->controller()->consent())['code'];
+			$this->assertSame($level, $this->store->codes[hash('sha256', $code)]->maxLevel?->value);
+
+			$this->params = ['grant_type' => 'authorization_code', 'code' => $code, 'client_id' => 'desk', 'redirect_uri' => self::CALLBACK, 'code_verifier' => self::VERIFIER];
+			$this->json($this->controller()->token());
+			$this->assertCount(2, $this->store->tokens);
+			foreach ($this->store->tokens as $token) {
+				$this->assertSame($level, $token->maxLevel?->value);
+			}
+		}
+	}
+
+	/** @return iterable<string, array{array<string, mixed>}> */
+	public static function badLevels(): iterable {
+		yield 'missing' => [[]];
+		yield 'empty' => [['level' => '']];
+		yield 'none' => [['level' => 'none']];
+		yield 'unknown' => [['level' => 'admin']];
+		yield 'other case' => [['level' => 'Delete']];
+		yield 'a list' => [['level' => ['delete']]];
+	}
+
+	/**
+	 * @param array<string, mixed> $level
+	 */
+	#[DataProvider('badLevels')]
+	public function testAnApprovalWithoutAValidLevelIssuesNoCode(array $level): void {
+		$this->params = ['nonce' => $this->consentNonce(), 'decision' => 'allow'] + $level;
+		$page = $this->controller()->consent();
+		$this->assertInstanceOf(TemplateResponse::class, $page);
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $page->getStatus());
+		$this->assertSame([], $this->store->codes);
+		$this->assertSame([], $this->session);
 	}
 
 	public function testDeny(): void {
@@ -349,7 +391,7 @@ class AuthorizationServerControllerTest extends TestCase {
 
 	public function testApprovalNeedsTheNonceOfThisSession(): void {
 		$this->consentNonce();
-		$this->params = ['nonce' => 'forged', 'decision' => 'allow'];
+		$this->params = ['nonce' => 'forged', 'decision' => 'allow', 'level' => 'read'];
 		$page = $this->controller()->consent();
 		$this->assertInstanceOf(TemplateResponse::class, $page);
 		$this->assertSame(Http::STATUS_BAD_REQUEST, $page->getStatus());

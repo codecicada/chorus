@@ -10,10 +10,12 @@ declare(strict_types=1);
 namespace OCA\Chorus\Tests\Unit\Controller;
 
 use OCA\Chorus\Controller\McpController;
+use OCA\Chorus\Mcp\Caller;
 use OCA\Chorus\Mcp\McpServer;
 use OCA\Chorus\Mcp\SignIn;
 use OCA\Chorus\OAuth\OAuthConfig;
 use OCA\Chorus\OAuth\OAuthUrls;
+use OCA\Chorus\OAuth\Token;
 use OCA\Chorus\OAuth\TokenService;
 use OCA\Chorus\Tools\ToolRegistry;
 use OCP\App\IAppManager;
@@ -176,7 +178,7 @@ class McpControllerTest extends TestCase {
 		$config = $this->createMock(OAuthConfig::class);
 		$config->method('isEnabled')->willReturn(true);
 		$tokens = $this->createMock(TokenService::class);
-		$tokens->method('userIdForAccessToken')->willReturnCallback(static fn (string $token): ?string => $token === 'good' ? 'alice' : null);
+		$tokens->method('accessToken')->willReturnCallback(static fn (string $token): ?Token => $token === 'good' ? new Token('hash', Token::ACCESS, 'g1', 'desk', 'alice', 1) : null);
 		$phpSession = $this->createMock(ISession::class);
 		$phpSession->method('set')->willReturnCallback(function (string $key, $value) use (&$session): void {
 			$session[$key] = $value;
@@ -184,7 +186,7 @@ class McpControllerTest extends TestCase {
 		$phpSession->method('remove')->willReturnCallback(function (string $key) use (&$session): void {
 			unset($session[$key]);
 		});
-		return new SignIn($userSession, $users, $apps, $config, $tokens, $this->createMock(OAuthUrls::class), $phpSession);
+		return new SignIn($userSession, $users, $apps, $config, $tokens, $this->createMock(OAuthUrls::class), $phpSession, new Caller());
 	}
 
 	public function testARefusedTokenLeavesNoUserInTheSession(): void {

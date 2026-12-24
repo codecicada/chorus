@@ -19,6 +19,14 @@ foreach (['Search/FilterCollection', 'Search/SearchQuery', 'Search/SearchCompose
 foreach (glob(__DIR__ . '/stubs/OCA/Notes/Service/*.php') ?: [] as $stub) {
 	require_once $stub;
 }
+// Stubs of the Deleted files app; the Trash provider mocks them. ITrashManager uses ITrashItem.
+foreach (['Trash/ITrashItem', 'Trash/ITrashManager'] as $stub) {
+	require_once __DIR__ . '/stubs/OCA/Files_Trashbin/' . $stub . '.php';
+}
+// Stubs of the Versions app; the Versions provider mocks them. The backend first: the manager extends it.
+foreach (['IVersion', 'IMetadataVersion', 'IVersionBackend', 'IVersionManager'] as $stub) {
+	require_once __DIR__ . '/stubs/OCA/Files_Versions/Versions/' . $stub . '.php';
+}
 // Stubs of the Deck app; the Deck provider mocks them. Exceptions first: later stubs extend them.
 foreach (['StatusException', 'NoPermissionException', 'BadRequestException', 'NotFoundException', 'Model/OptionalNullableValue', 'Db/Card', 'Db/Stack', 'Service/BoardService', 'Service/StackService', 'Service/CardService', 'Service/CommentService', 'Service/AssignmentService'] as $stub) {
 	require_once __DIR__ . '/stubs/OCA/Deck/' . $stub . '.php';
@@ -34,4 +42,8 @@ foreach (['Service/Exceptions/ServiceException', 'Service/Exceptions/ServiceNotF
 // Stubs of the Collectives app; the Collectives provider mocks them. Exceptions first.
 foreach (['Service/ServiceException', 'Service/NotFoundException', 'Service/NotPermittedException', 'Service/MissingDependencyException', 'Db/Collective', 'Model/PageInfo', 'Service/CollectiveService', 'Service/PageService'] as $stub) {
 	require_once __DIR__ . '/stubs/OCA/Collectives/' . $stub . '.php';
+}
+// Stubs of the Tables app; the Tables provider mocks them. Classes that others use come first.
+foreach (['Errors/InternalError', 'Errors/NotFoundError', 'Errors/PermissionError', 'Errors/BadRequestError', 'Service/ValueObject/ViewColumnInformation', 'Db/Table', 'Db/View', 'Db/Column', 'Db/Row2', 'Model/RowDataInput', 'Service/TableService', 'Service/ViewService', 'Service/ColumnService', 'Service/RowService', 'Service/PermissionsService'] as $stub) {
+	require_once __DIR__ . '/stubs/OCA/Tables/' . $stub . '.php';
 }

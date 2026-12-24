@@ -9,9 +9,12 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Tests\Unit\Mcp;
 
+use OCA\Chorus\Grants\Level;
+use OCA\Chorus\Mcp\Caller;
 use OCA\Chorus\Mcp\SignIn;
 use OCA\Chorus\OAuth\OAuthConfig;
 use OCA\Chorus\OAuth\OAuthUrls;
+use OCA\Chorus\OAuth\Token;
 use OCA\Chorus\OAuth\TokenService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http;
@@ -32,6 +35,11 @@ use PHPUnit\Framework\TestCase;
 class SignInTest extends TestCase {
 	private const METADATA = 'https://cloud.example/index.php/apps/chorus/.well-known/oauth-protected-resource';
 
+	// Tokens of the form Chorus issues, 48 letters and digits.
+	private const ALICES_TOKEN = 'AliceAliceAliceAliceAliceAliceAliceAliceAlice123';
+	private const BOBS_TOKEN = 'BobBobBobBobBobBobBobBobBobBobBobBobBobBobBob123';
+	private const DEAD_TOKEN = 'DeadDeadDeadDeadDeadDeadDeadDeadDeadDeadDead1234';
+
 	private ?IUser $sessionUser = null;
 	private ?IUser $volatile = null;
 	private bool $oauth = true;
@@ -44,9 +52,12 @@ class SignInTest extends TestCase {
 	/** @var array<string, mixed> the request's session */
 	private array $session = [];
 	private ?SignIn $signIn = null;
+	private Caller $caller;
+	private ?Level $maxLevel = null;
 
 	protected function setUp(): void {
 		$this->alice = $this->user('alice', true);
+		$this->caller = new Caller();
 	}
 
 	private function user(string $uid, bool $enabled): IUser&MockObject {
@@ -73,7 +84,7 @@ class SignInTest extends TestCase {
 		$config = $this->createMock(OAuthConfig::class);
 		$config->method('isEnabled')->willReturnCallback(fn (): bool => $this->oauth);
 		$tokens = $this->createMock(TokenService::class);
-		$tokens->method('userIdForAccessToken')->willReturnCallback(static fn (string $t): ?string => ['good' => 'alice', 'disabled' => 'bob', 'gone' => 'carol'][$t] ?? null);
+		$tokens->method('accessToken')->willReturnCallback(fn (string $t): ?Token => ($uid = ['good' => 'alice', self::ALICES_TOKEN => 'alice', self::BOBS_TOKEN => 'bob', 'disabled' => 'bob', 'gone' => 'carol'][$t] ?? null) === null ? null : new Token($t, Token::ACCESS, 'g1', 'desk', $uid, 1, false, $this->maxLevel));
 		$urls = $this->createMock(OAuthUrls::class);
 		$urls->method('resourceMetadata')->willReturn(self::METADATA);
 		$urls->method('login')->willReturnCallback(static fn (string $uri): string => '/index.php/login?redirect_url=' . $uri);
@@ -92,7 +103,7 @@ class SignInTest extends TestCase {
 			unset($this->session[$key]);
 		});
 
-		$this->signIn = new SignIn($session, $users, $apps, $config, $tokens, $urls, $phpSession);
+		$this->signIn = new SignIn($session, $users, $apps, $config, $tokens, $urls, $phpSession, $this->caller);
 		return $this->signIn->signIn($request);
 	}
 
@@ -195,6 +206,83 @@ class SignInTest extends TestCase {
 		$this->signIn();
 		$this->signIn->end();
 		$this->assertSame([], $this->session);
+	}
+
+	/**
+	 * spec: oauth, "Cap on a client".
+	 */
+	public function testABearerSignInCapsTheCallerForTheRequestOnly(): void {
+		$this->maxLevel = Level::Read;
+		$this->headers['Authorization'] = 'Bearer good';
+		$this->signIn();
+		$this->assertSame(Level::Read, $this->caller->narrow(Level::Delete));
+
+		$this->signIn->end();
+		$this->assertSame(Level::Delete, $this->caller->narrow(Level::Delete));
+	}
+
+	public function testATokenWithoutACapAndAnAppPasswordAreNotCapped(): void {
+		$this->headers['Authorization'] = 'Bearer good';
+		$this->signIn();
+		$this->assertSame(Level::Delete, $this->caller->narrow(Level::Delete));
+
+		$this->sessionUser = $this->alice;
+		$this->headers['Authorization'] = 'Basic ' . base64_encode('alice:app-password');
+		$this->signIn();
+		$this->assertSame(Level::Delete, $this->caller->narrow(Level::Delete));
+	}
+
+	/**
+	 * A client that also sends the user's session cookie is signed in by the session, not by its
+	 * token. The token's cap still holds.
+	 */
+	public function testACapHoldsWhenTheRequestAlsoCarriesASession(): void {
+		$this->maxLevel = Level::Read;
+		$this->sessionUser = $this->alice;
+		$this->headers['Authorization'] = 'Bearer ' . self::ALICES_TOKEN;
+		$this->assertSame($this->alice, $this->signIn());
+		$this->assertSame(Level::Read, $this->caller->narrow(Level::Delete));
+	}
+
+	/** @return iterable<string, array{string, bool}> token, whether OAuth is on */
+	public static function tokensThatDoNotMatchTheSession(): iterable {
+		yield 'expired, revoked or unknown' => [self::DEAD_TOKEN, true];
+		yield 'of another user' => [self::BOBS_TOKEN, true];
+		yield 'while OAuth is off' => [self::ALICES_TOKEN, false];
+	}
+
+	/**
+	 * Without this, a capped client would get the user's full grants from the session as soon as
+	 * its token ends.
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider('tokensThatDoNotMatchTheSession')]
+	public function testASessionDoesNotStandInForAChorusToken(string $token, bool $oauth): void {
+		$this->oauth = $oauth;
+		$this->sessionUser = $this->alice;
+		$this->session = ['user_id' => 'alice'];
+		$this->headers['Authorization'] = 'Bearer ' . $token;
+		$response = $this->signIn();
+		$this->assertInstanceOf(JSONResponse::class, $response);
+		$this->assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());
+		$this->signIn->end();
+		$this->assertSame(['user_id' => 'alice'], $this->session);
+	}
+
+	/**
+	 * Nextcloud itself accepts an app password as a Bearer token.
+	 */
+	public function testABearerThatNextcloudSignedInPasses(): void {
+		$this->sessionUser = $this->alice;
+		$this->headers['Authorization'] = 'Bearer aB3dE-fG4hJ-kL5mN-pQ6rS-tU7vW';
+		$this->assertSame($this->alice, $this->signIn());
+	}
+
+	public function testASignInStartsWithoutTheCapOfAnEarlierOne(): void {
+		$this->caller->signedIn(Level::Read);
+		$this->sessionUser = $this->alice;
+		$this->headers['Authorization'] = 'Basic ' . base64_encode('alice:app-password');
+		$this->signIn();
+		$this->assertSame(Level::Delete, $this->caller->narrow(Level::Delete));
 	}
 
 	public function testNoCredentials(): void {

@@ -23,6 +23,8 @@ class FakeProvider implements IToolProvider {
 	public array $tools = [];
 	public ?\Throwable $listFailure = null;
 	public ?\Throwable $callFailure = null;
+	/** Returned by callTool() instead of the text argument. */
+	public ?ToolResult $result = null;
 	/** @var list<array{name: string, arguments: array<string, mixed>, user: string}> */
 	public array $calls = [];
 
@@ -51,6 +53,6 @@ class FakeProvider implements IToolProvider {
 		if (!is_string($arguments['text'] ?? null)) {
 			throw new InvalidToolArgumentException('text must be a string');
 		}
-		return ToolResult::text($arguments['text']);
+		return $this->result ?? ToolResult::text($arguments['text']);
 	}
 }

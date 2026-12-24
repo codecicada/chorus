@@ -46,7 +46,7 @@ class FilesSearchTest extends TestCase {
 		$zone = $this->createMock(IDateTimeZone::class);
 		$zone->method('getTimeZone')->willReturnCallback(static fn ($timestamp, ?string $userId): \DateTimeZone => new \DateTimeZone($userId === 'alice' ? 'America/New_York' : 'UTC'));
 		$this->context = new ToolContext($this->user);
-		$this->provider = new FilesToolProvider($root, $users, $zone);
+		$this->provider = new FilesToolProvider($root, $users, $zone, $this->createMock(\OCP\IPreview::class));
 	}
 
 	private function folder(string $path): Folder&MockObject {

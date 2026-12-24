@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\OAuth;
 
+use OCA\Chorus\Grants\Level;
+
 /**
  * Where OAuth clients, codes and tokens live. Codes and tokens are stored only by their SHA-256 hash.
  */
@@ -44,11 +46,24 @@ interface IOAuthStore {
 
 	/**
 	 * The user's grants that still hold an unexpired refresh token, newest expiry first. `expires`
-	 * is when the grant's newest refresh token runs out, in unix seconds.
+	 * is when the grant's newest refresh token runs out, in unix seconds; `maxLevel` is the client's
+	 * cap, null for none.
 	 *
-	 * @return list<array{grantId: string, clientId: string, expires: int}>
+	 * @return list<array{grantId: string, clientId: string, expires: int, maxLevel: ?Level}>
 	 */
 	public function listUserGrants(string $userId, int $now): array;
+
+	/**
+	 * Caps every token of the grant, but only if it belongs to the user.
+	 *
+	 * @return bool false if the grant is unknown or another user's
+	 */
+	public function setGrantLevel(string $userId, string $grantId, Level $level): bool;
+
+	/**
+	 * Caps one token.
+	 */
+	public function setTokenLevel(string $hash, ?Level $level): void;
 
 	/**
 	 * Deletes the grant's tokens, but only if they belong to the user.
