@@ -5,6 +5,10 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.24.0 - 2026-12-23
+
+Provider contract 0.8.0, additive: it adds `ToolResult::image()` and changes nothing else.
+
 ### Added
 
 - OAuth: a user picks the most a client may do, `read` (preselected), `write` or `delete`, when
