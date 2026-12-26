@@ -19,7 +19,8 @@ use OCP\Util;
 /**
  * The Chorus personal page: the user's MCP clients (spec: oauth, "Personal settings section").
  * js/personal-settings.js lists them, changes their level and revokes them through OAuthClientsApiController. The page is
- * there whether OAuth is on or off, since tokens issued while it was on stay stored.
+ * there whether OAuth is on or off, since tokens issued while it was on stay stored. A second list
+ * shows the clients with an app password (spec: app-clients), through AppClientsApiController.
  */
 class Personal implements ISettings {
 	public function __construct(
@@ -30,8 +31,11 @@ class Personal implements ISettings {
 
 	public function getForm(): TemplateResponse {
 		$this->initialState->provideInitialState('clientsEndpoint', $this->urlGenerator->linkToOCSRouteAbsolute('chorus.oAuthClientsApi.index'));
+		$this->initialState->provideInitialState('appClientsEndpoint', $this->urlGenerator->linkToOCSRouteAbsolute('chorus.appClientsApi.index'));
 		$this->addAssets();
-		return new TemplateResponse(Application::APP_ID, 'settings/personal', [], '');
+		return new TemplateResponse(Application::APP_ID, 'settings/personal', [
+			'securityUrl' => $this->urlGenerator->linkToRoute('settings.PersonalSettings.index', ['section' => 'security']),
+		], '');
 	}
 
 	public function getSection(): string {

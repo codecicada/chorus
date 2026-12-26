@@ -245,8 +245,10 @@ cleanup() {
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -X DELETE "$TASKS_URL" 2>/dev/null || true
 	curl -sS -o /dev/null -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
 		"$NC_URL/ocs/v2.php/cloud/users/$SMOKE_USER" 2>/dev/null || true
-	[ -z "${APP_PASSWORD:-}" ] || curl -sS -o /dev/null -u "$NC_USER:$APP_PASSWORD" -H 'OCS-APIRequest: true' -X DELETE \
-		"$NC_URL/ocs/v2.php/core/apppassword" 2>/dev/null || true
+	for app_secret in "${APP_PASSWORD:-}" "${APP_CLIENT:-}"; do
+		[ -z "$app_secret" ] || curl -sS -o /dev/null -u "$NC_USER:$app_secret" -H 'OCS-APIRequest: true' -X DELETE \
+			"$NC_URL/ocs/v2.php/core/apppassword" 2>/dev/null || true
+	done
 	rm -f "$JAR"
 }
 trap cleanup EXIT
@@ -1965,6 +1967,145 @@ expect_capped "$CAP_ACCESS" "after lowering the level and a refresh"
 clients_api "$NC_USER" "$NC_PASSWORD" DELETE "$CAP_GRANT"
 [ "$o_status" = "200" ] || fail "revoking the capped client returned $o_status: $o_body"
 echo "ok   raising and lowering a client's level takes effect at once and survives a refresh"
+
+# --- App password limits (spec: app-clients) -------------------------------------------------
+APP_CLIENTS_API="$NC_URL/ocs/v2.php/apps/chorus/api/v1/app-clients"
+AC_NAME="Chorus smoke app $$"
+AC_JAR=$(mktemp)
+# core_api <method> <path> <curl args...>: Nextcloud's own API; sets o_status and o_body.
+core_api() {
+	core_method=$1
+	core_path=$2
+	shift 2
+	o_probe "$NC_URL/ocs/v2.php/core/$core_path" -X "$core_method" -H 'OCS-APIRequest: true' -H 'Accept: application/json' "$@"
+}
+# app_client: prints the entry of this run's app password in the admin's list, nothing if it is not there once.
+app_client() {
+	o_probe "$APP_CLIENTS_API" -u "$NC_USER:$NC_PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json'
+	[ "$o_status" = "200" ] || fail "listing own app-password clients returned $o_status: $o_body"
+	printf '%s' "$o_body" | jq -c --arg n "$AC_NAME" '[.ocs.data[] | select(.name == $n)] | if length == 1 then .[0] else empty end'
+}
+# set_app_level <level> <curl args...>: sets o_status and o_body.
+set_app_level() {
+	app_level=$1
+	shift
+	o_probe "$APP_CLIENTS_API/$AC_ID" -X PUT -H 'OCS-APIRequest: true' -H 'Accept: application/json' --data-urlencode "level=$app_level" "$@"
+}
+# app_tool <tool> <arguments> <curl args...>: calls a tool; app_list <curl args...>: lists the tools.
+app_tool() {
+	app_call="{\"jsonrpc\":\"2.0\",\"id\":81,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}"
+	shift 2
+	o_probe "$ENDPOINT" -H 'Content-Type: application/json' -H 'Accept: application/json' --data "$app_call" "$@"
+}
+app_list() {
+	o_probe "$ENDPOINT" -H 'Content-Type: application/json' -H 'Accept: application/json' \
+		--data '{"jsonrpc":"2.0","id":80,"method":"tools/list","params":{}}' "$@"
+}
+# expect_limited <why> <curl args...>: only read-only tools are listed, and calling files_write is refused.
+expect_limited() {
+	why=$1
+	shift
+	app_list "$@"
+	printf '%s' "$o_body" | jq -e '([.result.tools[].name] | index("files_read") != null) and all(.result.tools[]; .annotations.readOnlyHint == true)' >/dev/null \
+		|| fail "$why: tools/list is not limited to reading: $o_status $o_body"
+	app_tool files_write "$CAP_WRITE" "$@"
+	printf '%s' "$o_body" | jq -e '.error.message == "Unknown tool: files_write"' >/dev/null || fail "$why: files_write was not refused: $o_status $o_body"
+}
+# expect_unlimited <why> <curl args...>: files_write is listed and runs.
+expect_unlimited() {
+	why=$1
+	shift
+	app_list "$@"
+	printf '%s' "$o_body" | jq -e '[.result.tools[].name] | index("files_write") != null' >/dev/null || fail "$why: files_write is not listed: $o_status $o_body"
+	app_tool files_write "$CAP_WRITE" "$@"
+	[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.result and (.result.isError | not)' >/dev/null || fail "$why: files_write failed: $o_status $o_body"
+}
+
+# Nextcloud names the app password after the User-Agent that asks for it.
+core_api GET getapppassword -u "$NC_USER:$NC_PASSWORD" -A "$AC_NAME"
+APP_CLIENT=$(printf '%s' "$o_body" | jq -r '.ocs.data.apppassword')
+[ -n "$APP_CLIENT" ] && [ "$APP_CLIENT" != null ] || fail "could not create an app password: $o_status $o_body"
+[ -z "$(app_client)" ] || fail "an app password that never signed in to Chorus is listed"
+expect_unlimited "a new app password" -u "$NC_USER:$APP_CLIENT"
+AC_ID=$(app_client | jq -r --argjson now "$(date +%s)" 'select(.maxLevel == null and .lastUsed > $now - 300 and .lastUsed <= $now + 5) | .tokenId')
+[ -n "$AC_ID" ] || fail "the app password is not listed once, without a limit and just used: $o_body"
+o_probe "$APP_CLIENTS_API" -u "$SMOKE_USER:$SMOKE_USER_PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json'
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e --argjson t "$AC_ID" '[.ocs.data[] | select(.tokenId == $t)] == []' >/dev/null \
+	|| fail "another user sees the admin's app password: $o_status $o_body"
+echo "ok   an app password is listed for its own user once it signed in, without a limit"
+
+set_app_level read -u "$NC_USER:$NC_PASSWORD"
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e '.ocs.data.maxLevel == "read"' >/dev/null || fail "limiting an app password: $o_status $o_body"
+expect_limited "a limited app password, Basic" -u "$NC_USER:$APP_CLIENT"
+expect_limited "a limited app password, Bearer" -H "Authorization: Bearer $APP_CLIENT"
+expect_limited "a limited app password next to a browser session, Basic" -u "$NC_USER:$APP_CLIENT" -b "$OJAR"
+expect_limited "a limited app password next to a browser session, Bearer" -H "Authorization: Bearer $APP_CLIENT" -b "$OJAR"
+expect_limited "a limited app password next to a browser session, lower-case bearer" -H "Authorization: bearer $APP_CLIENT" -b "$OJAR"
+# A session the app password started keeps its limit, also next to a Chorus token without one of its own.
+app_list -u "$NC_USER:$APP_CLIENT" -c "$AC_JAR" -b "$AC_JAR"
+authorize_code
+exchange
+cap_tokens
+expect_writes "$CAP_ACCESS" "a client approved at delete"
+expect_limited "the session of a limited app password with a Chorus token" -H "Authorization: Bearer $CAP_ACCESS" -b "$AC_JAR"
+app_tool chorus_search "{\"query\":\"$FIND\"}" -u "$NC_USER:$APP_CLIENT"
+printf '%s' "$o_body" | jq -e '.result.structuredContent.searched | index("files") != null' >/dev/null || fail "chorus_search with a limited app password: $o_status $o_body"
+expect_unlimited "the login password" -u "$NC_USER:$NC_PASSWORD"
+echo "ok   an app password limited to reading neither lists nor runs files_write, over Basic and Bearer, also next to a browser session or a Chorus token"
+
+set_app_level delete -u "$NC_USER:$APP_CLIENT"
+[ "$o_status" = "403" ] || fail "an app password raising its own limit got $o_status, expected 403: $o_body"
+set_app_level delete -H "Authorization: Bearer $APP_CLIENT"
+[ "$o_status" = "403" ] || fail "an app password raising its own limit as Bearer got $o_status, expected 403: $o_body"
+# With the password confirmed, only Chorus's own check is left.
+core_api PUT apppassword/confirm -b "$AC_JAR" -c "$AC_JAR" --data-urlencode "password=$NC_PASSWORD"
+[ "$o_status" = "200" ] || fail "confirming the password in an app-password session returned $o_status: $o_body"
+set_app_level delete -b "$AC_JAR"
+[ "$o_status" = "403" ] && printf '%s' "$o_body" | jq -e '.ocs.meta.message == "An app password cannot change what a client may do"' >/dev/null \
+	|| fail "an app-password session with a confirmed password raising its limit: $o_status $o_body"
+set_app_level delete -u "$SMOKE_USER:$SMOKE_USER_PASSWORD"
+[ "$o_status" = "404" ] && printf '%s' "$o_body" | jq -e '.ocs.meta.message == "No such app password"' >/dev/null || fail "another user's limit change: $o_status $o_body"
+for level in none admin; do
+	set_app_level "$level" -u "$NC_USER:$NC_PASSWORD"
+	[ "$o_status" = "400" ] || fail "limiting an app password to '$level' returned $o_status: $o_body"
+done
+core_api POST apppassword/rotate -u "$NC_USER:$APP_CLIENT"
+rotated=$(printf '%s' "$o_body" | jq -r '.ocs.data.apppassword')
+[ "$o_status" = "200" ] && [ -n "$rotated" ] && [ "$rotated" != null ] || fail "rotating the app password: $o_status $o_body"
+old_secret=$APP_CLIENT
+APP_CLIENT=$rotated
+expect_limited "a rotated app password" -u "$NC_USER:$APP_CLIENT"
+# Nextcloud keeps the old secret in the web server's cache for 10 s (PublicKeyTokenProvider's
+# TOKEN_CACHE_TTL). While it still signs in, it is limited too.
+i=0
+while app_list -u "$NC_USER:$old_secret"; [ "$o_status" != "401" ]; do
+	printf '%s' "$o_body" | jq -e 'all(.result.tools[]; .annotations.readOnlyHint == true)' >/dev/null \
+		|| fail "the old secret of a rotated app password is not limited: $o_status $o_body"
+	i=$((i + 1))
+	[ "$i" -lt 15 ] || fail "the app password still works long after its rotation ($o_status)"
+	sleep 2
+done
+[ "$(app_client | jq -r '"\(.tokenId) \(.maxLevel)"')" = "$AC_ID read" ] || fail "the limit changed: $o_body"
+echo "ok   an app password cannot raise its limit and keeps it when it is rotated; another user and other levels are refused"
+
+set_app_level delete -u "$NC_USER:$NC_PASSWORD"
+expect_unlimited "an app password limited to delete" -u "$NC_USER:$APP_CLIENT"
+occ chorus:grant:set files none --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set files none"
+app_tool chorus_search "{\"query\":\"$FIND\"}" -u "$NC_USER:$APP_CLIENT"
+printf '%s' "$o_body" | jq -e '.result.structuredContent.searched | index("files") == null' >/dev/null || fail "a limit above the grant raises it in chorus_search: $o_status $o_body"
+occ chorus:grant:set files delete --user="$NC_USER" >/dev/null || fail "occ chorus:grant:set files delete"
+core_api DELETE apppassword -u "$NC_USER:$APP_CLIENT"
+[ "$o_status" = "200" ] || fail "revoking the app password returned $o_status: $o_body"
+app_list -u "$NC_USER:$APP_CLIENT"
+[ "$o_status" = "401" ] || fail "a revoked app password still signs in ($o_status)"
+APP_CLIENT=
+[ -z "$(app_client)" ] || fail "a revoked app password is still listed: $o_body"
+set_app_level delete -u "$NC_USER:$NC_PASSWORD"
+[ "$o_status" = "404" ] || fail "changing the limit of a revoked app password returned $o_status, expected 404"
+app_tool files_delete "{\"path\":\"/$FILE\"}" -u "$NC_USER:$NC_PASSWORD"
+rm -f "$AC_JAR"
+echo "ok   a limit never raises a grant; a revoked app password leaves the list"
+# --- End of app password limits ---------------------------------------------------------------
 
 # Spec: oauth, "Registration switch", "Document URL", "Document fetch", "Document clients at the
 # token endpoint" and "Consent page names the client".

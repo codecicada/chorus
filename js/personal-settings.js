@@ -2,11 +2,12 @@
  * SPDX-FileCopyrightText: 2026 Chorus contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * The Chorus personal page: the user's MCP clients. Plain script, no build step: it reads
- * Nextcloud's initial state, calls OAuthClientsApiController and builds the list with DOM nodes
- * and textContent only. Client names are chosen by whoever registered the client, so they are
- * never parsed as HTML. Revoking a client or changing its level asks for the password first through
- * Nextcloud's own dialog.
+ * The Chorus personal page: the user's MCP clients, those approved with OAuth and those with an app
+ * password. Plain script, no build step: it reads Nextcloud's initial state, calls
+ * OAuthClientsApiController and AppClientsApiController and builds both lists with DOM nodes and
+ * textContent only. Client names are chosen by whoever registered the client or made the app
+ * password, so they are never parsed as HTML. Revoking a client or changing its level asks for the
+ * password first through Nextcloud's own dialog.
  */
 (function () {
 	'use strict'
@@ -80,14 +81,17 @@
 		})
 	}
 
-	function start() {
-		const list = document.getElementById('chorus-client-list')
-		const message = document.getElementById('chorus-client-message')
-		if (list === null || message === null) {
-			return
-		}
-		const endpoint = initialState('clientsEndpoint')
-		const text = list.dataset
+	/**
+	 * Shows one list of clients in the element <prefix>-list, with messages in <prefix>-message.
+	 *
+	 * @param {string} prefix of the two element ids
+	 * @param {string} endpoint of the API that lists the clients; a client's own is below it
+	 * @param {object} text the page's words
+	 * @param {Function} toClient makes {id, name, date, maxLevel, revocable} of an entry of the API
+	 */
+	function clientList(prefix, endpoint, text, toClient) {
+		const list = document.getElementById(prefix + '-list')
+		const message = document.getElementById(prefix + '-message')
 
 		function show(textValue, isError) {
 			message.textContent = textValue
@@ -114,7 +118,7 @@
 					show(text.noConfirmation, true)
 					return
 				}
-				await api(endpoint + '/' + encodeURIComponent(client.grantId), method, data)
+				await api(endpoint + '/' + encodeURIComponent(client.id), method, data)
 				show(done, false)
 				await refresh()
 			} catch (e) {
@@ -168,36 +172,35 @@
 			}
 			const table = element('table', undefined, 'chorus-client-table')
 			const head = element('tr')
-			for (const label of [text.client, text.level, text.expires]) {
+			for (const label of [text.client, text.level, text.date, '']) {
 				const th = element('th', label)
 				th.scope = 'col'
 				head.append(th)
 			}
-			const actionHead = element('th')
-			actionHead.scope = 'col'
-			head.append(actionHead)
 			const thead = element('thead')
 			thead.append(head)
 			table.append(thead)
 
 			const body = element('tbody')
 			for (const client of clients) {
-				const name = client.clientName === '' ? text.unnamed : client.clientName
+				const name = client.name === '' ? text.unnamed : client.name
 				const row = element('tr')
-				row.dataset.grantId = client.grantId
-				const expires = new Date(client.expires * 1000)
-				const time = element('time', expires.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))
-				time.dateTime = expires.toISOString()
-				const expiresCell = element('td')
+				row.dataset.id = client.id
+				const date = new Date(client.date * 1000)
+				const time = element('time', date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))
+				time.dateTime = date.toISOString()
+				const dateCell = element('td')
 				// Shown on a phone only, where the table has no column heads.
-				expiresCell.append(element('span', text.expires + ' ', 'chorus-client-expires-label'), time)
-				const button = element('button', text.revoke, 'chorus-client-revoke')
-				button.type = 'button'
-				button.setAttribute('aria-label', text.revoke + ': ' + name)
-				button.addEventListener('click', () => change(client, button, 'DELETE', undefined, text.revoked))
+				dateCell.append(element('span', text.date + ' ', 'chorus-client-date-label'), time)
 				const actionCell = element('td', undefined, 'chorus-client-action')
-				actionCell.append(button)
-				row.append(element('td', name, 'chorus-client-name'), levelChoice(client, name), expiresCell, actionCell)
+				if (client.revocable) {
+					const button = element('button', text.revoke, 'chorus-client-revoke')
+					button.type = 'button'
+					button.setAttribute('aria-label', text.revoke + ': ' + name)
+					button.addEventListener('click', () => change(client, button, 'DELETE', undefined, text.revoked))
+					actionCell.append(button)
+				}
+				row.append(element('td', name, 'chorus-client-name'), levelChoice(client, name), dateCell, actionCell)
 				body.append(row)
 			}
 			table.append(body)
@@ -207,7 +210,7 @@
 		async function refresh() {
 			list.setAttribute('aria-busy', 'true')
 			try {
-				render((await api(endpoint, 'GET')) || [])
+				render(((await api(endpoint, 'GET')) || []).map(toClient))
 			} catch (e) {
 				show(e.message, true)
 			} finally {
@@ -216,6 +219,22 @@
 		}
 
 		refresh()
+	}
+
+	function start() {
+		const oauthList = document.getElementById('chorus-client-list')
+		const appList = document.getElementById('chorus-app-client-list')
+		if (oauthList === null || appList === null) {
+			return
+		}
+		clientList('chorus-client', initialState('clientsEndpoint'), oauthList.dataset, (entry) => ({
+			id: entry.grantId, name: entry.clientName, date: entry.expires, maxLevel: entry.maxLevel, revocable: true,
+		}))
+		// The words both lists use stand on the first one only. App passwords are revoked in
+		// Nextcloud's Security settings.
+		clientList('chorus-app-client', initialState('appClientsEndpoint'), { ...oauthList.dataset, ...appList.dataset }, (entry) => ({
+			id: entry.tokenId, name: entry.name, date: entry.lastUsed, maxLevel: entry.maxLevel, revocable: false,
+		}))
 	}
 
 	if (document.readyState === 'loading') {

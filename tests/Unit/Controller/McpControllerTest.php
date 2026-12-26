@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Tests\Unit\Controller;
 
+use OCA\Chorus\AppClients\AppClients;
 use OCA\Chorus\Controller\McpController;
 use OCA\Chorus\Mcp\Caller;
 use OCA\Chorus\Mcp\McpServer;
@@ -186,7 +187,7 @@ class McpControllerTest extends TestCase {
 		$phpSession->method('remove')->willReturnCallback(function (string $key) use (&$session): void {
 			unset($session[$key]);
 		});
-		return new SignIn($userSession, $users, $apps, $config, $tokens, $this->createMock(OAuthUrls::class), $phpSession, new Caller());
+		return new SignIn($userSession, $users, $apps, $config, $tokens, $this->createMock(OAuthUrls::class), $phpSession, new Caller(), $this->createMock(AppClients::class));
 	}
 
 	public function testARefusedTokenLeavesNoUserInTheSession(): void {
