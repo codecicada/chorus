@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Chorus\Tests\Unit\Controller;
 
 use OCA\Chorus\Controller\OAuthClientsApiController;
+use OCA\Chorus\Controller\UserSignInGuard;
 use OCA\Chorus\Grants\Level;
 use OCA\Chorus\OAuth\Client;
 use OCA\Chorus\OAuth\Token;
@@ -58,7 +59,7 @@ class OAuthClientsApiControllerTest extends TestCase {
 		$session->method('getUser')->willReturn($user);
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturn(self::NOW);
-		return new OAuthClientsApiController($this->createMock(IRequest::class), $this->store, $session, $time);
+		return new OAuthClientsApiController($this->createMock(IRequest::class), $this->store, $session, $time, $this->createMock(UserSignInGuard::class));
 	}
 
 	public function testIsAnOcsController(): void {

@@ -18,6 +18,7 @@ use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\PasswordConfirmationRequired;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\OCS\OCSBadRequestException;
+use OCP\AppFramework\OCS\OCSForbiddenException;
 use OCP\AppFramework\OCS\OCSNotFoundException;
 use OCP\AppFramework\OCSController;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -30,7 +31,8 @@ use OCP\IUserSession;
  * "Change own client's level").
  *
  * Every user, not only admins, and CSRF-protected as GrantsApiController. Each query is scoped to
- * the signed-in user, so a grant id of someone else behaves exactly like an unknown one.
+ * the signed-in user, so a grant id of someone else behaves exactly like an unknown one. Writes
+ * need a password confirmation and refuse app passwords, also where Nextcloud skips the former.
  */
 class OAuthClientsApiController extends OCSController {
 	public function __construct(
@@ -38,6 +40,7 @@ class OAuthClientsApiController extends OCSController {
 		private IOAuthStore $store,
 		private IUserSession $userSession,
 		private ITimeFactory $time,
+		private UserSignInGuard $userSignIn,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -75,12 +78,14 @@ class OAuthClientsApiController extends OCSController {
 	 * Revoke one of the user's MCP clients: every token of that consent stops working.
 	 *
 	 * @return DataResponse<array{revoked: true}>
+	 * @throws OCSForbiddenException the user did not sign in themselves, for example an app password
 	 * @throws OCSNotFoundException the grant is unknown or another user's
 	 */
 	#[NoAdminRequired]
 	#[PasswordConfirmationRequired(strict: false)]
 	#[ApiRoute(verb: 'DELETE', url: '/api/v1/oauth/clients/{grantId}')]
 	public function destroy(string $grantId): DataResponse {
+		$this->userSignIn->requireUserSignIn();
 		$userId = $this->userSession->getUser()?->getUID();
 		if ($userId === null || $grantId === '' || $this->store->deleteUserGrant($userId, $grantId) === 0) {
 			throw new OCSNotFoundException('No such MCP client');
@@ -93,12 +98,14 @@ class OAuthClientsApiController extends OCSController {
 	 *
 	 * @return DataResponse<array{maxLevel: string}>
 	 * @throws OCSBadRequestException the level is not read, write or delete
+	 * @throws OCSForbiddenException the user did not sign in themselves, for example an app password
 	 * @throws OCSNotFoundException the grant is unknown or another user's
 	 */
 	#[NoAdminRequired]
 	#[PasswordConfirmationRequired(strict: false)]
 	#[ApiRoute(verb: 'PUT', url: '/api/v1/oauth/clients/{grantId}')]
 	public function update(string $grantId, string $level = ''): DataResponse {
+		$this->userSignIn->requireUserSignIn();
 		try {
 			$maxLevel = Level::chosenCap($level);
 		} catch (InvalidGrantInputException $e) {

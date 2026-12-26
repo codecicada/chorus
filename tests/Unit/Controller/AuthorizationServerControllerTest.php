@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Chorus\Tests\Unit\Controller;
 
 use OCA\Chorus\Controller\AuthorizationServerController;
+use OCA\Chorus\Controller\UserSignInGuard;
 use OCA\Chorus\OAuth\Client;
 use OCA\Chorus\OAuth\ClientRegistration;
 use OCA\Chorus\OAuth\ClientResolver;
@@ -110,6 +111,9 @@ class AuthorizationServerControllerTest extends TestCase {
 			$user->method('isEnabled')->willReturn($this->aliceEnabled);
 			return $uid === 'alice' ? $user : null;
 		});
+		// UserSignInGuardTest covers what counts as the user's own sign-in.
+		$guard = $this->createMock(UserSignInGuard::class);
+		$guard->method('isUserSignIn')->willReturnCallback(fn (): bool => $this->user !== null && !isset($this->session['app_password']));
 		return new AuthorizationServerController(
 			$request,
 			$this->resolver($urls, $time),
@@ -120,6 +124,7 @@ class AuthorizationServerControllerTest extends TestCase {
 			$userSession,
 			$appManager,
 			$session,
+			$guard,
 			$random,
 		);
 	}
@@ -290,6 +295,41 @@ class AuthorizationServerControllerTest extends TestCase {
 		$this->assertSame('invalid_redirect_uri', $this->json($bad, Http::STATUS_BAD_REQUEST)['error']);
 		$notJson = PhpInputStream::withBody('nope', static fn (): Response => $controller->register());
 		$this->assertSame('invalid_client_metadata', $this->json($notJson, Http::STATUS_BAD_REQUEST)['error']);
+	}
+
+	private function assertAppPasswordRefused(Response $page): void {
+		$this->assertInstanceOf(TemplateResponse::class, $page);
+		$this->assertSame(['oauth/error', Http::STATUS_BAD_REQUEST], [$page->getTemplateName(), $page->getStatus()]);
+		$this->assertStringContainsString('app password', $page->getParams()['message']);
+		$this->assertSame(['app_password' => 'secret'], $this->session, 'no approval is left waiting');
+		$this->assertSame([], $this->store->codes);
+	}
+
+	/**
+	 * spec: oauth, "Only the user approves a client": an app password gets no consent page and no nonce, even when
+	 * the session held one, and its metadata document is not fetched.
+	 */
+	public function testAnAppPasswordGetsNoConsentPage(): void {
+		$this->consentNonce();
+		$this->session['app_password'] = 'secret';
+		foreach (['desk', self::DOCUMENT] as $clientId) {
+			$this->params = self::authorizeParams(['client_id' => $clientId]);
+			$this->assertAppPasswordRefused($this->controller()->authorize());
+		}
+		$this->assertNull($this->store->findClient(ClientResolver::storedId(self::DOCUMENT)));
+	}
+
+	/**
+	 * spec: oauth, "Only the user approves a client": refused with a valid nonce too, whatever the decision.
+	 */
+	public function testAnAppPasswordApprovesNothing(): void {
+		foreach (['allow', 'deny'] as $decision) {
+			unset($this->session['app_password']);
+			$nonce = $this->consentNonce();
+			$this->session['app_password'] = 'secret';
+			$this->params = ['nonce' => $nonce, 'decision' => $decision, 'level' => 'read'];
+			$this->assertAppPasswordRefused($this->controller()->consent());
+		}
 	}
 
 	public function testNotSignedInGoesToTheLogin(): void {
