@@ -154,7 +154,11 @@ class UserSignInGuardTest extends TestCase {
 		$values = [];
 		foreach ((new \ReflectionMethod($class, $method))->getParameters() as $parameter) {
 			if (!$parameter->isOptional()) {
-				$values[] = $parameter->getType()->getName() === 'bool' ? true : 'x';
+				$values[] = match ($parameter->getType()->getName()) {
+					'bool' => true,
+					'int' => 1,
+					default => 'x',
+				};
 			}
 		}
 		$this->expectException(OCSForbiddenException::class);

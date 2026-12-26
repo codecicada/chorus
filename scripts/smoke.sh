@@ -2040,6 +2040,7 @@ program_approval "a client with a Chorus token" -H "Authorization: Bearer $CAP_A
 case "$first" in "303 $NC_URL"*/login\?*) ;; *) fail "an authorization request with a Chorus token returned '$first', expected the login page" ;; esac
 rm -f "$PJAR"
 authorize_code
+LEVEL=delete
 echo "ok   an app password (Basic, Bearer or its cookie), a one-time login token and a Chorus token approve no OAuth client; a browser session does"
 
 # app_password_writes: every write API of Chorus, each asking for a change that would show.
