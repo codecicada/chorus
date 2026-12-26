@@ -75,6 +75,7 @@ class TrashToolProvider implements IToolProvider {
 				destructive: false,
 				openWorld: false,
 				untrusted: ['path', 'originalPath'],
+				loggedArguments: ['id'],
 			),
 		];
 	}

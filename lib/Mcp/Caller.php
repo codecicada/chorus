@@ -10,10 +10,12 @@ declare(strict_types=1);
 namespace OCA\Chorus\Mcp;
 
 use OCA\Chorus\Grants\Level;
+use OCA\Chorus\OAuth\Token;
 
 /**
  * The client behind the current MCP request, as far as Chorus knows it (spec: grants, "Client caps
- * narrow grants"). SignIn fills it and clears it after the request; GrantResolver reads it.
+ * narrow grants"; tool-call-log, "Client"). SignIn fills it and clears it after the request;
+ * GrantResolver and ToolCallLog read it.
  *
  * Nextcloud's container hands out one instance per request. Always take it from there: a second
  * instance would know no cap, and so lift it.
@@ -21,13 +23,21 @@ use OCA\Chorus\Grants\Level;
 class Caller {
 	/** The most the client may do; null when it has no cap, as with an app password. */
 	private ?Level $cap = null;
+	/** The Chorus access token of the request; null for every other sign-in. */
+	private ?Token $token = null;
 
-	public function signedIn(?Level $cap): void {
+	public function signedIn(?Level $cap, ?Token $token = null): void {
 		$this->cap = $cap;
+		$this->token = $token;
 	}
 
 	public function clear(): void {
 		$this->cap = null;
+		$this->token = null;
+	}
+
+	public function token(): ?Token {
+		return $this->token;
 	}
 
 	/**

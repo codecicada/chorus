@@ -97,12 +97,14 @@ class NewsToolProvider implements IToolProvider {
 				], []),
 				readOnly: true,
 				untrusted: ['items[].title', 'items[].url', 'items[].author', 'items[].excerpt'],
+				loggedArguments: ['feedId', 'folderId'],
 			),
 			new ToolDefinition(
 				'read_item', 'Read an item', 'Read one news item, with its body as plain text, cut to ' . self::MAX_BODY . ' characters; truncated says when.',
 				$object(['id' => $id('Item id from news_list_items.')], ['id']),
 				readOnly: true,
 				untrusted: ['title', 'url', 'author', 'excerpt', 'body'],
+				loggedArguments: ['id'],
 			),
 			new ToolDefinition(
 				'mark_read', 'Mark items read',
@@ -112,6 +114,7 @@ class NewsToolProvider implements IToolProvider {
 				destructive: false,
 				idempotent: true,
 				openWorld: false,
+				loggedArguments: ['itemIds'],
 			),
 			new ToolDefinition(
 				'mark_all_read', 'Mark a feed, a folder or everything read',
@@ -125,6 +128,7 @@ class NewsToolProvider implements IToolProvider {
 				destructive: true,
 				idempotent: true,
 				openWorld: false,
+				loggedArguments: ['feedId', 'folderId', 'all'],
 			),
 			new ToolDefinition(
 				'mark_unread', 'Mark items unread', 'Mark the given items unread.',
@@ -132,6 +136,7 @@ class NewsToolProvider implements IToolProvider {
 				destructive: false,
 				idempotent: true,
 				openWorld: false,
+				loggedArguments: ['itemIds'],
 			),
 			new ToolDefinition(
 				'set_starred', 'Star or unstar items', 'Star or unstar the given items.',
@@ -139,6 +144,7 @@ class NewsToolProvider implements IToolProvider {
 				destructive: false,
 				idempotent: true,
 				openWorld: false,
+				loggedArguments: ['itemIds'],
 			),
 			new ToolDefinition(
 				'add_feed', 'Add a feed',
@@ -150,6 +156,7 @@ class NewsToolProvider implements IToolProvider {
 				destructive: false,
 				openWorld: true,
 				untrusted: ['title', 'link', 'lastUpdateError'],
+				loggedArguments: ['folderId'],
 			),
 			new ToolDefinition(
 				'rename_feed', 'Rename a feed', 'Give a feed another title.',
@@ -158,6 +165,7 @@ class NewsToolProvider implements IToolProvider {
 				idempotent: true,
 				openWorld: false,
 				untrusted: ['link', 'lastUpdateError'],
+				loggedArguments: ['feedId'],
 			),
 			new ToolDefinition(
 				'move_feed', 'Move a feed', 'Move a feed into a folder, or out of its folder with folderId null.',
@@ -169,6 +177,7 @@ class NewsToolProvider implements IToolProvider {
 				idempotent: true,
 				openWorld: false,
 				untrusted: ['title', 'link', 'lastUpdateError'],
+				loggedArguments: ['feedId', 'folderId'],
 			),
 			new ToolDefinition(
 				'delete_feed', 'Delete a feed',
@@ -176,12 +185,14 @@ class NewsToolProvider implements IToolProvider {
 				$object(['feedId' => $id('A feed id from news_list_feeds.')], ['feedId']),
 				destructive: true,
 				openWorld: false,
+				loggedArguments: ['feedId'],
 			),
 			new ToolDefinition(
 				'get_feed_filter', 'Read a feed\'s filter',
 				'Read the keywords that hide a feed\'s items: items whose title, body or URL holds one are marked read as they arrive. Empty lists when the feed has no filter.',
 				$object(['feedId' => $id('A feed id from news_list_feeds.')], ['feedId']),
 				readOnly: true,
+				loggedArguments: ['feedId'],
 			),
 			new ToolDefinition(
 				'set_feed_filter', 'Set a feed\'s filter',
@@ -195,6 +206,7 @@ class NewsToolProvider implements IToolProvider {
 				destructive: true,
 				idempotent: true,
 				openWorld: false,
+				loggedArguments: ['feedId'],
 			),
 			new ToolDefinition(
 				'create_folder', 'Create a folder', 'Create a folder for feeds.',
@@ -208,6 +220,7 @@ class NewsToolProvider implements IToolProvider {
 				destructive: false,
 				idempotent: true,
 				openWorld: false,
+				loggedArguments: ['folderId'],
 			),
 			new ToolDefinition(
 				'delete_folder', 'Delete a folder',
@@ -215,6 +228,7 @@ class NewsToolProvider implements IToolProvider {
 				$object(['folderId' => $id('A folder id from news_list_feeds.')], ['folderId']),
 				destructive: true,
 				openWorld: false,
+				loggedArguments: ['folderId'],
 			),
 		];
 	}

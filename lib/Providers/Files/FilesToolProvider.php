@@ -65,8 +65,8 @@ class FilesToolProvider implements IToolProvider {
 		];
 
 		return [
-			new ToolDefinition('list', 'List a folder', 'List the files and folders in one folder.', $pathOnly, readOnly: true, untrusted: ['items[].name']),
-			new ToolDefinition('read', 'Read a text file', 'Read a UTF-8 text file of at most 1 MiB.', $pathOnly, readOnly: true, untrusted: ['*']),
+			new ToolDefinition('list', 'List a folder', 'List the files and folders in one folder.', $pathOnly, readOnly: true, untrusted: ['items[].name'], loggedArguments: ['path']),
+			new ToolDefinition('read', 'Read a text file', 'Read a UTF-8 text file of at most 1 MiB.', $pathOnly, readOnly: true, untrusted: ['*'], loggedArguments: ['path']),
 			new ToolDefinition(
 				'read_document',
 				'Read an Office document',
@@ -78,8 +78,9 @@ class FilesToolProvider implements IToolProvider {
 				],
 				readOnly: true,
 				untrusted: ['*'],
+				loggedArguments: ['path'],
 			),
-			new ToolDefinition('view_image', 'View an image', 'See an image file, scaled down to at most ' . ImageView::MAX_SIDE . ' pixels on its longest side.', $pathOnly, readOnly: true, untrusted: ['*']),
+			new ToolDefinition('view_image', 'View an image', 'See an image file, scaled down to at most ' . ImageView::MAX_SIDE . ' pixels on its longest side.', $pathOnly, readOnly: true, untrusted: ['*'], loggedArguments: ['path']),
 			new ToolDefinition(
 				'write',
 				'Write a text file',
@@ -92,8 +93,9 @@ class FilesToolProvider implements IToolProvider {
 				destructive: true,
 				idempotent: true,
 				openWorld: false,
+				loggedArguments: ['path'],
 			),
-			new ToolDefinition('create_folder', 'Create a folder', 'Create a folder. The parent folder must exist.', $pathOnly, destructive: false, openWorld: false),
+			new ToolDefinition('create_folder', 'Create a folder', 'Create a folder. The parent folder must exist.', $pathOnly, destructive: false, openWorld: false, loggedArguments: ['path']),
 			new ToolDefinition(
 				'delete',
 				'Delete a file or folder',
@@ -102,6 +104,7 @@ class FilesToolProvider implements IToolProvider {
 				destructive: true,
 				idempotent: true,
 				openWorld: false,
+				loggedArguments: ['path'],
 			),
 			// Both can put data in a folder that other people share, so they need the delete grant.
 			new ToolDefinition(
@@ -111,6 +114,7 @@ class FilesToolProvider implements IToolProvider {
 				$fromTo,
 				destructive: true,
 				openWorld: false,
+				loggedArguments: ['from', 'to'],
 			),
 			new ToolDefinition(
 				'copy',
@@ -119,6 +123,7 @@ class FilesToolProvider implements IToolProvider {
 				$fromTo,
 				destructive: true,
 				openWorld: false,
+				loggedArguments: ['from', 'to'],
 			),
 			new ToolDefinition(
 				'search',
@@ -138,6 +143,7 @@ class FilesToolProvider implements IToolProvider {
 				],
 				readOnly: true,
 				untrusted: ['items[].name', 'items[].path'],
+				loggedArguments: ['path'],
 			),
 		];
 	}

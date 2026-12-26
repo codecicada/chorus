@@ -65,7 +65,7 @@ class NotesToolProvider implements IToolProvider {
 				readOnly: true,
 				untrusted: ['items[].title', 'items[].category'],
 			),
-			new ToolDefinition('read', 'Read a note', 'Read a note with its content, of at most 1 MiB.', $object(['id' => $id], ['id']), readOnly: true, untrusted: ['title', 'category', 'content']),
+			new ToolDefinition('read', 'Read a note', 'Read a note with its content, of at most 1 MiB.', $object(['id' => $id], ['id']), readOnly: true, untrusted: ['title', 'category', 'content'], loggedArguments: ['id']),
 			new ToolDefinition(
 				'create', 'Create a note',
 				'Create a note. Without a title, the title comes from the first line of the content.',
@@ -80,6 +80,7 @@ class NotesToolProvider implements IToolProvider {
 				destructive: true, idempotent: true,
 				openWorld: false,
 				untrusted: ['title', 'category', 'content'],
+				loggedArguments: ['id'],
 			),
 			new ToolDefinition(
 				'delete', 'Delete a note',
@@ -87,6 +88,7 @@ class NotesToolProvider implements IToolProvider {
 				$object(['id' => $id], ['id']),
 				destructive: true,
 				openWorld: false,
+				loggedArguments: ['id'],
 			),
 		];
 	}

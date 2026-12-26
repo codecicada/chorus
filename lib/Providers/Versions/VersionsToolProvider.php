@@ -53,6 +53,7 @@ class VersionsToolProvider implements IToolProvider {
 				['type' => 'object', 'properties' => ['path' => $path], 'required' => ['path']],
 				readOnly: true,
 				untrusted: ['items[].author', 'items[].label'],
+				loggedArguments: ['path'],
 			),
 			new ToolDefinition(
 				'restore', 'Restore a version of a file',
@@ -68,6 +69,7 @@ class VersionsToolProvider implements IToolProvider {
 				destructive: true,
 				idempotent: true,
 				openWorld: false,
+				loggedArguments: ['path', 'revision'],
 			),
 		];
 	}

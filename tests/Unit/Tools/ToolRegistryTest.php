@@ -11,9 +11,11 @@ namespace OCA\Chorus\Tests\Unit\Tools;
 
 use OCA\Chorus\Grants\GrantResolver;
 use OCA\Chorus\Grants\Level;
+use OCA\Chorus\Provider\InvalidToolArgumentException;
 use OCA\Chorus\Provider\RegisterToolProvidersEvent;
 use OCA\Chorus\Provider\ToolDefinition;
 use OCA\Chorus\Provider\ToolResult;
+use OCA\Chorus\Tests\Unit\Log\BuildsToolCallLog;
 use OCA\Chorus\Tools\BundledProviders;
 use OCA\Chorus\Tools\ToolRegistry;
 use OCA\Chorus\Tools\UnknownToolException;
@@ -28,6 +30,8 @@ use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 
 class ToolRegistryTest extends TestCase {
+	use BuildsToolCallLog;
+
 	private FakeProvider $provider;
 	private IAppManager&MockObject $appManager;
 	private LoggerInterface&MockObject $logger;
@@ -73,7 +77,7 @@ class ToolRegistryTest extends TestCase {
 			$this->grantResolver->method('effective')
 				->willReturnCallback(fn (IUser $user, string $appId): Level => $this->grants[$appId] ?? Level::Delete);
 		}
-		return new ToolRegistry($dispatcher, $container, $this->appManager, $this->logger, $this->grantResolver, new BundledProviders($this->bundled));
+		return new ToolRegistry($dispatcher, $container, $this->appManager, $this->logger, $this->grantResolver, new BundledProviders($this->bundled), $this->toolCallLog());
 	}
 
 	public function testListsToolsWithAppPrefixAndAnnotations(): void {
@@ -663,5 +667,113 @@ class ToolRegistryTest extends TestCase {
 		$this->logger->expects($this->once())->method('warning')
 			->with($this->stringContains('invalid untrusted list'), $this->callback(static fn (array $context): bool => $context['tool'] === 'demo_read' && $context['appId'] === 'demo'));
 		$this->assertSame(['demo_echo'], array_column($this->registry()->listTools($this->user), 'name'));
+	}
+
+	/** @return iterable<string, array{array<mixed>}> */
+	public static function invalidLoggedArguments(): iterable {
+		yield 'not in the schema' => [['path']];
+		yield 'empty string' => [['']];
+		yield 'not a string' => [[5]];
+		yield 'not a list' => [['a' => 'text']];
+	}
+
+	/**
+	 * spec: provider-contract, "Invalid logged arguments are dropped".
+	 */
+	#[DataProvider('invalidLoggedArguments')]
+	public function testDropsAToolWithInvalidLoggedArguments(array $logged): void {
+		$this->provider->tools = [self::loggingTool($logged, 'log'), FakeProvider::echoTool()];
+		$this->logger->expects($this->once())->method('warning')
+			->with($this->stringContains('invalid loggedArguments'), $this->callback(static fn (array $context): bool => $context['tool'] === 'demo_log' && $context['appId'] === 'demo'));
+		$this->assertSame(['demo_echo'], array_column($this->registry()->listTools($this->user), 'name'));
+	}
+
+	/**
+	 * @param array<mixed> $logged
+	 */
+	private static function loggingTool(array $logged, string $name = 'echo'): ToolDefinition {
+		return new ToolDefinition($name, 'Log', 'Has a logged argument.', ['type' => 'object', 'required' => ['text'], 'properties' => ['text' => ['type' => 'string'], 'id' => ['type' => 'integer']]], loggedArguments: $logged);
+	}
+
+	/**
+	 * spec: tool-call-log, "One entry per call" and "Outcomes".
+	 *
+	 * @return iterable<string, array{\Closure(FakeProvider): void, string, array<string, mixed>, array{string, ?array<string, mixed>, string}, int}>
+	 */
+	public static function endings(): iterable {
+		$ok = ['text' => 'hi', 'id' => 7];
+		yield 'a result' => [static function (): void {
+		}, 'demo_echo', $ok, ['demo_echo', ['id' => 7], 'ok'], 1];
+		yield 'an error result' => [static fn (FakeProvider $p) => $p->result = ToolResult::error('Not found'), 'demo_echo', $ok, ['demo_echo', ['id' => 7], 'error'], 1];
+		yield 'arguments that break the schema' => [static function (): void {
+		}, 'demo_echo', ['text' => 'hi', 'id' => 'seven'], ['demo_echo', null, 'invalid'], 0];
+		yield 'an argument the provider refuses' => [static fn (FakeProvider $p) => $p->callFailure = new InvalidToolArgumentException('no'), 'demo_echo', $ok, ['demo_echo', null, 'invalid'], 1];
+		yield 'an exception' => [static fn (FakeProvider $p) => $p->callFailure = new \RuntimeException('broken'), 'demo_echo', $ok, ['demo_echo', ['id' => 7], 'failed'], 1];
+		yield 'an unknown tool' => [static function (): void {
+		}, 'demo_nope', $ok, ['(unknown)', null, 'unknown'], 0];
+	}
+
+	#[DataProvider('endings')]
+	public function testLogsEveryCallOnce(\Closure $prepare, string $tool, array $arguments, array $entry, int $audited): void {
+		$this->provider->tools = [self::loggingTool(['id'])];
+		$prepare($this->provider);
+		try {
+			$this->registry()->callTool($tool, $arguments, $this->user);
+		} catch (UnknownToolException) {
+		}
+		$this->assertSame([$entry], array_map(static fn (array $row): array => [$row['tool'], $row['target'], $row['outcome']], $this->calls->rows));
+		$this->assertCount($audited, $this->audited, 'only a call that reached the provider can have changed something');
+	}
+
+	/**
+	 * The log tells a refused tool from an unknown one; the client must not be able to.
+	 */
+	public function testLogsARefusedToolButTellsTheClientNothing(): void {
+		$this->provider->tools = [self::loggingTool(['id'])];
+		$this->grants = ['demo' => Level::Read];
+		$messages = [];
+		foreach (['demo_echo', 'demo_nope'] as $name) {
+			try {
+				$this->registry()->callTool($name, ['text' => 'hi', 'id' => 7], $this->user);
+			} catch (UnknownToolException $e) {
+				$messages[] = str_replace($name, 'NAME', $e->getMessage());
+			}
+		}
+		$this->assertSame(['Unknown tool: NAME', 'Unknown tool: NAME'], $messages);
+		$this->assertSame([['demo_echo', null, 'refused'], ['(unknown)', null, 'unknown']], array_map(static fn (array $row): array => [$row['tool'], $row['target'], $row['outcome']], $this->calls->rows));
+		$this->assertSame([], $this->audited);
+	}
+
+	public function testAToolOfAnAppTheUserDoesNotHaveIsUnknownToTheLogToo(): void {
+		$this->enabledApps = ['demo' => false];
+		try {
+			$this->registry()->callTool('demo_echo', ['text' => 'hi'], $this->user);
+		} catch (UnknownToolException) {
+		}
+		$this->assertSame(['(unknown)', 'unknown'], [$this->calls->rows[0]['tool'], $this->calls->rows[0]['outcome']]);
+	}
+
+	/**
+	 * Chorus itself can fail before it knows the tool, for example while it reads the grants.
+	 */
+	public function testLogsACallThatEndsBeforeTheToolIsKnown(): void {
+		$this->grantResolver = $this->createMock(GrantResolver::class);
+		$this->grantResolver->method('effective')->willThrowException(new \RuntimeException('no database'));
+		try {
+			$this->registry()->callTool('demo_echo', ['text' => 'hi'], $this->user);
+			$this->fail('the failure must still reach the caller');
+		} catch (\RuntimeException $e) {
+			$this->assertSame('no database', $e->getMessage());
+		}
+		$this->assertSame(['(unknown)', 'failed'], [$this->calls->rows[0]['tool'], $this->calls->rows[0]['outcome']]);
+	}
+
+	public function testAFailedLogWriteDoesNotChangeTheResult(): void {
+		$registry = $this->registry();
+		$this->calls->failure = new \RuntimeException('database is locked');
+		$this->assertSame(
+			ToolResult::text('hi')->toArray(),
+			$registry->callTool('demo_echo', ['text' => 'hi'], $this->user)->toArray(),
+		);
 	}
 }

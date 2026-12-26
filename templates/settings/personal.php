@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+use OCA\Chorus\Log\ToolCallLog;
+
 /** @var \OCP\IL10N $l */
 ?>
 <div id="chorus-clients" class="section">
@@ -30,4 +32,33 @@
 		data-revoke="<?php p($l->t('Revoke')); ?>"
 		data-revoked="<?php p($l->t('Revoked')); ?>"
 		data-no-confirmation="<?php p($l->t('Password confirmation is not available on this page, so the client was not changed. Reload the page and try again.')); ?>"></div>
+</div>
+
+<div id="chorus-tool-calls" class="section">
+	<h2><?php p($l->t('What your MCP clients did')); ?></h2>
+	<p class="settings-hint">
+		<?php p($l->t('The tool calls of your MCP clients, newest first. Chorus keeps the tool, the outcome and what a call was about, such as a path or an id. It never keeps content, titles, search terms, messages or results. Entries are deleted after %1$s days, and only your newest %2$s are kept.', [ToolCallLog::KEEP_DAYS, number_format(ToolCallLog::KEEP_PER_USER)])); ?>
+	</p>
+
+	<p id="chorus-tool-call-message" class="chorus-tool-call-message" role="status" aria-live="polite" hidden></p>
+
+	<div id="chorus-tool-call-list" aria-busy="true"
+		data-empty="<?php p($l->t('No MCP client has called a tool yet.')); ?>"
+		data-time="<?php p($l->t('Time')); ?>"
+		data-client="<?php p($l->t('Client')); ?>"
+		data-tool="<?php p($l->t('Tool')); ?>"
+		data-target="<?php p($l->t('Target')); ?>"
+		data-outcome="<?php p($l->t('Outcome')); ?>"
+		data-kind-oauth="<?php p($l->t('OAuth')); ?>"
+		data-kind-app-password="<?php p($l->t('App password')); ?>"
+		data-kind-password="<?php p($l->t('Login password')); ?>"
+		data-unnamed="<?php p($l->t('(no name)')); ?>"
+		data-unknown-tool="<?php p($l->t('(unknown tool)')); ?>"
+		data-outcome-ok="<?php p($l->t('Done')); ?>"
+		data-outcome-error="<?php p($l->t('Error')); ?>"
+		data-outcome-invalid="<?php p($l->t('Invalid arguments')); ?>"
+		data-outcome-refused="<?php p($l->t('Not allowed')); ?>"
+		data-outcome-unknown="<?php p($l->t('No such tool')); ?>"
+		data-outcome-failed="<?php p($l->t('Failed')); ?>"></div>
+	<button id="chorus-tool-call-more" type="button" hidden><?php p($l->t('Show more')); ?></button>
 </div>

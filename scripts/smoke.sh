@@ -1774,6 +1774,82 @@ for call in 'files_list {"path":"/"}' 'files_search {"name":"chorus"}' 'files_tr
 		|| fail "$name with an OAuth token: $o_status $o_body"
 done
 echo "ok   one tool of every provider works with an OAuth token"
+
+# --- Tool call log (spec: tool-call-log) -----------------------------------------------------------
+CALLS_API="$NC_URL/ocs/v2.php/apps/chorus/api/v1/tool-calls"
+# calls_api <user> <password> [<query>]: sets o_status and o_body.
+calls_api() { o_probe "$CALLS_API${3:+?$3}" -u "$1:$2" -H 'OCS-APIRequest: true' -H 'Accept: application/json'; }
+calls_api "$NC_USER" "$NC_PASSWORD" limit=16
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e --arg n "Chorus smoke $$" --arg f "$VERSIONS_FILE" \
+	'.ocs.data.items | length == 16 and all(.[]; .clientKind == "oauth" and .clientName == $n and .outcome == "ok" and .time > 0)
+		and ([.[].tool] | unique | length == 16)
+		and (map(select(.tool == "files_versions_list")) | .[0].target == {"path": $f})
+		and (map(select(.tool == "chorus_search")) | length == 1 and .[0].target == null)' >/dev/null \
+	|| fail "the 16 calls just made are not logged once each with their client: $o_status $o_body"
+echo "ok   every call is logged once, with its client and target; a search has no target"
+
+# A marker in everything a user could write or look for, and in a tool name the client made up.
+MARK="logmark$$"
+CALLS_LAST=$(printf '%s' "$o_body" | jq -r '.ocs.data.items[0].id')
+LOG_NOTE=$(tool 80 notes_create "{\"title\":\"$MARK title\",\"content\":\"$MARK content\",\"category\":\"$MARK\"}" | jq -r '.structuredContent.id // empty')
+[ -n "$LOG_NOTE" ] || fail "could not create a note for the log"
+tool 81 chorus_search "{\"query\":\"$MARK\"}" >/dev/null
+tool 82 files_search "{\"name\":\"$MARK\"}" >/dev/null
+tool 83 spreed_send_message "{\"token\":\"$FIND_ROOM\",\"message\":\"$MARK\"}" >/dev/null
+tool 84 notes_read "{\"id\":\"$MARK\"}" >/dev/null
+rpc 85 tools/call "{\"name\":\"$MARK\",\"arguments\":{\"path\":\"$MARK\"}}" | jq -e --arg m "$MARK" '.error.message == "Unknown tool: " + $m' >/dev/null || fail "the refusal of an unknown tool"
+tool 86 notes_delete "{\"id\":$LOG_NOTE}" >/dev/null
+calls_api "$NC_USER" "$NC_PASSWORD" limit=7
+printf '%s' "$o_body" | jq -e --argjson n "$LOG_NOTE" --argjson last "$CALLS_LAST" '.ocs.data.items | all(.[]; .clientKind == "password" and .id > $last)
+	and (map([.tool, .target, .outcome]) | reverse) == [["notes_create", null, "ok"], ["chorus_search", null, "ok"], ["files_search", null, "ok"],
+		["spreed_send_message", null, "ok"], ["notes_read", null, "invalid"], ["(unknown)", null, "unknown"], ["notes_delete", {"id": $n}, "ok"]]' >/dev/null \
+	|| fail "the log of calls with content: $o_body"
+# Page through all of the user's entries.
+CALLS_PAGES=0
+CALLS_SEEN=0
+CALLS_NEXT=0
+while [ "$CALLS_NEXT" != null ] && [ "$CALLS_PAGES" -lt 100 ]; do
+	calls_api "$NC_USER" "$NC_PASSWORD" "limit=100&before=$CALLS_NEXT"
+	[ "$o_status" = "200" ] || fail "a page of the log returned $o_status: $o_body"
+	case "$o_body" in *"$MARK"*) fail "the log holds content: $o_body" ;; esac
+	CALLS_SEEN=$((CALLS_SEEN + $(printf '%s' "$o_body" | jq '.ocs.data.items | length')))
+	CALLS_NEXT=$(printf '%s' "$o_body" | jq -r '.ocs.data.next')
+	CALLS_PAGES=$((CALLS_PAGES + 1))
+done
+[ "$CALLS_PAGES" -gt 1 ] && [ "$CALLS_SEEN" -gt 100 ] || fail "the log has $CALLS_SEEN entries on $CALLS_PAGES pages, expected more"
+echo "ok   titles, content, messages, search terms, invalid arguments and unknown names are nowhere in $CALLS_SEEN entries"
+
+# An app password, named after the client that asks for it.
+o_probe "$NC_URL/ocs/v2.php/core/getapppassword" -u "$SMOKE_USER:$SMOKE_USER_PASSWORD" -A "Smoke laptop $$" -H 'OCS-APIRequest: true' -H 'Accept: application/json'
+LOG_APP_PASSWORD=$(printf '%s' "$o_body" | jq -r '.ocs.data.apppassword // empty')
+[ -n "$LOG_APP_PASSWORD" ] || fail "no app password for $SMOKE_USER: $o_status $o_body"
+o_probe "$ENDPOINT" -u "$SMOKE_USER:$LOG_APP_PASSWORD" -H 'Content-Type: application/json' -H 'Accept: application/json' \
+	--data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"files_write\",\"arguments\":{\"path\":\"/$MARK.md\",\"content\":\"$MARK\"}}}"
+printf '%s' "$o_body" | jq -e '.error.message == "Unknown tool: files_write"' >/dev/null || fail "files_write above the grant must look unknown: $o_status $o_body"
+calls_api "$SMOKE_USER" "$SMOKE_USER_PASSWORD" limit=100
+printf '%s' "$o_body" | jq -e --arg n "Smoke laptop $$" '.ocs.data.items[0] | [.clientKind, .clientName, .tool, .target, .outcome] == ["app_password", $n, "files_write", null, "refused"]' >/dev/null \
+	|| fail "a refused call with an app password is not logged as one: $o_body"
+printf '%s' "$o_body" | jq -e --arg n "Chorus smoke $$" --argjson last "$CALLS_LAST" 'all(.ocs.data.items[]; .clientName != $n and .id != $last)' >/dev/null || fail "another user sees the admin's calls: $o_body"
+echo "ok   a refused call is logged with the app password's name; another user sees none of the admin's calls"
+
+calls_api "$SMOKE_USER" "$LOG_APP_PASSWORD"
+[ "$o_status" = "403" ] && printf '%s' "$o_body" | jq -e '.ocs.data | length == 0' >/dev/null || fail "an app password reads the log: $o_status $o_body"
+o_probe "$CALLS_API" -H "Authorization: Bearer $LOG_APP_PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json'
+[ "$o_status" = "403" ] || fail "an app password sent as Bearer reads the log: $o_status $o_body"
+o_probe "$CALLS_API" -H "Authorization: Bearer $ACCESS" -H 'OCS-APIRequest: true' -H 'Accept: application/json'
+[ "$o_status" = "401" ] || fail "a Chorus token at the log returned $o_status, expected 401"
+o_probe "$CALLS_API" -u "$NC_USER:$NC_PASSWORD" -X DELETE -H 'OCS-APIRequest: true' -H 'Accept: application/json'
+[ "$o_status" = "405" ] || [ "$o_status" = "404" ] || fail "DELETE on the log returned $o_status, expected no such route"
+echo "ok   neither an app password nor a Chorus token reads the log, and there is no way to delete entries"
+
+# The daily job runs its queries, and leaves entries of today alone.
+LOG_JOB=$(occ background-job:list --class='OCA\Chorus\BackgroundJob\ToolCallCleanup' --output=json | jq -r '.[0].id // empty')
+[ -n "$LOG_JOB" ] || fail "the daily cleanup of the log is not registered"
+occ background-job:execute "$LOG_JOB" --force-execute >/dev/null || fail "the daily cleanup of the log failed"
+calls_api "$NC_USER" "$NC_PASSWORD" limit=1
+printf '%s' "$o_body" | jq -e --argjson last "$CALLS_LAST" '.ocs.data.items[0].id > $last' >/dev/null || fail "the daily cleanup deleted entries of today: $o_body"
+echo "ok   the daily cleanup runs"
+# --- end of tool call log ----------------------------------------------------------------------------
 # Tables checks a delete through a view for the user its services were built with, not the one named.
 bearer_tool "$ACCESS" 71 tables_delete_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW}"
 [ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e --argjson r "$T_ROW" '.result.structuredContent.deleted == $r' >/dev/null \

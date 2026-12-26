@@ -11,13 +11,13 @@ differ.
 ## The contract
 
 All contract types live in the `OCA\Chorus\Provider` namespace (`lib/Provider/`), at contract
-version `0.8.0`:
+version `0.9.0`:
 
 | Type | Role |
 |---|---|
 | `RegisterToolProvidersEvent` | Chorus dispatches it to collect providers. Apps call `register($appId, $providerClass)`, its only method for apps. |
 | `IToolProvider` | `getTools(ToolContext): list<ToolDefinition>` and `callTool(string, array, ToolContext): ToolResult`. |
-| `ToolDefinition` | Name, title, description, JSON Schema, the hints `readOnly`, `destructive`, `idempotent`, `openWorld`, and `untrusted`, the result fields that may hold text written by other people. `destructive` and `openWorld` default to `!readOnly`. |
+| `ToolDefinition` | Name, title, description, JSON Schema, the hints `readOnly`, `destructive`, `idempotent`, `openWorld`, `untrusted`, the result fields that may hold text written by other people, and `loggedArguments`, the arguments the user's call log may keep. `destructive` and `openWorld` default to `!readOnly`. |
 | `ToolResult` | `text()`, `data()`, `list()`, `image()` or `error()`. |
 | `ToolContext` | The calling user. |
 | `InvalidToolArgumentException` | Thrown by a provider for a wrong argument. The client sees the message. |
@@ -145,6 +145,22 @@ In short (the spec has the details and the exact messages):
   the user wrote, such as `items[].message`, or `*` for a whole `text()` or `image()` result. Chorus names them
   in the description and adds a notice after each successful result, so the model treats that
   text as data, not as instructions. `structuredContent` is unchanged.
+- **Call log.** Chorus logs every call for the user: time, client, tool and outcome, never the
+  result. Name in `loggedArguments` the arguments that say what a call was about, such as `path` or
+  `cardId`, and their values are kept too, shortened, and shown to the user. Never name an argument
+  that can hold content, a title, a search term, a message or a secret, such as a feed address with
+  a key in it. The default is none. Each name must be a property of the input schema, or the tool is
+  dropped with a warning. Since contract `0.9.0`: on an older Chorus the parameter does not exist
+  and naming it makes PHP throw, so Chorus drops all your tools. If your app supports an older
+  Chorus, check the version first:
+
+  ```php
+  $logged = version_compare(\OCA\Chorus\Provider\Contract::VERSION, '0.9.0', '>=')
+      ? ['loggedArguments' => ['stackId']]
+      : [];
+  // PHP wants the unpacked array before the other named arguments.
+  new ToolDefinition('create_card', 'Create a card', 'Create a card in a Deck stack.', $schema, ...$logged, destructive: false, openWorld: false);
+  ```
 
 ## Incubated providers
 

@@ -85,6 +85,7 @@ class TablesToolProvider implements IToolProvider {
 				$object($source, []),
 				readOnly: true,
 				untrusted: ['items[].key', 'items[].title', 'items[].description', 'items[].default', 'items[].prefix', 'items[].suffix', 'items[].options'],
+				loggedArguments: ['tableId', 'viewId'],
 			),
 			new ToolDefinition(
 				'list_rows', 'List rows',
@@ -95,6 +96,7 @@ class TablesToolProvider implements IToolProvider {
 				], []),
 				readOnly: true,
 				untrusted: ['columns[].title', 'items[].values'],
+				loggedArguments: ['tableId', 'viewId'],
 			),
 			new ToolDefinition(
 				'create_row', 'Create a row',
@@ -103,6 +105,7 @@ class TablesToolProvider implements IToolProvider {
 				destructive: false,
 				openWorld: false,
 				untrusted: $rowText,
+				loggedArguments: ['tableId', 'viewId'],
 			),
 			new ToolDefinition(
 				'update_row', 'Update a row',
@@ -111,6 +114,7 @@ class TablesToolProvider implements IToolProvider {
 				destructive: true, idempotent: true,
 				openWorld: false,
 				untrusted: $rowText,
+				loggedArguments: ['tableId', 'viewId', 'rowId'],
 			),
 			new ToolDefinition(
 				'delete_row', 'Delete a row',
@@ -118,6 +122,7 @@ class TablesToolProvider implements IToolProvider {
 				$object($source + ['rowId' => $rowId], ['rowId']),
 				destructive: true,
 				openWorld: false,
+				loggedArguments: ['tableId', 'viewId', 'rowId'],
 			),
 		];
 	}

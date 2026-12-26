@@ -95,6 +95,7 @@ class CalendarToolProvider implements IToolProvider {
 				$object(['from' => $time('Range start'), 'to' => $time('Range end'), 'calendar' => $calendar, 'query' => $query, 'limit' => $limit], ['from', 'to']),
 				readOnly: true,
 				untrusted: ['items[].summary', 'items[].location', 'items[].description'],
+				loggedArguments: ['calendar'],
 			),
 			new ToolDefinition(
 				'create_event', 'Create an event',
@@ -102,6 +103,7 @@ class CalendarToolProvider implements IToolProvider {
 				$object(['calendar' => $calendar] + $eventFields, ['calendar', 'summary', 'start']),
 				destructive: false,
 				openWorld: false,
+				loggedArguments: ['calendar'],
 			),
 			new ToolDefinition(
 				'update_event', 'Update an event',
@@ -110,6 +112,7 @@ class CalendarToolProvider implements IToolProvider {
 				destructive: true, idempotent: true,
 				openWorld: true,
 				untrusted: ['summary', 'location', 'description'],
+				loggedArguments: ['calendar', 'id'],
 			),
 			new ToolDefinition(
 				'delete_event', 'Delete an event',
@@ -117,6 +120,7 @@ class CalendarToolProvider implements IToolProvider {
 				$object(['calendar' => $calendar, 'id' => $eventId], ['calendar', 'id']),
 				destructive: true,
 				openWorld: true,
+				loggedArguments: ['calendar', 'id'],
 			),
 			new ToolDefinition(
 				'list_tasks', 'List tasks',
@@ -124,6 +128,7 @@ class CalendarToolProvider implements IToolProvider {
 				$object(['calendar' => $calendar, 'query' => $query, 'includeCompleted' => ['type' => 'boolean', 'description' => 'Also list completed tasks.'], 'limit' => $limit], []),
 				readOnly: true,
 				untrusted: ['items[].summary', 'items[].description'],
+				loggedArguments: ['calendar'],
 			),
 			new ToolDefinition(
 				'create_task', 'Create a task',
@@ -131,6 +136,7 @@ class CalendarToolProvider implements IToolProvider {
 				$object(['calendar' => $calendar] + $taskFields, ['calendar', 'summary']),
 				destructive: false,
 				openWorld: false,
+				loggedArguments: ['calendar'],
 			),
 			new ToolDefinition(
 				'update_task', 'Update a task',
@@ -139,6 +145,7 @@ class CalendarToolProvider implements IToolProvider {
 				destructive: true, idempotent: true,
 				openWorld: true,
 				untrusted: ['summary', 'description'],
+				loggedArguments: ['calendar', 'id'],
 			),
 			new ToolDefinition(
 				'delete_task', 'Delete a task',
@@ -146,6 +153,7 @@ class CalendarToolProvider implements IToolProvider {
 				$object(['calendar' => $calendar, 'id' => $taskId], ['calendar', 'id']),
 				destructive: true,
 				openWorld: true,
+				loggedArguments: ['calendar', 'id'],
 			),
 		];
 	}

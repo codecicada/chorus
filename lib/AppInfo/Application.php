@@ -12,8 +12,10 @@ namespace OCA\Chorus\AppInfo;
 use OCA\Chorus\Capabilities;
 use OCA\Chorus\Listener\RemoveGrantsOfDeletedTarget;
 use OCA\Chorus\Listener\RemoveOAuthOfDeletedUser;
+use OCA\Chorus\Listener\RemoveToolCallsOfDeletedUser;
 use OCA\Chorus\Listener\RevokeOAuthOfChangedPassword;
 use OCA\Chorus\Listener\RevokeOAuthOfDisabledUser;
+use OCA\Chorus\Log\WaitingCallsMiddleware;
 use OCA\Chorus\OAuth\IOAuthStore;
 use OCA\Chorus\OAuth\OAuthStore;
 use OCP\AppFramework\App;
@@ -39,6 +41,8 @@ class Application extends App implements IBootstrap {
 		$context->registerEventListener(UserDeletedEvent::class, RemoveOAuthOfDeletedUser::class);
 		$context->registerEventListener(PasswordUpdatedEvent::class, RevokeOAuthOfChangedPassword::class);
 		$context->registerEventListener(UserChangedEvent::class, RevokeOAuthOfDisabledUser::class);
+		$context->registerEventListener(UserDeletedEvent::class, RemoveToolCallsOfDeletedUser::class);
+		$context->registerMiddleware(WaitingCallsMiddleware::class);
 		$context->registerServiceAlias(IOAuthStore::class, OAuthStore::class);
 	}
 

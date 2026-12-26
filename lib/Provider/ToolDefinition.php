@@ -28,6 +28,10 @@ namespace OCA\Chorus\Provider;
  * such as a chat message or a feed item: "items[].message" for a field of each list item, "*" for
  * the whole result. Chorus names them in the description and after each result, so the model
  * treats that text as data.
+ *
+ * $loggedArguments names the arguments whose values Chorus may keep in the user's log of tool calls
+ * and show there, such as a path or an id. Never name one that can hold content, a title, a search
+ * term, a message or a secret. The default is none, so a call is logged without a target.
  */
 final class ToolDefinition {
 	public readonly bool $destructive;
@@ -41,6 +45,7 @@ final class ToolDefinition {
 	 * @param ?bool $destructive null for the default, !$readOnly
 	 * @param ?bool $openWorld null for the default, !$readOnly
 	 * @param list<string> $untrusted result field paths, or "*" for the whole result
+	 * @param list<string> $loggedArguments names of properties of the input schema. Since contract 0.9.0
 	 */
 	public function __construct(
 		public readonly string $name,
@@ -52,6 +57,7 @@ final class ToolDefinition {
 		public readonly bool $idempotent = false,
 		?bool $openWorld = null,
 		public readonly array $untrusted = [],
+		public readonly array $loggedArguments = [],
 	) {
 		$this->destructive = $destructive ?? !$readOnly;
 		$this->openWorld = $openWorld ?? !$readOnly;

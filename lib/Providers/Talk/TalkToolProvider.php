@@ -127,6 +127,7 @@ class TalkToolProvider implements IToolProvider {
 				$object(['token' => $token, 'message' => $message, 'replyTo' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Id of the message this one answers.']], ['token', 'message']),
 				destructive: false,
 				openWorld: true,
+				loggedArguments: ['replyTo'],
 			),
 			new ToolDefinition(
 				'mark_as_read', 'Mark a conversation read', 'Mark every message of a conversation read and clear its mention notifications.',
@@ -143,6 +144,7 @@ class TalkToolProvider implements IToolProvider {
 				destructive: true, idempotent: true,
 				openWorld: true,
 				untrusted: ['message', 'authorName'],
+				loggedArguments: ['messageId'],
 			),
 			new ToolDefinition(
 				'delete_message', 'Delete a message',
@@ -150,6 +152,7 @@ class TalkToolProvider implements IToolProvider {
 				$object(['token' => $token, 'messageId' => $messageId], ['token', 'messageId']),
 				destructive: true,
 				openWorld: true,
+				loggedArguments: ['messageId'],
 			),
 			new ToolDefinition(
 				'add_reaction', 'React to a message',
@@ -158,6 +161,7 @@ class TalkToolProvider implements IToolProvider {
 				destructive: false, idempotent: true,
 				openWorld: true,
 				untrusted: ['message', 'authorName'],
+				loggedArguments: ['messageId'],
 			),
 			new ToolDefinition(
 				'remove_reaction', 'Remove a reaction',
@@ -166,6 +170,7 @@ class TalkToolProvider implements IToolProvider {
 				destructive: false,
 				openWorld: true,
 				untrusted: ['message', 'authorName'],
+				loggedArguments: ['messageId'],
 			),
 			new ToolDefinition(
 				'create_conversation', 'Create a conversation',
@@ -178,6 +183,7 @@ class TalkToolProvider implements IToolProvider {
 				destructive: false,
 				openWorld: true,
 				untrusted: ['name'],
+				loggedArguments: ['type', 'participants'],
 			),
 		];
 	}

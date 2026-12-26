@@ -5,6 +5,13 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+- Tool call log: *Personal settings → Chorus* shows each user what their MCP clients did: time,
+  client, tool, target and outcome. Chorus keeps ids and paths, never content, titles, search terms,
+  messages or results. Entries go after 30 days, and at most the newest 10,000 per user stay. Clients
+  signed in with an app password or OAuth cannot read the log. Write and delete calls also go to
+  Nextcloud's audit log, without the target. Provider contract 0.9.0, additive: `ToolDefinition` gains
+  `loggedArguments`, the arguments a provider lets the log keep.
+
 ## 0.24.0 - 2026-12-23
 
 Provider contract 0.8.0, additive: it adds `ToolResult::image()` and changes nothing else.

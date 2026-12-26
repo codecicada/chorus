@@ -105,7 +105,7 @@ class SignIn {
 		if (!$this->appManager->isEnabledForUser(Application::APP_ID, $user)) {
 			return new JSONResponse(['message' => 'App is not enabled'], Http::STATUS_PRECONDITION_FAILED);
 		}
-		$this->caller->signedIn($token?->maxLevel);
+		$this->caller->signedIn($token?->maxLevel, $token);
 		return $user;
 	}
 
