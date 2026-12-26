@@ -2061,7 +2061,7 @@ set_app_level delete -H "Authorization: Bearer $APP_CLIENT"
 core_api PUT apppassword/confirm -b "$AC_JAR" -c "$AC_JAR" --data-urlencode "password=$NC_PASSWORD"
 [ "$o_status" = "200" ] || fail "confirming the password in an app-password session returned $o_status: $o_body"
 set_app_level delete -b "$AC_JAR"
-[ "$o_status" = "403" ] && printf '%s' "$o_body" | jq -e '.ocs.meta.message == "An app password cannot change what a client may do"' >/dev/null \
+[ "$o_status" = "403" ] && printf '%s' "$o_body" | jq -e '.ocs.meta.message == "An app password or token cannot change what a client may do"' >/dev/null \
 	|| fail "an app-password session with a confirmed password raising its limit: $o_status $o_body"
 set_app_level delete -u "$SMOKE_USER:$SMOKE_USER_PASSWORD"
 [ "$o_status" = "404" ] && printf '%s' "$o_body" | jq -e '.ocs.meta.message == "No such app password"' >/dev/null || fail "another user's limit change: $o_status $o_body"
