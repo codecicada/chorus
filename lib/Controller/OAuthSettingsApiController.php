@@ -14,6 +14,7 @@ use OCA\Chorus\OAuth\OAuthConfig;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\Attribute\PasswordConfirmationRequired;
 use OCP\AppFramework\Http\DataResponse;
+use OCP\AppFramework\OCS\OCSForbiddenException;
 use OCP\AppFramework\OCSController;
 use OCP\IRequest;
 
@@ -22,12 +23,13 @@ use OCP\IRequest;
  * (spec: oauth, "OAuth switch" and "Registration switch").
  *
  * Admin only and CSRF-protected, as GrantsApiController; turning it on or off needs a recent
- * password confirmation, as the grant writes do.
+ * password confirmation and no app password, as the grant writes do.
  */
 class OAuthSettingsApiController extends OCSController {
 	public function __construct(
 		IRequest $request,
 		private OAuthConfig $config,
+		private UserSignInGuard $userSignIn,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -47,10 +49,12 @@ class OAuthSettingsApiController extends OCSController {
 	 *
 	 * @param ?bool $registration null leaves client registration as it is
 	 * @return DataResponse<array{enabled: bool, registration: bool}>
+	 * @throws OCSForbiddenException the user did not sign in themselves, for example an app password
 	 */
 	#[ApiRoute(verb: 'POST', url: '/api/v1/oauth')]
 	#[PasswordConfirmationRequired(strict: false)]
 	public function update(bool $enabled, ?bool $registration = null): DataResponse {
+		$this->userSignIn->requireUserSignIn();
 		$this->config->setEnabled($enabled);
 		if ($registration !== null) {
 			$this->config->setRegistrationEnabled($registration);

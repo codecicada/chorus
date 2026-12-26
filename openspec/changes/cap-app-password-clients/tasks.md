@@ -39,6 +39,11 @@
   - red: without the check → `AppClientsApiControllerTest::testABearerTokenChangesNoLevel` expected a 403
   - Verify: `UT --filter AppClientsApiControllerTest`
   - Acceptance: 403 for any case of the scheme; Basic with the login password still works
+- [x] 2.3 Replace the PUT's own check with the shared `UserSignInGuard::requireUserSignIn()`
+  - tdd: yes — `AppClientsApiControllerTest` and `UserSignInGuardTest`, which covers every OCS write route, fail without the call
+  - red: without the call → `AppClientsApiControllerTest::testAProgramChangesNoLevel` expected a 403
+  - Verify: `UT --filter 'AppClientsApiControllerTest|UserSignInGuardTest'`
+  - Acceptance: one check for every write API; 403 `Password confirmation is required`; the cases of 2.1 and 2.2 are now in `UserSignInGuardTest`
 
 ## 3. Lifetime
 
@@ -76,5 +81,4 @@
 
 ## Workflow follow-up
 
-- Merge `guard-app-password-sessions` first: until then a limited app password can approve an OAuth client for itself. Then take in main and replace the PUT's own check with `UserSignInGuard::requireUserSignIn()`.
 - Open the pull request; on verified green, archive the change, then merge on explicit request.

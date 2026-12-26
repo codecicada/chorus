@@ -11,6 +11,7 @@ namespace OCA\Chorus\Tests\Unit\Controller;
 
 use OCA\Chorus\AppClients\AppClient;
 use OCA\Chorus\Controller\AppClientsApiController;
+use OCA\Chorus\Controller\UserSignInGuard;
 use OCA\Chorus\Grants\Level;
 use OCA\Chorus\Tests\Unit\AppClients\FakeAppClientStore;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
@@ -23,7 +24,6 @@ use OCP\AppFramework\OCS\OCSBadRequestException;
 use OCP\AppFramework\OCS\OCSForbiddenException;
 use OCP\AppFramework\OCS\OCSNotFoundException;
 use OCP\IRequest;
-use OCP\ISession;
 use OCP\IUser;
 use OCP\IUserSession;
 use PHPUnit\Framework\TestCase;
@@ -34,8 +34,7 @@ use PHPUnit\Framework\TestCase;
  */
 class AppClientsApiControllerTest extends TestCase {
 	private FakeAppClientStore $store;
-	private bool $appPassword = false;
-	private string $authorization = '';
+	private bool $program = false;
 
 	protected function setUp(): void {
 		$this->store = new FakeAppClientStore();
@@ -54,11 +53,11 @@ class AppClientsApiControllerTest extends TestCase {
 		}
 		$userSession = $this->createMock(IUserSession::class);
 		$userSession->method('getUser')->willReturn($user);
-		$session = $this->createMock(ISession::class);
-		$session->method('exists')->willReturnCallback(fn (string $key): bool => $key === 'app_password' && $this->appPassword);
-		$request = $this->createMock(IRequest::class);
-		$request->method('getHeader')->willReturnCallback(fn (string $name): string => $name === 'Authorization' ? $this->authorization : '');
-		return new AppClientsApiController($request, $this->store, $userSession, $session);
+		$guard = $this->createMock(UserSignInGuard::class);
+		if ($this->program) {
+			$guard->method('requireUserSignIn')->willThrowException(new OCSForbiddenException());
+		}
+		return new AppClientsApiController($this->createMock(IRequest::class), $this->store, $userSession, $guard);
 	}
 
 	public function testListsOnlyTheSignedInUsersClients(): void {
@@ -77,12 +76,9 @@ class AppClientsApiControllerTest extends TestCase {
 		}
 	}
 
-	/**
-	 * Without its own check, a client could raise its own limit wherever Nextcloud skips the
-	 * password confirmation.
-	 */
-	public function testAnAppPasswordChangesNoLevel(): void {
-		$this->appPassword = true;
+	/** An app password, a one-time login token or any Bearer token: UserSignInGuard decides which. */
+	public function testAProgramChangesNoLevel(): void {
+		$this->program = true;
 		$this->assertCount(2, $this->controller('alice')->index()->getData());
 		try {
 			$this->controller('alice')->update(3, 'delete');
@@ -90,20 +86,6 @@ class AppClientsApiControllerTest extends TestCase {
 		} catch (OCSForbiddenException) {
 		}
 		$this->assertSame(Level::Read, $this->store->clients[3]->maxLevel);
-	}
-
-	/** A one-time login token or a token of a sign-in app leaves no app_password in the session. */
-	public function testABearerTokenChangesNoLevel(): void {
-		foreach (['Bearer one-time', 'bearer one-time', 'BEARER one-time'] as $this->authorization) {
-			try {
-				$this->controller('alice')->update(3, 'delete');
-				$this->fail('expected a 403 for ' . $this->authorization);
-			} catch (OCSForbiddenException) {
-			}
-			$this->assertSame(Level::Read, $this->store->clients[3]->maxLevel);
-		}
-		$this->authorization = 'Basic YWxpY2U6eA==';
-		$this->assertSame(['maxLevel' => 'write'], $this->controller('alice')->update(3, 'write')->getData());
 	}
 
 	public function testAnotherUsersClientLooksUnknown(): void {

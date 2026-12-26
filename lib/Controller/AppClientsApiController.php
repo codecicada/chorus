@@ -23,7 +23,6 @@ use OCP\AppFramework\OCS\OCSForbiddenException;
 use OCP\AppFramework\OCS\OCSNotFoundException;
 use OCP\AppFramework\OCSController;
 use OCP\IRequest;
-use OCP\ISession;
 use OCP\IUserSession;
 
 /**
@@ -40,7 +39,7 @@ class AppClientsApiController extends OCSController {
 		IRequest $request,
 		private IAppClientStore $store,
 		private IUserSession $userSession,
-		private ISession $session,
+		private UserSignInGuard $userSignIn,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -76,12 +75,7 @@ class AppClientsApiController extends OCSController {
 	#[PasswordConfirmationRequired(strict: false)]
 	#[ApiRoute(verb: 'PUT', url: '/api/v1/app-clients/{tokenId}')]
 	public function update(int $tokenId, string $level = ''): DataResponse {
-		// Nextcloud's session key for an app-password sign-in. Nextcloud skips the password
-		// confirmation for some user backends and IP ranges, so it is not enough on its own. A one-time
-		// login token or a sign-in app's token leaves no such key, so no Bearer header is accepted.
-		if ($this->session->exists('app_password') || preg_match('/^Bearer\b/i', $this->request->getHeader('Authorization')) === 1) {
-			throw new OCSForbiddenException('An app password or token cannot change what a client may do');
-		}
+		$this->userSignIn->requireUserSignIn();
 		try {
 			$maxLevel = Level::chosenCap($level);
 		} catch (InvalidGrantInputException $e) {

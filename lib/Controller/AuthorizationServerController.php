@@ -45,7 +45,8 @@ use OCP\Security\ISecureRandom;
  *
  * Every route answers 404 while OAuth is off. The authorize routes are public pages so that a user
  * without Chorus gets an OAuth error back at the client rather than Nextcloud's "app not enabled"
- * page; they check the sign-in themselves. Nextcloud's CSRF and two-factor checks still run.
+ * page; they check the sign-in themselves, and accept only the user's own, no app password.
+ * Nextcloud's CSRF and two-factor checks still run.
  */
 class AuthorizationServerController extends Controller {
 	private const CONSENT_KEY = 'chorus_oauth_consent';
@@ -60,6 +61,7 @@ class AuthorizationServerController extends Controller {
 		private IUserSession $userSession,
 		private IAppManager $appManager,
 		private ISession $session,
+		private UserSignInGuard $userSignIn,
 		private ISecureRandom $random,
 	) {
 		parent::__construct(Application::APP_ID, $request);
@@ -142,6 +144,9 @@ class AuthorizationServerController extends Controller {
 		if ($user === null) {
 			return new RedirectResponse($this->urls->login($this->request->getRequestUri()));
 		}
+		if (!$this->userSignIn->isUserSignIn()) {
+			return $this->refuseSignIn();
+		}
 		try {
 			// The one request that fetches a client's metadata document (spec: oauth, "Document fetch").
 			$request = $this->check($this->request->getParams(), $user, fetch: true);
@@ -190,6 +195,9 @@ class AuthorizationServerController extends Controller {
 			return $this->notFound();
 		}
 		$user = $this->userSession->getUser();
+		if ($user !== null && !$this->userSignIn->isUserSignIn()) {
+			return $this->refuseSignIn();
+		}
 		$pending = $this->session->get(self::CONSENT_KEY);
 		$this->session->remove(self::CONSENT_KEY);
 		$nonce = $this->request->getParam('nonce');
@@ -278,6 +286,15 @@ class AuthorizationServerController extends Controller {
 	 */
 	private function check(array $params, IUser $user, bool $fetch = false): AuthorizationRequest {
 		return AuthorizationRequest::from($params, $this->clients, $this->urls, $this->appManager->isEnabledForUser(Application::APP_ID, $user), $fetch ? $user : null);
+	}
+
+	/**
+	 * A program with an app password could approve itself here, so only the user's own sign-in may go on
+	 * (spec: oauth, "Only the user approves a client"). No approval stays waiting in the session.
+	 */
+	private function refuseSignIn(): TemplateResponse {
+		$this->session->remove(self::CONSENT_KEY);
+		return $this->errorPage('This sign-in uses an app password or another token of a program, which cannot approve an MCP client. Sign in to Nextcloud in a browser, then start again from your MCP client.');
 	}
 
 	private function errorPage(string $message): TemplateResponse {

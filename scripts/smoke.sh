@@ -152,7 +152,18 @@ SMOKE_USER="chorus-smoke-$$"
 SMOKE_USER_PASSWORD="Smoke-$$-$(date +%s)-pw-Xq7v"
 JAR=$(mktemp)
 TASKS_URL="$NC_URL/remote.php/dav/calendars/$NC_USER/chorus-smoke-$$/"
+# restore_confirmation: takes the smoke test's ranges out of allowed_no_password_confirmation_ranges.
+restore_confirmation() {
+	[ -n "${CONFIRM_RANGES:-}" ] || return 0
+	occ config:system:delete allowed_no_password_confirmation_ranges 990 >/dev/null 2>&1 || true
+	occ config:system:delete allowed_no_password_confirmation_ranges 991 >/dev/null 2>&1 || true
+	[ -z "${CONFIRM_UNSET:-}" ] || occ config:system:delete allowed_no_password_confirmation_ranges >/dev/null 2>&1 || true
+	occ config:app:delete chorus smoke_confirmation >/dev/null 2>&1 || true
+	CONFIRM_RANGES=
+}
 cleanup() {
+	restore_confirmation
+	rm -f "${PJAR:-}"
 	occ chorus:grant:remove files --user="$NC_USER" >/dev/null 2>&1 || true
 	occ chorus:grant:remove files --group=admin >/dev/null 2>&1 || true
 	occ chorus:grant:remove files --default >/dev/null 2>&1 || true
@@ -252,6 +263,8 @@ cleanup() {
 	rm -f "$JAR"
 }
 trap cleanup EXIT
+# dash runs an EXIT trap on a signal only if the signal is trapped too.
+trap 'exit 130' INT TERM HUP
 
 # api <curl args...>: calls the grants API as an OCS client; sets api_status and api_body.
 api() {
@@ -1968,6 +1981,131 @@ clients_api "$NC_USER" "$NC_PASSWORD" DELETE "$CAP_GRANT"
 [ "$o_status" = "200" ] || fail "revoking the capped client returned $o_status: $o_body"
 echo "ok   raising and lowering a client's level takes effect at once and survives a refresh"
 
+# Spec: oauth, "Only the user approves a client" and "Only the user changes OAuth clients and settings";
+# grants, "Only the user changes grants". An app password is what a program holds, not what a person
+# proves, so it approves no client and changes nothing, not even where Nextcloud skips its password
+# confirmation. The same goes for a one-time login token.
+LEVEL=read
+authorize_code
+exchange
+cap_tokens
+clients_api "$NC_USER" "$NC_PASSWORD" GET
+CAP_GRANT=$(printf '%s' "$o_body" | jq -r --arg n "Chorus smoke $$" '[.ocs.data[] | select(.clientName == $n and .maxLevel == "read")] | if length == 1 then .[0].grantId else empty end')
+[ -n "$CAP_GRANT" ] || fail "the client for the app password checks is not listed once: $o_body"
+PJAR=$(mktemp)
+# expect_page_refusal <what>: the last answer is the error page that names the app password.
+expect_page_refusal() {
+	[ "$o_status" = "400" ] && [ -z "$o_location" ] && printf '%s' "$o_body" | grep -q 'uses an app password' \
+		|| fail "$1 returned $o_status '$o_location', expected the error page about app passwords (400)"
+}
+# program_approval <who> <curl auth args...>: a program with a cookie jar of its own opens the
+# authorization request and approves it at delete, with whatever the page gave it.
+program_approval() {
+	who=$1
+	shift
+	: >"$PJAR"
+	o_probe "$AUTHORIZE" -c "$PJAR" -b "$PJAR" "$@"
+	first="$o_status $o_location"
+	page=$o_body
+	nonce=$(printf '%s' "$page" | sed -n 's/.*name="nonce" value="\([^"]*\)".*/\1/p' | head -n 1)
+	token=$(printf '%s' "$page" | sed -n 's/.*data-requesttoken="\([^"]*\)".*/\1/p' | head -n 1)
+	o_probe "$ISSUER/oauth/authorize" -c "$PJAR" -b "$PJAR" "$@" --data-urlencode "nonce=$nonce" --data-urlencode "requesttoken=$token" --data decision=allow --data level=delete
+	case "$o_location" in *[?\&]code=*) fail "$who approved an OAuth client for itself at delete ($first, then $o_status)" ;; esac
+}
+for scheme in Basic Bearer; do
+	if [ "$scheme" = Basic ]; then set -- -u "$NC_USER:$APP_PASSWORD"; else set -- -H "Authorization: Bearer $APP_PASSWORD"; fi
+	program_approval "a program with an app password ($scheme)" "$@"
+	expect_page_refusal "an approval with an app password ($scheme)"
+	[ -n "$token" ] && [ -z "$nonce" ] || fail "the refusal page must hold no nonce, got '$nonce' (requesttoken '$token')"
+	o_probe "$AUTHORIZE" -c "$PJAR" -b "$PJAR" "$@"
+	expect_page_refusal "an authorization request with an app password ($scheme)"
+	# The cookie of that sign-in alone is still the program's session.
+	o_probe "$AUTHORIZE" -c "$PJAR" -b "$PJAR"
+	expect_page_refusal "an authorization request with only the cookie of an app password sign-in ($scheme)"
+done
+# one_time_token: sets ONE_TIME to a login token of Nextcloud's QR code, which signs in for one request.
+one_time_token() {
+	o_probe "$NC_URL/index.php/csrftoken" -c "$OJAR" -b "$OJAR"
+	token=$(printf '%s' "$o_body" | jq -r '.token')
+	o_probe "$NC_URL/index.php/settings/personal/authtokens" -c "$OJAR" -b "$OJAR" -u "$NC_USER:$NC_PASSWORD" -H "requesttoken: $token" --data qrcodeLogin=true --data "name=Chorus smoke $$"
+	ONE_TIME=$(printf '%s' "$o_body" | jq -r '.token // empty')
+	[ -n "$ONE_TIME" ] || fail "creating a one-time login token: $o_status $o_body"
+}
+one_time_token
+o_probe "$AUTHORIZE" -H "Authorization: Bearer $ONE_TIME"
+expect_page_refusal "an authorization request with a one-time login token"
+# A sign-in app's own Bearer token opens a session like a browser's, so the header alone must refuse.
+cp "$OJAR" "$PJAR"
+o_probe "$AUTHORIZE" -b "$PJAR" -H "Authorization: Bearer nope-$$"
+expect_page_refusal "an authorization request with a login session and a Bearer token"
+program_approval "a client with a Chorus token" -H "Authorization: Bearer $CAP_ACCESS"
+case "$first" in "303 $NC_URL"*/login\?*) ;; *) fail "an authorization request with a Chorus token returned '$first', expected the login page" ;; esac
+rm -f "$PJAR"
+authorize_code
+LEVEL=delete
+echo "ok   an app password (Basic, Bearer or its cookie), a one-time login token and a Chorus token approve no OAuth client; a browser session does"
+
+# app_password_writes: every write API of Chorus, each asking for a change that would show.
+app_password_writes() {
+	for scheme in Basic Bearer; do
+		if [ "$scheme" = Basic ]; then set -- -u "$NC_USER:$APP_PASSWORD"; else set -- -H "Authorization: Bearer $APP_PASSWORD"; fi
+		app_password_write "$@" -X PUT --data level=delete "$CLIENTS_API/$CAP_GRANT"
+		app_password_write "$@" -X DELETE "$CLIENTS_API/$CAP_GRANT"
+		app_password_write "$@" --data app=systemtags --data level=delete --data default=true "$API"
+		app_password_write "$@" -X DELETE "$API?app=files&user=$NC_USER"
+		app_password_write "$@" --data "level=$fallback_other" "$FALLBACK_API"
+		app_password_write "$@" --data enabled=false --data registration=false "$OAUTH_API"
+	done
+}
+app_password_write() {
+	api "$@"
+	[ "$api_status" = "403" ] && printf '%s' "$api_body" | jq -e '(.message // .ocs.meta.message) == "Password confirmation is required"' >/dev/null \
+		|| fail "a write with an app password ($scheme, $confirmation) returned $api_status, expected 403: $api_body [$(printf '%s ' "$@" | sed "s/$APP_PASSWORD/***/g; s/$ONE_TIME/***/g")]"
+}
+# chorus_state: everything those writes could change.
+chorus_state() {
+	occ chorus:grant:list --output=json
+	occ chorus:grant:fallback
+	api_admin "$OAUTH_API" && printf '%s\n' "$api_body" | jq -c '.ocs.data'
+	api_admin "$CLIENTS_API" && printf '%s\n' "$api_body" | jq -c '.ocs.data'
+}
+fallback_other=none; [ "$(occ chorus:grant:fallback)" != none ] || fallback_other=read
+state_before=$(chorus_state)
+confirmation="password confirmation on"
+app_password_writes
+# Nextcloud skips the confirmation for addresses in this list, and for some sign-in backends.
+[ -n "$(occ config:system:get allowed_no_password_confirmation_ranges 2>/dev/null || true)" ] || CONFIRM_UNSET=1
+CONFIRM_RANGES=1
+occ config:system:set allowed_no_password_confirmation_ranges 990 --value=0.0.0.0/0 >/dev/null || fail "setting the ranges without password confirmation"
+occ config:system:set allowed_no_password_confirmation_ranges 991 --value=::/0 >/dev/null || fail "setting the ranges without password confirmation"
+# One of Nextcloud's own writes shows when the web server reads the new config (up to 60 s, opcache).
+tries=0
+until api -u "$NC_USER:$APP_PASSWORD" --data value=1 "$NC_URL/ocs/v2.php/apps/provisioning_api/api/v1/config/apps/chorus/smoke_confirmation" && [ "$api_status" = "200" ]; do
+	tries=$((tries + 1))
+	[ "$tries" -le 45 ] || fail "Nextcloud still asks for a password confirmation ($api_status)"
+	sleep 2
+done
+occ config:app:delete chorus smoke_confirmation >/dev/null
+confirmation="password confirmation skipped"
+app_password_writes
+scheme="Bearer, one-time login token"
+one_time_token
+app_password_write -H "Authorization: Bearer $ONE_TIME" --data "level=$fallback_other" "$FALLBACK_API"
+scheme="Bearer, next to a login session"
+app_password_write -b "$OJAR" -H "Authorization: Bearer nope-$$" --data "level=$fallback_other" "$FALLBACK_API"
+[ "$(chorus_state)" = "$state_before" ] || fail "a refused write changed something"
+api -u "$NC_USER:$APP_PASSWORD" "$CLIENTS_API"
+[ "$api_status" = "200" ] && printf '%s' "$api_body" | jq -e --arg g "$CAP_GRANT" 'any(.ocs.data[]; .grantId == $g and .maxLevel == "read")' >/dev/null \
+	|| fail "listing own MCP clients with an app password: $api_status $api_body"
+for url in "$API" "$FALLBACK_API" "$OAUTH_API"; do
+	api -u "$NC_USER:$APP_PASSWORD" "$url"
+	[ "$api_status" = "200" ] || fail "reading $url with an app password returned $api_status, expected 200"
+done
+clients_api "$NC_USER" "$NC_PASSWORD" DELETE "$CAP_GRANT"
+[ "$o_status" = "200" ] || fail "revoking a client with the login password returned $o_status: $o_body"
+restore_confirmation
+echo "ok   every write API refuses an app password and a one-time login token (403), also where Nextcloud skips the password confirmation; reads work"
+
 # --- App password limits (spec: app-clients) -------------------------------------------------
 APP_CLIENTS_API="$NC_URL/ocs/v2.php/apps/chorus/api/v1/app-clients"
 AC_NAME="Chorus smoke app $$"
@@ -2061,7 +2199,7 @@ set_app_level delete -H "Authorization: Bearer $APP_CLIENT"
 core_api PUT apppassword/confirm -b "$AC_JAR" -c "$AC_JAR" --data-urlencode "password=$NC_PASSWORD"
 [ "$o_status" = "200" ] || fail "confirming the password in an app-password session returned $o_status: $o_body"
 set_app_level delete -b "$AC_JAR"
-[ "$o_status" = "403" ] && printf '%s' "$o_body" | jq -e '.ocs.meta.message == "An app password or token cannot change what a client may do"' >/dev/null \
+[ "$o_status" = "403" ] && printf '%s' "$o_body" | jq -e '.ocs.meta.message == "Password confirmation is required"' >/dev/null \
 	|| fail "an app-password session with a confirmed password raising its limit: $o_status $o_body"
 set_app_level delete -u "$SMOKE_USER:$SMOKE_USER_PASSWORD"
 [ "$o_status" = "404" ] && printf '%s' "$o_body" | jq -e '.ocs.meta.message == "No such app password"' >/dev/null || fail "another user's limit change: $o_status $o_body"
