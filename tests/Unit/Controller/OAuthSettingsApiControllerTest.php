@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Chorus\Tests\Unit\Controller;
 
 use OCA\Chorus\Controller\OAuthSettingsApiController;
+use OCA\Chorus\Controller\UserSignInGuard;
 use OCA\Chorus\OAuth\OAuthConfig;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -36,7 +37,7 @@ class OAuthSettingsApiControllerTest extends TestCase {
 		$config->method('setRegistrationEnabled')->willReturnCallback(function (bool $registration): void {
 			$this->registration = $registration;
 		});
-		return new OAuthSettingsApiController($this->createMock(IRequest::class), $config);
+		return new OAuthSettingsApiController($this->createMock(IRequest::class), $config, $this->createMock(UserSignInGuard::class));
 	}
 
 	public function testReadAndSwitch(): void {

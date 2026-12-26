@@ -19,6 +19,7 @@ use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\Attribute\PasswordConfirmationRequired;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\OCS\OCSBadRequestException;
+use OCP\AppFramework\OCS\OCSForbiddenException;
 use OCP\AppFramework\OCSController;
 use OCP\IRequest;
 
@@ -29,8 +30,9 @@ use OCP\IRequest;
  * Every route is admin only and CSRF-protected because none opts out: Nextcloud's security
  * middleware refuses non-admins, and refuses a browser-session request that carries neither a
  * valid requesttoken nor the OCS-APIRequest header. Writes also need a password confirmation in
- * the last 30 minutes (non-strict: a fresh sign-in counts, an app password never does). Input goes
- * through GrantInput, so refusals match the occ commands word for word.
+ * the last 30 minutes (non-strict: a fresh sign-in counts) and refuse app passwords, also where
+ * Nextcloud skips that confirmation. Input goes through GrantInput, so refusals match the occ
+ * commands word for word.
  */
 class GrantsApiController extends OCSController {
 	public function __construct(
@@ -38,6 +40,7 @@ class GrantsApiController extends OCSController {
 		private GrantStore $store,
 		private GrantInput $grantInput,
 		private FallbackGrant $fallbackGrant,
+		private UserSignInGuard $userSignIn,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -63,10 +66,12 @@ class GrantsApiController extends OCSController {
 	 *
 	 * @return DataResponse<array{app: string, target: string, id: ?string, level: string}>
 	 * @throws OCSBadRequestException
+	 * @throws OCSForbiddenException the user did not sign in themselves, for example an app password
 	 */
 	#[ApiRoute(verb: 'POST', url: '/api/v1/grants')]
 	#[PasswordConfirmationRequired(strict: false)]
 	public function set(string $app = '', string $level = '', ?string $user = null, ?string $group = null, bool $default = false): DataResponse {
+		$this->userSignIn->requireUserSignIn();
 		try {
 			$appId = $this->grantInput->app($app);
 			$grantLevel = $this->grantInput->level($level);
@@ -84,10 +89,12 @@ class GrantsApiController extends OCSController {
 	 *
 	 * @return DataResponse<array{removed: bool}>
 	 * @throws OCSBadRequestException
+	 * @throws OCSForbiddenException the user did not sign in themselves, for example an app password
 	 */
 	#[ApiRoute(verb: 'DELETE', url: '/api/v1/grants')]
 	#[PasswordConfirmationRequired(strict: false)]
 	public function remove(string $app = '', ?string $user = null, ?string $group = null, bool $default = false): DataResponse {
+		$this->userSignIn->requireUserSignIn();
 		try {
 			$appId = $this->grantInput->app($app);
 			[$type, $id] = $this->grantInput->target($user, $group, $default);
@@ -112,10 +119,12 @@ class GrantsApiController extends OCSController {
 	 *
 	 * @return DataResponse<array{level: string}>
 	 * @throws OCSBadRequestException
+	 * @throws OCSForbiddenException the user did not sign in themselves, for example an app password
 	 */
 	#[ApiRoute(verb: 'POST', url: '/api/v1/fallback')]
 	#[PasswordConfirmationRequired(strict: false)]
 	public function setFallback(string $level = ''): DataResponse {
+		$this->userSignIn->requireUserSignIn();
 		try {
 			return new DataResponse(['level' => $this->fallbackGrant->set($level)->value]);
 		} catch (InvalidGrantInputException $e) {
