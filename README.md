@@ -95,11 +95,12 @@ approves each client and picks the most it may do: `read` (preselected), `write`
 client gets the user's tools up to the lower of that level and the user's [grant](#grants) on each
 app, so a level never adds access. Users see the clients they approved at
 *Personal settings → Chorus*, and can change a client's level or revoke it there, after confirming
-their password. Clients approved before Chorus had levels have no limit of their own until the user
-sets one; app passwords have none. A password change or reset, and disabling the user, end every token
-of that user. To end them by hand, run `occ chorus:oauth:revoke <user>`; turning OAuth off stops
-all of them at once. Nextcloud's own `oauth2` app is not used: it has no PKCE or discovery, and
-its tokens open the whole account.
+their password. Approving, changing and revoking need the user's own sign-in: a program signed in
+with an app password, or any request with a Bearer token, is refused. Clients approved before Chorus
+had levels have no limit of their own until the user sets one; app passwords have none. A password
+change or reset, and disabling the user, end every token of that user. To end them by hand, run
+`occ chorus:oauth:revoke <user>`; turning OAuth off stops all of them at once. Nextcloud's own
+`oauth2` app is not used: it has no PKCE or discovery, and its tokens open the whole account.
 
 A client can also name itself by the `https` URL of a
 [Client ID Metadata Document](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/)
@@ -133,9 +134,11 @@ Levels are `none`, `read`, `write` and `delete`, and each includes the ones belo
 The settings page uses an admin-only OCS API. It takes the same target options as `occ` and
 refuses the same input with the same messages. Changes through it (set, remove, the fallback
 grant and the OAuth switch) need a password confirmation in the last 30 minutes, which the page
-asks for. An app password never counts as one: a script signed in with an app password can list
-grants, and gets 403 `Password confirmation is required` on changes. Scripts change grants with
-`occ`. Send `OCS-APIRequest: true`:
+asks for. An app password never counts as one, not even where Nextcloud skips the confirmation (some
+sign-in backends, or `allowed_no_password_confirmation_ranges`): a script signed in with an app
+password can list grants, and gets 403 `Password confirmation is required` on changes. Nextcloud's
+own app config API can still set the switches and the fallback grant there. Scripts change grants
+with `occ`. Send `OCS-APIRequest: true`:
 
 ```bash
 API=https://cloud.example.com/ocs/v2.php/apps/chorus/api/v1/grants

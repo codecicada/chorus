@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Chorus\Tests\Unit\Controller;
 
 use OCA\Chorus\Controller\GrantsApiController;
+use OCA\Chorus\Controller\UserSignInGuard;
 use OCA\Chorus\Grants\FallbackGrant;
 use OCA\Chorus\Grants\Grant;
 use OCA\Chorus\Grants\GrantInput;
@@ -74,6 +75,7 @@ class GrantsApiControllerTest extends TestCase {
 			$this->store,
 			new GrantInput($userManager, $groupManager),
 			new FallbackGrant($appConfig),
+			$this->createMock(UserSignInGuard::class),
 		);
 	}
 

@@ -5,6 +5,14 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Security
+
+- Only the user's own sign-in can approve an MCP client or change settings through Chorus. A program
+  signed in with an app password could open the OAuth consent page and approve a client itself, and
+  could change settings where Nextcloud skips its password confirmation. It now gets an error page,
+  and 403 from the settings APIs. Requests with any other Bearer token, such as a one-time QR login
+  token, are refused the same way. Reading still works.
+
 ## 0.24.0 - 2026-12-23
 
 Provider contract 0.8.0, additive: it adds `ToolResult::image()` and changes nothing else.
