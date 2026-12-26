@@ -20,7 +20,7 @@ Seam: `ToolRegistry::callTool()`, the only way to a tool, called once per `tools
 
 ## Consequences
 
-- Each call costs one insert, and with OAuth one indexed query for the client's name: 4 to 6 ms on a development instance with SQLite, where a `files_list` over HTTP takes about 200 ms.
+- Each call costs one insert, and with OAuth one indexed query for the client's name: a median of 4 to 6 ms on a development instance with SQLite, where a `files_list` over HTTP takes about 200 ms. A write call, which also sends the audit event, took 4 ms on Nextcloud 34 and 12 ms on Nextcloud 35.
 - A path is a target also when the call creates the file, so `files_write` and `files_create_folder` log the name of a new file or folder. The other names a client gives to new things are not logged, so `notes_create` shows no target.
 - Talk rows name no conversation: the token of a public conversation is its join link. `news_add_feed` shows no address, which can hold a key.
 - A client can push older entries over the cap by making 10,000 calls. They go when the daily job runs, and the flood itself stays visible.
