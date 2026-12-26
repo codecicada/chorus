@@ -69,7 +69,7 @@ class AppClientsApiController extends OCSController {
 	 *
 	 * @return DataResponse<array{maxLevel: string}>
 	 * @throws OCSBadRequestException the level is not read, write or delete
-	 * @throws OCSForbiddenException the request is signed in with an app password
+	 * @throws OCSForbiddenException the request is signed in with an app password or a Bearer token
 	 * @throws OCSNotFoundException the app password is unknown to Chorus or another user's
 	 */
 	#[NoAdminRequired]
@@ -77,9 +77,10 @@ class AppClientsApiController extends OCSController {
 	#[ApiRoute(verb: 'PUT', url: '/api/v1/app-clients/{tokenId}')]
 	public function update(int $tokenId, string $level = ''): DataResponse {
 		// Nextcloud's session key for an app-password sign-in. Nextcloud skips the password
-		// confirmation for some user backends and IP ranges, so it is not enough on its own.
-		if ($this->session->exists('app_password')) {
-			throw new OCSForbiddenException('An app password cannot change what a client may do');
+		// confirmation for some user backends and IP ranges, so it is not enough on its own. A one-time
+		// login token or a sign-in app's token leaves no such key, so no Bearer header is accepted.
+		if ($this->session->exists('app_password') || preg_match('/^Bearer\b/i', $this->request->getHeader('Authorization')) === 1) {
+			throw new OCSForbiddenException('An app password or token cannot change what a client may do');
 		}
 		try {
 			$maxLevel = Level::chosenCap($level);

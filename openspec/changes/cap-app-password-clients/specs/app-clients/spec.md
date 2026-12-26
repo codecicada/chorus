@@ -102,7 +102,7 @@ Chorus SHALL record an app password when it first signs in to the MCP endpoint, 
 
 ### Requirement: Change own app password's level
 
-`PUT /ocs/v2.php/apps/chorus/api/v1/app-clients/{tokenId}` with `level` SHALL limit the user's own app password from its next request on and return `{"maxLevel"}`. It SHALL need Nextcloud's password confirmation (non-strict). A request signed in with an app password SHALL get 403 even with the password confirmed, another level 400, and an unknown, revoked or another user's app password 404 `No such app password`; all SHALL change nothing.
+`PUT /ocs/v2.php/apps/chorus/api/v1/app-clients/{tokenId}` with `level` SHALL limit the user's own app password from its next request on and return `{"maxLevel"}`. It SHALL need Nextcloud's password confirmation (non-strict). A request signed in with an app password or carrying a Bearer `Authorization` header SHALL get 403 even with the password confirmed, another level 400, and an unknown, revoked or another user's app password 404 `No such app password`; all SHALL change nothing.
 
 #### Scenario: Limit an app password
 
@@ -119,6 +119,11 @@ Chorus SHALL record an app password when it first signs in to the MCP endpoint, 
 
 - **GIVEN** a session signed in with `Desk` in which `alice`'s password was confirmed a minute ago
 - **WHEN** it sends the PUT with `level=delete`
+- **THEN** the response status is 403 and the limit is unchanged
+
+#### Scenario: Bearer token that is not an app password
+
+- **WHEN** a request sends the PUT for `Desk` with a one-time login token of `alice` as `Authorization: Bearer`
 - **THEN** the response status is 403 and the limit is unchanged
 
 #### Scenario: Another user's app password level

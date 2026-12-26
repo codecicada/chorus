@@ -118,7 +118,8 @@ A client that signs in with an app password has the user's full [grants](#grants
 limits it. After its first request it shows at *Personal settings → Chorus*, with its last use, and
 the user can set the most it may do there: `read`, `write` or `delete`, after confirming their
 password. The limit holds for HTTP Basic and Bearer alike and survives a rotation of the app
-password, and the client cannot change it: Chorus refuses a change signed in with an app password.
+password, and the client cannot change it: Chorus refuses a change signed in with an app password
+or a Bearer token.
 
 The limit covers Chorus only. The same app password still opens WebDAV and Nextcloud's other APIs,
 where a client can write and delete files whatever its level in Chorus. For a client that must not,

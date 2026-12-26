@@ -35,6 +35,7 @@ use PHPUnit\Framework\TestCase;
 class AppClientsApiControllerTest extends TestCase {
 	private FakeAppClientStore $store;
 	private bool $appPassword = false;
+	private string $authorization = '';
 
 	protected function setUp(): void {
 		$this->store = new FakeAppClientStore();
@@ -55,7 +56,9 @@ class AppClientsApiControllerTest extends TestCase {
 		$userSession->method('getUser')->willReturn($user);
 		$session = $this->createMock(ISession::class);
 		$session->method('exists')->willReturnCallback(fn (string $key): bool => $key === 'app_password' && $this->appPassword);
-		return new AppClientsApiController($this->createMock(IRequest::class), $this->store, $userSession, $session);
+		$request = $this->createMock(IRequest::class);
+		$request->method('getHeader')->willReturnCallback(fn (string $name): string => $name === 'Authorization' ? $this->authorization : '');
+		return new AppClientsApiController($request, $this->store, $userSession, $session);
 	}
 
 	public function testListsOnlyTheSignedInUsersClients(): void {
@@ -87,6 +90,20 @@ class AppClientsApiControllerTest extends TestCase {
 		} catch (OCSForbiddenException) {
 		}
 		$this->assertSame(Level::Read, $this->store->clients[3]->maxLevel);
+	}
+
+	/** A one-time login token or a token of a sign-in app leaves no app_password in the session. */
+	public function testABearerTokenChangesNoLevel(): void {
+		foreach (['Bearer one-time', 'bearer one-time', 'BEARER one-time'] as $this->authorization) {
+			try {
+				$this->controller('alice')->update(3, 'delete');
+				$this->fail('expected a 403 for ' . $this->authorization);
+			} catch (OCSForbiddenException) {
+			}
+			$this->assertSame(Level::Read, $this->store->clients[3]->maxLevel);
+		}
+		$this->authorization = 'Basic YWxpY2U6eA==';
+		$this->assertSame(['maxLevel' => 'write'], $this->controller('alice')->update(3, 'write')->getData());
 	}
 
 	public function testAnotherUsersClientLooksUnknown(): void {

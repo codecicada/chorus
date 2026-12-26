@@ -34,6 +34,11 @@
   - red: without its own check → `AppClientsApiControllerTest::testAnAppPasswordChangesNoLevel` expected a 403
   - Verify: `UT --filter AppClientsApiControllerTest`
   - Acceptance: scoped to the signed-in user; the PUT refuses an app-password session itself; the attributes are asserted
+- [x] 2.2 Refuse the PUT with a Bearer header too
+  - tdd: yes — `tests/Unit/Controller/AppClientsApiControllerTest.php` fails first
+  - red: without the check → `AppClientsApiControllerTest::testABearerTokenChangesNoLevel` expected a 403
+  - Verify: `UT --filter AppClientsApiControllerTest`
+  - Acceptance: 403 for any case of the scheme; Basic with the login password still works
 
 ## 3. Lifetime
 
@@ -71,5 +76,5 @@
 
 ## Workflow follow-up
 
-- Merge `guard-app-password-sessions` first: until then a limited app password can approve an OAuth client for itself.
+- Merge `guard-app-password-sessions` first: until then a limited app password can approve an OAuth client for itself. Then take in main and replace the PUT's own check with `UserSignInGuard::requireUserSignIn()`.
 - Open the pull request; on verified green, archive the change, then merge on explicit request.

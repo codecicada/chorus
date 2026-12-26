@@ -14,7 +14,7 @@ Nextcloud signs an app password in before Chorus runs, from a Basic or a Bearer 
 - **Errors.** A database error fails the request. Needed by "Limit cannot be read".
 - **Revoked app passwords.** `RemoveAppClients` listens to `TokenInvalidatedEvent` and marks the row with the level `none`, which allows nothing and hides it; the daily job deletes it a day later. Deleting it at once would be a way out of the limit: Nextcloud caches tokens for 10 seconds on each web server, so a client could revoke its own app password on one and be added again, without a limit, on another. A request already running has the same gap on a single server. Needed by "Revoked app password".
 - **`AppClientCleanup`** (new, daily) deletes clients without a limit unused for 30 days, the lifetime of a refresh token. Losing such a row changes nothing. Needed by "Unused client with a limit".
-- **`AppClientsApiController`** (new): `GET` and `PUT /api/v1/app-clients`. The `PUT` refuses a session with `app_password` itself, because Nextcloud skips the password confirmation for some user backends and IP ranges. Needed by "A client tries to lift its own limit".
+- **`AppClientsApiController`** (new): `GET` and `PUT /api/v1/app-clients`. The `PUT` refuses a session with `app_password` itself, because Nextcloud skips the password confirmation for some user backends and IP ranges. It refuses every Bearer header too: a one-time login token or a sign-in app's token leaves no `app_password`. The shared guard of `guard-app-password-sessions` replaces this check once it is on main. Needed by "A client tries to lift its own limit".
 - **Page.** `js/personal-settings.js` renders both lists with the same functions.
 
 ## Consequences
