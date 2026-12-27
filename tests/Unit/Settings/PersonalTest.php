@@ -17,7 +17,7 @@ use OCP\IURLGenerator;
 use PHPUnit\Framework\TestCase;
 
 /**
- * spec: oauth, "Personal settings section".
+ * spec: oauth, "Personal settings section"; app-clients, "App passwords in personal settings".
  */
 class PersonalTest extends TestCase {
 	public function testRendersThePersonalPageInTheChorusSection(): void {
@@ -29,7 +29,9 @@ class PersonalTest extends TestCase {
 		$urlGenerator = $this->createMock(IURLGenerator::class);
 		$urlGenerator->method('linkToOCSRouteAbsolute')->willReturnMap([
 			['chorus.oAuthClientsApi.index', [], 'http://nc/ocs/v2.php/apps/chorus/api/v1/oauth/clients'],
+			['chorus.appClientsApi.index', [], 'http://nc/ocs/v2.php/apps/chorus/api/v1/app-clients'],
 		]);
+		$urlGenerator->method('linkToRoute')->with('settings.PersonalSettings.index', ['section' => 'security'])->willReturn('/settings/user/security');
 
 		$personal = new class($initialState, $urlGenerator) extends Personal {
 			public bool $assetsAdded = false;
@@ -43,7 +45,11 @@ class PersonalTest extends TestCase {
 		$this->assertSame('chorus', $personal->getSection());
 		$this->assertSame('settings/personal', $response->getTemplateName());
 		$this->assertTrue($personal->assetsAdded);
-		$this->assertSame(['clientsEndpoint' => 'http://nc/ocs/v2.php/apps/chorus/api/v1/oauth/clients'], $state);
+		$this->assertSame([
+			'clientsEndpoint' => 'http://nc/ocs/v2.php/apps/chorus/api/v1/oauth/clients',
+			'appClientsEndpoint' => 'http://nc/ocs/v2.php/apps/chorus/api/v1/app-clients',
+		], $state);
+		$this->assertSame(['securityUrl' => '/settings/user/security'], $response->getParams());
 	}
 
 	public function testTheSectionIsCalledChorus(): void {
@@ -74,6 +80,16 @@ class PersonalTest extends TestCase {
 		foreach (['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval('] as $sink) {
 			$this->assertStringNotContainsString($sink, $script, $sink);
 		}
+	}
+
+	/**
+	 * The app password keeps working outside Chorus, which the user must not learn too late.
+	 */
+	public function testSaysThatTheLimitOfAnAppPasswordCoversChorusOnly(): void {
+		$template = (string)file_get_contents(__DIR__ . '/../../../templates/settings/personal.php');
+		$this->assertStringContainsString('The limit covers Chorus only', $template);
+		$this->assertStringContainsString('WebDAV', $template);
+		$this->assertGreaterThan(strpos($template, 'id="chorus-client-list"'), strpos($template, 'id="chorus-app-client-list"'));
 	}
 
 	/**

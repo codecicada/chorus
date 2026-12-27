@@ -5,6 +5,13 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Added
+
+- App passwords: a user can limit a client that signs in with an app password to `read`, `write` or
+  `delete` at *Personal settings → Chorus*, as for OAuth clients. A client is listed once it signed in
+  to Chorus; app passwords in use, and new ones, start without a limit. The limit covers Chorus only:
+  the same app password still works on WebDAV and Nextcloud's other APIs.
+
 ### Security
 
 - Only the user's own sign-in can approve an MCP client or change settings through Chorus. A program

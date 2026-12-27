@@ -19,7 +19,7 @@ use OCA\Chorus\Grants\Level;
  * instance would know no cap, and so lift it.
  */
 class Caller {
-	/** The most the client may do; null when it has no cap, as with an app password. */
+	/** The most the client may do; null when it has no cap. */
 	private ?Level $cap = null;
 
 	public function signedIn(?Level $cap): void {

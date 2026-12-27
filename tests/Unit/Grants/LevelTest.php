@@ -81,4 +81,14 @@ class LevelTest extends TestCase {
 			}
 		}
 	}
+
+	/**
+	 * spec: grants, "Client caps narrow grants". Null is no cap, so it never wins over one.
+	 */
+	public function testTheLowestCapCounts(): void {
+		$this->assertNull(Level::lowestCap());
+		$this->assertNull(Level::lowestCap(null, null));
+		$this->assertSame(Level::Write, Level::lowestCap(null, Level::Delete, Level::Write));
+		$this->assertSame(Level::None, Level::lowestCap(Level::None, null, Level::Read));
+	}
 }
