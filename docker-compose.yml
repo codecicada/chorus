@@ -17,8 +17,12 @@ services:
       NEXTCLOUD_ADMIN_USER: admin
       NEXTCLOUD_ADMIN_PASSWORD: admin
       NEXTCLOUD_TRUSTED_DOMAINS: localhost
+    # Lets Apache write a core dump when PHP crashes (scripts/crash-report.sh).
+    ulimits:
+      core: -1
     volumes:
       - nextcloud_html:/var/www/html
+      - ./docker/apache/crash.conf:/etc/apache2/conf-enabled/chorus-crash.conf:ro
       # The app is mounted read-only. Edits on the host show up after a page reload.
       - ./appinfo:/var/www/html/custom_apps/chorus/appinfo:ro
       - ./lib:/var/www/html/custom_apps/chorus/lib:ro
