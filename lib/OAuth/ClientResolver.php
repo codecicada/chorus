@@ -9,12 +9,15 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\OAuth;
 
+use GuzzleHttp\Psr7\DroppingStream;
+use GuzzleHttp\Psr7\Utils;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Http\Client\IClientService;
 use OCP\IUser;
 use OCP\Security\IRemoteHostValidator;
 use OCP\Security\RateLimiting\ILimiter;
 use OCP\Security\RateLimiting\IRateLimitExceededException;
+use Psr\Http\Message\ResponseInterface;
 
 /**
  * Finds the client of a `client_id`: a registered one, or one known by its Client ID Metadata
@@ -85,27 +88,36 @@ class ClientResolver {
 			throw new AuthorizationPageError('Too many client metadata fetches. Try again later.');
 		}
 
+		// Nextcloud's client reads the whole body before it returns, also with its 'stream' option. This
+		// sink takes one byte over the limit, unpacked, and then ends the transfer. No public API limits
+		// a response, hence the internal GuzzleHttp\Psr7 classes, which Nextcloud 34 and 35 bundle.
+		$body = Utils::streamFor('');
+		$status = 0;
+		$failed = false;
 		try {
-			$response = $this->http->newClient()->get($url, [
+			$this->http->newClient()->get($url, [
 				'headers' => ['Accept' => 'application/json'],
 				'allow_redirects' => false,
 				'timeout' => self::TIMEOUT,
-				'stream' => true,
+				'sink' => new DroppingStream($body, self::MAX_BYTES + 1),
+				// The status of a transfer the sink ended, which has no response.
+				'on_headers' => static function (ResponseInterface $response) use (&$status): void {
+					$status = $response->getStatusCode();
+				},
 				// Nextcloud's client refuses local addresses after DNS resolution too.
 				'nextcloud' => ['allow_local_address' => false],
 			]);
-			$status = $response->getStatusCode();
-			$body = $response->getBody();
-			$text = is_resource($body) ? stream_get_contents($body, self::MAX_BYTES + 1) : (is_string($body) ? $body : false);
 		} catch (\Throwable) {
+			$failed = true;
+		}
+		$tooLarge = $body->getSize() > self::MAX_BYTES;
+		if ($status !== 200 || ($failed && !$tooLarge)) {
 			throw new AuthorizationPageError(self::NOT_FETCHED);
 		}
-		if ($status !== 200 || $text === false) {
-			throw new AuthorizationPageError(self::NOT_FETCHED);
-		}
-		if (strlen($text) > self::MAX_BYTES) {
+		if ($tooLarge) {
 			throw self::invalid('it is larger than ' . self::MAX_BYTES . ' bytes');
 		}
+		$text = (string)$body;
 
 		$client = $this->check($url, $host, $text);
 		$this->store->saveClient($client);
