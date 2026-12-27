@@ -20,7 +20,7 @@ enum Level: string {
 	case Write = 'write';
 	case Delete = 'delete';
 
-	/** The levels a user can cap a client at (spec: oauth, "Cap on a client"). */
+	/** The levels a user can cap a client at (specs: oauth, "Cap on a client"; app-clients). */
 	public const CAPS = [self::Read, self::Write, self::Delete];
 
 	/**
@@ -52,6 +52,19 @@ enum Level: string {
 			throw new InvalidGrantInputException('The level must be read, write or delete');
 		}
 		return $level;
+	}
+
+	/**
+	 * The lowest of several caps, null when none of them is one.
+	 */
+	public static function lowestCap(?self ...$caps): ?self {
+		$lowest = null;
+		foreach ($caps as $cap) {
+			if ($cap !== null && ($lowest === null || $lowest->allows($cap))) {
+				$lowest = $cap;
+			}
+		}
+		return $lowest;
 	}
 
 	public function allows(self $required): bool {

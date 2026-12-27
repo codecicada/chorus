@@ -9,7 +9,10 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\AppInfo;
 
+use OCA\Chorus\AppClients\AppClientStore;
+use OCA\Chorus\AppClients\IAppClientStore;
 use OCA\Chorus\Capabilities;
+use OCA\Chorus\Listener\RemoveAppClients;
 use OCA\Chorus\Listener\RemoveGrantsOfDeletedTarget;
 use OCA\Chorus\Listener\RemoveOAuthOfDeletedUser;
 use OCA\Chorus\Listener\RemoveToolCallsOfDeletedUser;
@@ -22,6 +25,7 @@ use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
 use OCP\AppFramework\Bootstrap\IRegistrationContext;
+use OCP\Authentication\Events\TokenInvalidatedEvent;
 use OCP\Group\Events\GroupDeletedEvent;
 use OCP\User\Events\PasswordUpdatedEvent;
 use OCP\User\Events\UserChangedEvent;
@@ -44,6 +48,9 @@ class Application extends App implements IBootstrap {
 		$context->registerEventListener(UserDeletedEvent::class, RemoveToolCallsOfDeletedUser::class);
 		$context->registerMiddleware(WaitingCallsMiddleware::class);
 		$context->registerServiceAlias(IOAuthStore::class, OAuthStore::class);
+		$context->registerEventListener(TokenInvalidatedEvent::class, RemoveAppClients::class);
+		$context->registerEventListener(UserDeletedEvent::class, RemoveAppClients::class);
+		$context->registerServiceAlias(IAppClientStore::class, AppClientStore::class);
 	}
 
 	public function boot(IBootContext $context): void {

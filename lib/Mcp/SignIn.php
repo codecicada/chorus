@@ -9,7 +9,9 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Mcp;
 
+use OCA\Chorus\AppClients\AppClients;
 use OCA\Chorus\AppInfo\Application;
+use OCA\Chorus\Grants\Level;
 use OCA\Chorus\OAuth\OAuthConfig;
 use OCA\Chorus\OAuth\OAuthUrls;
 use OCA\Chorus\OAuth\Token;
@@ -19,6 +21,7 @@ use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\RedirectResponse;
 use OCP\AppFramework\Http\Response;
+use OCP\Authentication\Exceptions\InvalidTokenException;
 use OCP\IRequest;
 use OCP\ISession;
 use OCP\IUser;
@@ -50,6 +53,11 @@ use OCP\IUserSession;
  * and a token that has ended or is another user's is refused: the session must not give a client
  * more than its token does.
  *
+ * An app password may have a limit too (spec: app-clients, "Limit on an app password"). Nextcloud
+ * keeps the one it signed the user in with in the session, but a browser session sent along wins
+ * over the header, so both are looked up. The lowest limit of everything the request carries
+ * counts. Nextcloud passes a Basic password on as PHP_AUTH_PW, whatever the case of the scheme.
+ *
  * A refused token is not throttled: tokens have about 285 bits, so guessing is hopeless, and
  * Nextcloud's brute-force delay would slow every request from the address, including clients that
  * merely hold an expired token and the app-password clients behind the same address.
@@ -67,6 +75,7 @@ class SignIn {
 		private OAuthUrls $urls,
 		private ISession $session,
 		private Caller $caller,
+		private AppClients $appClients,
 	) {
 	}
 
@@ -81,6 +90,7 @@ class SignIn {
 		$user = $this->userSession->getUser();
 		$badToken = false;
 		$token = null;
+		$sent = [(string)($request->server['PHP_AUTH_PW'] ?? '')];
 		if (preg_match('/^Bearer\s(.*)$/is', $request->getHeader('Authorization'), $match) === 1) {
 			$bearer = trim($match[1]);
 			$token = $this->config->isEnabled() ? $this->tokens->accessToken($bearer) : null;
@@ -96,6 +106,9 @@ class SignIn {
 			} elseif (TokenService::looksIssued($bearer) && $token?->userId !== $user->getUID()) {
 				return $this->refuse($request, true);
 			}
+			if ($token === null) {
+				$sent[] = $bearer;
+			}
 		}
 
 		if ($user === null) {
@@ -105,7 +118,19 @@ class SignIn {
 		if (!$this->appManager->isEnabledForUser(Application::APP_ID, $user)) {
 			return new JSONResponse(['message' => 'App is not enabled'], Http::STATUS_PRECONDITION_FAILED);
 		}
-		$this->caller->signedIn($token?->maxLevel, $token);
+		$caps = [$token?->maxLevel];
+		try {
+			foreach ($this->appClients->tokens($this->session->get('app_password'), $sent) as $appPassword) {
+				if ($appPassword->getUID() !== $user->getUID()) {
+					throw new InvalidTokenException('The app password is another user\'s');
+				}
+				$caps[] = $this->appClients->limit($appPassword);
+			}
+		} catch (InvalidTokenException) {
+			$this->end();
+			return $this->refuse($request, false);
+		}
+		$this->caller->signedIn(Level::lowestCap(...$caps), $token);
 		return $user;
 	}
 

@@ -7,6 +7,10 @@ and versions follow [semantic versioning](https://semver.org).
 
 ### Added
 
+- App passwords: a user can limit a client that signs in with an app password to `read`, `write` or
+  `delete` at *Personal settings → Chorus*, as for OAuth clients. A client is listed once it signed in
+  to Chorus; app passwords in use, and new ones, start without a limit. The limit covers Chorus only:
+  the same app password still works on WebDAV and Nextcloud's other APIs.
 - Tool call log: *Personal settings → Chorus* shows each user what their MCP clients did: time,
   client, tool, target and outcome. Chorus keeps ids and paths, never content, titles, search terms,
   messages or results. Entries go after 30 days, and at most the newest 10,000 per user stay. Clients

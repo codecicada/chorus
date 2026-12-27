@@ -21,7 +21,7 @@ use OCA\Chorus\OAuth\Token;
  * instance would know no cap, and so lift it.
  */
 class Caller {
-	/** The most the client may do; null when it has no cap, as with an app password. */
+	/** The most the client may do; null when it has no cap. */
 	private ?Level $cap = null;
 	/** The Chorus access token of the request; null for every other sign-in. */
 	private ?Token $token = null;

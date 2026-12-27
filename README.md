@@ -97,8 +97,8 @@ app, so a level never adds access. Users see the clients they approved at
 *Personal settings → Chorus*, and can change a client's level or revoke it there, after confirming
 their password. Approving, changing and revoking need the user's own sign-in: a program signed in
 with an app password, or any request with a Bearer token, is refused. Clients approved before Chorus
-had levels have no limit of their own until the user sets one; app passwords have none. A password
-change or reset, and disabling the user, end every token of that user. To end them by hand, run
+had levels have no limit of their own until the user sets one. A password change or reset, and
+disabling the user, end every token of that user. To end them by hand, run
 `occ chorus:oauth:revoke <user>`; turning OAuth off stops all of them at once. Nextcloud's own
 `oauth2` app is not used: it has no PKCE or discovery, and its tokens open the whole account.
 
@@ -112,6 +112,20 @@ page or with occ; clients that registered before keep working:
 ```bash
 occ config:app:set chorus oauth_registration_enabled --value=false --type=boolean
 ```
+
+## App password limits
+
+A client that signs in with an app password has the user's full [grants](#grants) until the user
+limits it. After its first request it shows at *Personal settings → Chorus*, with its last use, and
+the user can set the most it may do there: `read`, `write` or `delete`, after confirming their
+password. The limit holds for HTTP Basic and Bearer alike and survives a rotation of the app
+password, and the client cannot change it: Chorus refuses a change signed in with an app password
+or a Bearer token.
+
+The limit covers Chorus only. The same app password still opens WebDAV and Nextcloud's other APIs,
+where a client can write and delete files whatever its level in Chorus. For a client that must not,
+use [OAuth sign-in](#oauth-sign-in): its tokens work nowhere else. Revoke an app password under
+*Settings → Security*.
 
 ## Grants
 
