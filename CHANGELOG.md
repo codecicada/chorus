@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.25.1 - 2026-12-27
+
 ### Changed
 
 - New logo: three voices whose heights form a sound wave. The app icon and the README now share it.
