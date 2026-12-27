@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Tests\Unit\Controller;
 
+use GuzzleHttp\Psr7\Response as HttpResponse;
 use OCA\Chorus\Controller\AuthorizationServerController;
 use OCA\Chorus\Controller\UserSignInGuard;
 use OCA\Chorus\OAuth\Client;
@@ -132,15 +133,11 @@ class AuthorizationServerControllerTest extends TestCase {
 	/** A resolver whose HTTP client serves the Desk metadata document at self::DOCUMENT. */
 	private function resolver(OAuthUrls $urls, ITimeFactory $time): ClientResolver {
 		$http = $this->createMock(IClient::class);
-		$http->method('get')->willReturnCallback(function (): IResponse {
+		$http->method('get')->willReturnCallback(function (string $url, array $options): IResponse {
 			$this->fetches++;
-			$stream = fopen('php://memory', 'r+');
-			fwrite($stream, (string)json_encode(['client_id' => self::DOCUMENT, 'client_name' => 'Desk', 'redirect_uris' => [self::CALLBACK]], JSON_UNESCAPED_SLASHES));
-			rewind($stream);
-			$response = $this->createMock(IResponse::class);
-			$response->method('getStatusCode')->willReturn(200);
-			$response->method('getBody')->willReturn($stream);
-			return $response;
+			$options['on_headers'](new HttpResponse(200));
+			$options['sink']->write((string)json_encode(['client_id' => self::DOCUMENT, 'client_name' => 'Desk', 'redirect_uris' => [self::CALLBACK]], JSON_UNESCAPED_SLASHES));
+			return $this->createMock(IResponse::class);
 		});
 		$service = $this->createMock(IClientService::class);
 		$service->method('newClient')->willReturn($http);

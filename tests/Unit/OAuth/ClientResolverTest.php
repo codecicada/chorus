@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Tests\Unit\OAuth;
 
+use GuzzleHttp\Psr7\Response as HttpResponse;
 use OCA\Chorus\OAuth\AuthorizationPageError;
 use OCA\Chorus\OAuth\Client;
 use OCA\Chorus\OAuth\ClientResolver;
@@ -41,6 +42,8 @@ class ClientResolverTest extends TestCase {
 	private ClientResolver $resolver;
 	/** @var list<array{string, array<string, mixed>}> */
 	private array $requests = [];
+	/** How many bytes of the body the client took before it ended the transfer. */
+	private int $received = 0;
 
 	protected function setUp(): void {
 		$this->store = new FakeOAuthStore();
@@ -73,14 +76,32 @@ class ClientResolverTest extends TestCase {
 		], $override);
 		// A null value stands for a field left out.
 		$document = array_filter($document, static fn ($value): bool => $value !== null);
-		$response = $this->createMock(IResponse::class);
-		$response->method('getStatusCode')->willReturn($status);
-		$stream = fopen('php://memory', 'r+');
-		fwrite($stream, $body ?? json_encode($document, JSON_UNESCAPED_SLASHES));
-		rewind($stream);
-		$response->method('getBody')->willReturn($stream);
-		$this->http->method('get')->willReturnCallback(function (string $url, array $options) use ($response): IResponse {
+		$this->answer($status, $body ?? json_encode($document, JSON_UNESCAPED_SLASHES));
+	}
+
+	/**
+	 * Answers as Nextcloud's client does: the status first, then the body in pieces into the sink. A
+	 * sink that takes less than it is given ends the transfer with an error, and so does an error status.
+	 */
+	private function answer(int $status, string $body, bool $breaksOff = false): void {
+		$this->http->method('get')->willReturnCallback(function (string $url, array $options) use ($status, $body, $breaksOff): IResponse {
 			$this->requests[] = [$url, $options];
+			$options['on_headers'](new HttpResponse($status));
+			foreach (str_split($body, 1000) as $piece) {
+				$taken = $options['sink']->write($piece);
+				$this->received += $taken;
+				if ($taken !== strlen($piece)) {
+					throw new \RuntimeException('cURL error 23: Failure writing output to destination');
+				}
+			}
+			if ($breaksOff) {
+				throw new \RuntimeException('cURL error 28: Operation timed out');
+			}
+			if ($status >= 400) {
+				throw new \RuntimeException('Client error');
+			}
+			$response = $this->createMock(IResponse::class);
+			$response->method('getStatusCode')->willReturn($status);
 			return $response;
 		});
 	}
@@ -120,7 +141,6 @@ class ClientResolverTest extends TestCase {
 		$this->assertSame(self::URL, $url);
 		$this->assertFalse($options['allow_redirects']);
 		$this->assertSame(5, $options['timeout']);
-		$this->assertTrue($options['stream']);
 		$this->assertSame('application/json', $options['headers']['Accept']);
 		$this->assertFalse($options['nextcloud']['allow_local_address']);
 	}
@@ -190,9 +210,37 @@ class ClientResolverTest extends TestCase {
 		$this->assertRefused('The client\'s metadata could not be fetched');
 	}
 
-	public function testRefusesABodyOver5120Bytes(): void {
-		$this->serve(['client_name' => str_repeat('a', 5200)]);
+	/**
+	 * @return array<string, array{int}>
+	 */
+	public static function largeBodies(): array {
+		return ['one byte over' => [5121], 'one piece over' => [6000], 'far over' => [2_000_000]];
+	}
+
+	#[DataProvider('largeBodies')]
+	public function testEndsTheTransferOfABodyOver5120Bytes(int $length): void {
+		$this->answer(200, str_repeat(' ', $length));
 		$this->assertRefused('The client\'s metadata document is not valid: it is larger than 5120 bytes');
+		$this->assertSame(5121, $this->received);
+	}
+
+	public function testTakesABodyOf5120Bytes(): void {
+		$document = json_encode(['client_id' => self::URL, 'redirect_uris' => [self::CALLBACK]], JSON_UNESCAPED_SLASHES);
+		$this->answer(200, str_pad($document, 5120));
+		$this->assertSame('app.example', $this->resolver->fetch(self::URL, $this->alice)->name);
+	}
+
+	public function testRefusesALargeErrorPageForItsStatus(): void {
+		$this->answer(404, str_repeat(' ', 6000));
+		$this->assertRefused('The client\'s metadata could not be fetched');
+		$this->assertSame(5121, $this->received);
+	}
+
+	public function testRefusesATransferThatBreaksOff(): void {
+		$document = json_encode(['client_id' => self::URL, 'redirect_uris' => [self::CALLBACK]], JSON_UNESCAPED_SLASHES);
+		$this->answer(200, $document, breaksOff: true);
+		$this->assertRefused('The client\'s metadata could not be fetched');
+		$this->assertNull($this->store->findClient(hash('sha256', self::URL)));
 	}
 
 	public function testRefusesPastTheRateLimit(): void {
