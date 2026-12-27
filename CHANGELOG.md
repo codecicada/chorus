@@ -5,6 +5,10 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.25.0 - 2026-12-26
+
+Provider contract 0.9.0, additive: it adds `ToolDefinition::$loggedArguments` and changes nothing else.
+
 ### Added
 
 - App passwords: a user can limit a client that signs in with an app password to `read`, `write` or
