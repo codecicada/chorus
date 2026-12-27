@@ -5,6 +5,10 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Changed
+
+- New logo: three voices whose heights form a sound wave. The app icon and the README now share it.
+
 ## 0.25.0 - 2026-12-26
 
 Provider contract 0.9.0, additive: it adds `ToolDefinition::$loggedArguments` and changes nothing else.
