@@ -20,8 +20,8 @@ jobs:
       matrix:
         php: ['8.2', '8.4']
     steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: ${{ matrix.php }}
           tools: composer
@@ -40,7 +40,7 @@ jobs:
     env:
       NC_VERSION: ${{ matrix.nextcloud }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Write core dumps as plain files
         run: sudo sysctl -w kernel.core_pattern=core kernel.core_uses_pid=1
       - run: docker compose up -d --wait --wait-timeout 600
@@ -55,11 +55,12 @@ jobs:
 
   package:
     name: package (Nextcloud 34)
-    runs-on: ubuntu-latest
+    # The runner that signs a release (appstore-publish.yml).
+    runs-on: ubuntu-24.04
     env:
       NC_VERSION: '34'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Build from the pull request's head commit, not the merge commit.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -74,6 +75,12 @@ jobs:
         run: sudo sysctl -w kernel.core_pattern=core kernel.core_uses_pid=1
       - name: Install the package and run the smoke test
         run: ./scripts/smoke-package.sh build/chorus-*.tar.gz
+      - name: Sign the package with a throwaway key
+        run: |
+          openssl req -x509 -newkey rsa:4096 -nodes -days 1 -subj /CN=chorus \
+            -keyout "$RUNNER_TEMP/test.key" -out "$RUNNER_TEMP/test.crt" 2>/dev/null
+          ./scripts/sign-package.sh build/chorus-*.tar.gz "$RUNNER_TEMP/test.key" "$RUNNER_TEMP/test.crt"
+          tar -tzf build/chorus-*.tar.gz | grep -qx chorus/appinfo/signature.json
       - if: failure()
         run: |
           docker compose -f docker-compose.package.yml logs nextcloud | tail -200
@@ -87,7 +94,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: Every commit has a Signed-off-by line

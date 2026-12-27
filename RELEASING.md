@@ -45,14 +45,16 @@ gh release create vX.Y.Z --verify-tag --title "Chorus X.Y.Z" --notes-file <notes
 
 The **App Store publish** workflow then:
 
-1. checks that the tag is `v` followed by the `<version>` in `appinfo/info.xml`;
-2. builds `chorus-X.Y.Z.tar.gz` with `scripts/package.sh`;
-3. code-signs it with `occ integrity:sign-app`, which adds `appinfo/signature.json`;
-4. attaches the package to the release;
-5. uploads it to the App Store.
+1. checks that the tag is `v` followed by the `<version>` in `appinfo/info.xml`, and that its commit
+   is on `main`;
+2. waits for a core maintainer to approve the run, on the run's page: **Review deployments**;
+3. builds `chorus-X.Y.Z.tar.gz` with `scripts/package.sh`;
+4. code-signs it with `scripts/sign-package.sh`, which adds `appinfo/signature.json`;
+5. attaches the package to the release;
+6. uploads it to the App Store.
 
-Without the two secrets of the one-time setup, it attaches an unsigned package and skips steps 3
-and 5. Once one store release is signed, every later one must be: the store refuses an unsigned
+Without the two secrets of the one-time setup, it attaches an unsigned package and skips steps 4
+and 6. Once one store release is signed, every later one must be: the store refuses an unsigned
 update.
 
 To publish a release cut before the secrets existed, re-run its workflow run:
@@ -94,10 +96,18 @@ Done once by a core maintainer; listed so it can be redone.
    echo -n "chorus" | openssl dgst -sha512 -sign chorus.key | openssl base64
    ```
 
-5. **Secrets.** Pass both on standard input, never on the command line. The token is on
+5. **Environment.** Under *Settings → Environments*, create `appstore`. Require a review by a core
+   maintainer, and under *Deployment branches and tags* allow only tags named `v*`.
+6. **Secrets.** Store them in that environment, not in the repository. Pass both on standard input,
+   never on the command line. The token is on
    <https://apps.nextcloud.com/account/token>:
 
    ```bash
-   gh secret set APPSTORE_TOKEN --repo codecicada/chorus
-   gh secret set APP_PRIVATE_KEY --repo codecicada/chorus < chorus.key
+   gh secret set APPSTORE_TOKEN --repo codecicada/chorus --env appstore
+   gh secret set APP_PRIVATE_KEY --repo codecicada/chorus --env appstore < chorus.key
    ```
+
+7. **Release tags.** Under *Settings → Rules → Rulesets*, add a tag ruleset for `v*` that restricts
+   updates and deletions, so a published tag stays on its commit.
+8. **Pinned actions.** Under *Settings → Actions → General*, require actions to be pinned to a
+   full-length commit SHA.

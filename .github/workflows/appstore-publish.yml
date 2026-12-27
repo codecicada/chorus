@@ -6,7 +6,12 @@ name: App Store publish
 # with scripts/package.sh, code-signs it with `occ integrity:sign-app`, attaches
 # chorus-X.Y.Z.tar.gz to the release, and uploads it to apps.nextcloud.com.
 #
-# Secrets (set by a maintainer, never committed):
+# Two jobs: `check` holds no secret and fails before anyone is asked to approve. `publish` runs in
+# the environment `appstore`, which holds the secrets and asks a core maintainer for approval.
+# Actions are pinned to a commit, and so is the Nextcloud release that signs (scripts/sign-package.sh):
+# whatever runs beside the key can take it.
+#
+# Secrets of the environment (set by a maintainer, never committed):
 #   APP_PRIVATE_KEY  the app's private key (chorus.key), PEM text
 #   APPSTORE_TOKEN   the apps.nextcloud.com API token
 # Without both, the workflow attaches an unsigned package and skips code signing
@@ -17,7 +22,7 @@ on:
     types: [published]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: appstore-publish-${{ github.event.release.tag_name }}
@@ -27,10 +32,15 @@ env:
   APP_ID: chorus
 
 jobs:
-  publish:
-    runs-on: ubuntu-latest
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Check the release tag matches info.xml
         id: version
@@ -43,6 +53,28 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Check the release is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::The release tag is not on main"
+            exit 1
+          fi
+
+      - name: Build the package
+        run: ./scripts/package.sh HEAD
+
+  publish:
+    needs: check
+    # Fixed, because signing uses the PHP that comes with the runner. CI signs on the same one.
+    runs-on: ubuntu-24.04
+    environment: appstore
+    permissions:
+      contents: write # to attach the package to the release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Check the App Store secrets
         id: secrets
@@ -60,48 +92,24 @@ jobs:
       - name: Build the package
         run: ./scripts/package.sh HEAD
 
-      - uses: shivammathur/setup-php@v2
-        if: steps.secrets.outputs.publish == 'true'
-        with:
-          php-version: '8.3'
-          coverage: none
-          # occ refuses to run without the modules Nextcloud checks for.
-          extensions: gd, zip, intl, mbstring, xml, curl, pcntl
-          ini-values: memory_limit=512M
-
-      # Same approach as Nextcloud's appstore-build-publish template: occ from a
-      # server release signs the unpacked app (writes appinfo/signature.json)
-      # with the app key and the certificate Nextcloud issued for the app id.
-      # The signed folder is then packed again under the same name.
       - name: Code-sign the package
         if: steps.secrets.outputs.publish == 'true'
         env:
           APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
           key="$RUNNER_TEMP/$APP_ID.key"
           crt="$RUNNER_TEMP/$APP_ID.crt"
-          stage="$RUNNER_TEMP/stage"
-          umask 077
-          printf '%s\n' "$APP_PRIVATE_KEY" > "$key"
-          umask 022
           curl -fsSL --retry 3 -o "$crt" \
             "https://raw.githubusercontent.com/nextcloud/app-certificate-requests/master/$APP_ID/$APP_ID.crt"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nextcloud.tar.bz2" \
-            https://download.nextcloud.com/server/releases/latest.tar.bz2
-          tar -xjf "$RUNNER_TEMP/nextcloud.tar.bz2" -C "$RUNNER_TEMP"
-          mkdir -p "$stage"
-          tar -xzf "build/$APP_ID-$VERSION.tar.gz" -C "$stage"
-          php "$RUNNER_TEMP/nextcloud/occ" integrity:sign-app \
-            --privateKey="$key" --certificate="$crt" --path="$stage/$APP_ID"
+          (umask 077; printf '%s\n' "$APP_PRIVATE_KEY" > "$key")
+          ./scripts/sign-package.sh "build/$APP_ID-$VERSION.tar.gz" "$key" "$crt"
           rm -f "$key"
-          test -s "$stage/$APP_ID/appinfo/signature.json"
-          tar -czf "build/$APP_ID-$VERSION.tar.gz" -C "$stage" "$APP_ID"
 
       - name: Check the package
         env:
           SIGNED: ${{ steps.secrets.outputs.publish }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
           pkg="build/$APP_ID-$VERSION.tar.gz"
           tar -tzf "$pkg" > "$RUNNER_TEMP/entries"
@@ -120,7 +128,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.check.outputs.version }}
         run: gh release upload "$TAG" --clobber "build/$APP_ID-$VERSION.tar.gz"
 
       - name: Upload to the App Store
@@ -129,7 +137,7 @@ jobs:
         with:
           app_name: ${{ env.APP_ID }}
           appstore_token: ${{ secrets.APPSTORE_TOKEN }}
-          download_url: https://github.com/${{ github.repository }}/releases/download/${{ github.event.release.tag_name }}/${{ env.APP_ID }}-${{ steps.version.outputs.version }}.tar.gz
+          download_url: https://github.com/${{ github.repository }}/releases/download/${{ github.event.release.tag_name }}/${{ env.APP_ID }}-${{ needs.check.outputs.version }}.tar.gz
           app_private_key: ${{ secrets.APP_PRIVATE_KEY }}
 
       # The push action writes the key to the workspace; remove it either way.
