@@ -255,6 +255,22 @@ class SignInTest extends TestCase {
 		$this->assertSame(Level::Delete, $this->caller->narrow(Level::Delete));
 	}
 
+	/**
+	 * spec: tool-call-log, "Client".
+	 */
+	public function testTheCallerKnowsItsTokenForTheRequestOnly(): void {
+		$this->headers['Authorization'] = 'Bearer good';
+		$this->signIn();
+		$this->assertSame('alice', $this->caller->token()?->userId);
+		$this->signIn->end();
+		$this->assertNull($this->caller->token());
+
+		$this->sessionUser = $this->alice;
+		$this->headers['Authorization'] = 'Basic ' . base64_encode('alice:app-password');
+		$this->signIn();
+		$this->assertNull($this->caller->token());
+	}
+
 	public function testATokenAndAnAppPasswordWithoutACapAreNotCapped(): void {
 		$this->headers['Authorization'] = 'Bearer good';
 		$this->signIn();

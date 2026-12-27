@@ -94,6 +94,7 @@ class SharesToolProvider implements IToolProvider {
 				$object(['direction' => ['type' => 'string', 'enum' => ['by_me', 'with_me']], 'path' => $path], []),
 				readOnly: true,
 				untrusted: ['items[].note', 'items[].path', 'items[].sharedWithName'],
+				loggedArguments: ['path'],
 			),
 			new ToolDefinition(
 				'share', 'Share with a user or group',
@@ -108,6 +109,7 @@ class SharesToolProvider implements IToolProvider {
 				], ['path', 'shareType', 'shareWith']),
 				destructive: true,
 				openWorld: true,
+				loggedArguments: ['path', 'shareType', 'shareWith'],
 			),
 			new ToolDefinition(
 				'update_share', 'Change a share', 'Change a share\'s permissions, expiration (an empty string removes it) or note. Only shares the user owns or made.',
@@ -116,12 +118,14 @@ class SharesToolProvider implements IToolProvider {
 				idempotent: true,
 				openWorld: true,
 				untrusted: ['note'],
+				loggedArguments: ['id'],
 			),
 			new ToolDefinition(
 				'unshare', 'Remove a share', 'Remove a share: its recipients lose access. Only shares the user owns or made.',
 				$object(['id' => $id], ['id']),
 				destructive: true,
 				openWorld: false,
+				loggedArguments: ['id'],
 			),
 		];
 	}

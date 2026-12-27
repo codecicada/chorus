@@ -78,6 +78,7 @@ class DeckToolProvider implements IToolProvider {
 				$object(['boardId' => $id('Board id from deck_list_boards.'), 'stackId' => $id('List only this stack (column) of the board.')], ['boardId']),
 				readOnly: true,
 				untrusted: ['items[].title', 'items[].cards[].title', 'items[].cards[].description', 'items[].cards[].labels[]'],
+				loggedArguments: ['boardId', 'stackId'],
 			),
 			new ToolDefinition(
 				'create_card', 'Create a card', 'Add a card to the top of a stack.',
@@ -89,6 +90,7 @@ class DeckToolProvider implements IToolProvider {
 				], ['stackId', 'title']),
 				destructive: false,
 				openWorld: false,
+				loggedArguments: ['stackId'],
 			),
 			new ToolDefinition(
 				'update_card', 'Update a card',
@@ -104,6 +106,7 @@ class DeckToolProvider implements IToolProvider {
 				destructive: true, idempotent: true,
 				openWorld: false,
 				untrusted: ['title', 'description', 'labels[]'],
+				loggedArguments: ['id'],
 			),
 			new ToolDefinition(
 				'move_card', 'Move a card', 'Move a card to a stack, at a position (0 is the top).',
@@ -111,18 +114,21 @@ class DeckToolProvider implements IToolProvider {
 				destructive: false,
 				openWorld: false,
 				untrusted: ['title', 'description', 'labels[]'],
+				loggedArguments: ['id', 'stackId'],
 			),
 			new ToolDefinition(
 				'delete_card', 'Delete a card', 'Delete a card. Deck keeps deleted cards for a while and can restore them.',
 				$object(['id' => $cardId], ['id']),
 				destructive: true,
 				openWorld: false,
+				loggedArguments: ['id'],
 			),
 			new ToolDefinition(
 				'list_comments', 'List card comments', 'List the comments on a card, newest first.',
 				$object(['cardId' => $cardId, 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200, 'description' => 'At most this many comments. Default 50.']], ['cardId']),
 				readOnly: true,
 				untrusted: ['items[].message', 'items[].authorName'],
+				loggedArguments: ['cardId'],
 			),
 			new ToolDefinition(
 				'add_comment', 'Comment on a card', 'Add a comment to a card. Mention someone with @ and their user id.',
@@ -133,6 +139,7 @@ class DeckToolProvider implements IToolProvider {
 				], ['cardId', 'message']),
 				destructive: false,
 				openWorld: true,
+				loggedArguments: ['cardId', 'replyTo'],
 			),
 			new ToolDefinition(
 				'update_comment', 'Edit a comment', 'Replace the text of a comment. Only its author can.',
@@ -143,12 +150,14 @@ class DeckToolProvider implements IToolProvider {
 				], ['cardId', 'commentId', 'message']),
 				destructive: true, idempotent: true,
 				openWorld: true,
+				loggedArguments: ['cardId', 'commentId'],
 			),
 			new ToolDefinition(
 				'delete_comment', 'Delete a comment', 'Delete a comment. Only its author can.',
 				$object(['cardId' => $cardId, 'commentId' => $id('Comment id from deck_list_comments.')], ['cardId', 'commentId']),
 				destructive: true,
 				openWorld: false,
+				loggedArguments: ['cardId', 'commentId'],
 			),
 			new ToolDefinition(
 				'assign_user', 'Assign a user to a card',
@@ -158,6 +167,7 @@ class DeckToolProvider implements IToolProvider {
 				idempotent: true,
 				openWorld: true,
 				untrusted: ['title', 'description', 'labels[]'],
+				loggedArguments: ['cardId', 'userId'],
 			),
 			new ToolDefinition(
 				'unassign_user', 'Remove a user from a card',
@@ -167,6 +177,7 @@ class DeckToolProvider implements IToolProvider {
 				idempotent: true,
 				openWorld: false,
 				untrusted: ['title', 'description', 'labels[]'],
+				loggedArguments: ['cardId', 'userId'],
 			),
 			new ToolDefinition(
 				'create_stack', 'Create a stack',
@@ -178,12 +189,14 @@ class DeckToolProvider implements IToolProvider {
 				], ['boardId', 'title']),
 				destructive: false,
 				openWorld: false,
+				loggedArguments: ['boardId'],
 			),
 			new ToolDefinition(
 				'update_stack', 'Rename a stack', 'Change the title of a stack (column) and keep its position.',
 				$object(['id' => $stackId, 'title' => $stackTitle], ['id', 'title']),
 				destructive: true, idempotent: true,
 				openWorld: false,
+				loggedArguments: ['id'],
 			),
 			new ToolDefinition(
 				'move_stack', 'Move a stack',
@@ -192,6 +205,7 @@ class DeckToolProvider implements IToolProvider {
 				destructive: false,
 				openWorld: false,
 				untrusted: ['title'],
+				loggedArguments: ['id'],
 			),
 			new ToolDefinition(
 				'delete_stack', 'Delete a stack',
@@ -199,6 +213,7 @@ class DeckToolProvider implements IToolProvider {
 				$object(['id' => $stackId], ['id']),
 				destructive: true,
 				openWorld: false,
+				loggedArguments: ['id'],
 			),
 		];
 	}

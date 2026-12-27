@@ -60,12 +60,14 @@ class CollectivesToolProvider implements IToolProvider {
 				$object(['collectiveId' => $collectiveId, 'query' => ['type' => 'string', 'minLength' => 1, 'description' => 'Part of a page title, any case.']], ['collectiveId']),
 				readOnly: true,
 				untrusted: ['items[].title', 'items[].emoji', 'items[].lastUser'],
+				loggedArguments: ['collectiveId'],
 			),
 			new ToolDefinition(
 				'read_page', 'Read a page', 'Read a page\'s Markdown, with the etag that collectives_update_page needs.',
 				$object(['collectiveId' => $collectiveId, 'pageId' => $pageId], ['collectiveId', 'pageId']),
 				readOnly: true,
 				untrusted: ['title', 'emoji', 'lastUser', 'content'],
+				loggedArguments: ['collectiveId', 'pageId'],
 			),
 			new ToolDefinition(
 				'create_page', 'Create a page', 'Create a page in a collective, under the landing page or under parentId, optionally with Markdown content.',
@@ -77,6 +79,7 @@ class CollectivesToolProvider implements IToolProvider {
 				], ['collectiveId', 'title']),
 				destructive: false,
 				openWorld: true,
+				loggedArguments: ['collectiveId', 'parentId'],
 			),
 			new ToolDefinition(
 				'update_page', 'Update a page',
@@ -84,6 +87,7 @@ class CollectivesToolProvider implements IToolProvider {
 				$object(['collectiveId' => $collectiveId, 'pageId' => $pageId, 'etag' => ['type' => 'string', 'minLength' => 1, 'description' => 'The etag from collectives_read_page.'], 'content' => $content], ['collectiveId', 'pageId', 'etag', 'content']),
 				destructive: true, idempotent: true,
 				openWorld: true,
+				loggedArguments: ['collectiveId', 'pageId'],
 			),
 		];
 	}

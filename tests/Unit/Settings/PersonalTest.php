@@ -30,6 +30,7 @@ class PersonalTest extends TestCase {
 		$urlGenerator->method('linkToOCSRouteAbsolute')->willReturnMap([
 			['chorus.oAuthClientsApi.index', [], 'http://nc/ocs/v2.php/apps/chorus/api/v1/oauth/clients'],
 			['chorus.appClientsApi.index', [], 'http://nc/ocs/v2.php/apps/chorus/api/v1/app-clients'],
+			['chorus.toolCallsApi.index', [], 'http://nc/ocs/v2.php/apps/chorus/api/v1/tool-calls'],
 		]);
 		$urlGenerator->method('linkToRoute')->with('settings.PersonalSettings.index', ['section' => 'security'])->willReturn('/settings/user/security');
 
@@ -48,6 +49,7 @@ class PersonalTest extends TestCase {
 		$this->assertSame([
 			'clientsEndpoint' => 'http://nc/ocs/v2.php/apps/chorus/api/v1/oauth/clients',
 			'appClientsEndpoint' => 'http://nc/ocs/v2.php/apps/chorus/api/v1/app-clients',
+			'toolCallsEndpoint' => 'http://nc/ocs/v2.php/apps/chorus/api/v1/tool-calls',
 		], $state);
 		$this->assertSame(['securityUrl' => '/settings/user/security'], $response->getParams());
 	}
@@ -90,6 +92,25 @@ class PersonalTest extends TestCase {
 		$this->assertStringContainsString('The limit covers Chorus only', $template);
 		$this->assertStringContainsString('WebDAV', $template);
 		$this->assertGreaterThan(strpos($template, 'id="chorus-client-list"'), strpos($template, 'id="chorus-app-client-list"'));
+	}
+
+	/**
+	 * spec: tool-call-log, "Personal settings section". Client names and targets are text that clients
+	 * chose, and the page offers no way to change or delete an entry.
+	 */
+	public function testTheToolCallScriptShowsTextOnlyAndChangesNothing(): void {
+		$script = (string)file_get_contents(__DIR__ . '/../../../js/tool-calls.js');
+		$this->assertStringContainsString('textContent', $script);
+		foreach (['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(', 'method:', 'DELETE', 'POST', 'PUT'] as $unwanted) {
+			$this->assertStringNotContainsString($unwanted, $script, $unwanted);
+		}
+	}
+
+	public function testTheToolCallsComeLastAndSayWhatIsKept(): void {
+		$template = (string)file_get_contents(__DIR__ . '/../../../templates/settings/personal.php');
+		preg_match_all('/<div id="([a-z-]+)" class="section">/', $template, $sections);
+		$this->assertSame('chorus-tool-calls', end($sections[1]));
+		$this->assertStringContainsString('[ToolCallLog::KEEP_DAYS, number_format(ToolCallLog::KEEP_PER_USER)]', $template);
 	}
 
 	/**

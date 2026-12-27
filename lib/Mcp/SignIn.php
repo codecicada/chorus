@@ -130,7 +130,7 @@ class SignIn {
 			$this->end();
 			return $this->refuse($request, false);
 		}
-		$this->caller->signedIn(Level::lowestCap(...$caps));
+		$this->caller->signedIn(Level::lowestCap(...$caps), $token);
 		return $user;
 	}
 

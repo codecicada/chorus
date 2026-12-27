@@ -70,12 +70,14 @@ class ContactsToolProvider implements IToolProvider {
 				], []),
 				readOnly: true,
 				untrusted: ['items[].name', 'items[].emails[]', 'items[].phones[]', 'items[].organization', 'items[].title', 'items[].note'],
+				loggedArguments: ['addressBook'],
 			),
 			new ToolDefinition(
 				'create_contact', 'Create a contact', 'Create a contact.',
 				$object(['addressBook' => $addressBook] + $fields, ['addressBook', 'name']),
 				destructive: false,
 				openWorld: false,
+				loggedArguments: ['addressBook'],
 			),
 			new ToolDefinition(
 				'update_contact', 'Update a contact',
@@ -84,6 +86,7 @@ class ContactsToolProvider implements IToolProvider {
 				destructive: true, idempotent: true,
 				openWorld: false,
 				untrusted: ['name', 'emails[]', 'phones[]', 'organization', 'title', 'note'],
+				loggedArguments: ['addressBook', 'id'],
 			),
 			new ToolDefinition(
 				'delete_contact', 'Delete a contact',
@@ -91,6 +94,7 @@ class ContactsToolProvider implements IToolProvider {
 				$object(['addressBook' => $addressBook, 'id' => $id], ['addressBook', 'id']),
 				destructive: true,
 				openWorld: false,
+				loggedArguments: ['addressBook', 'id'],
 			),
 		];
 	}

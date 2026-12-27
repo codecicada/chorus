@@ -83,12 +83,14 @@ class WhiteboardToolProvider implements IToolProvider {
 				$object(['path' => $path], ['path']),
 				readOnly: true,
 				untrusted: ['elements[].text', 'elements[].label'],
+				loggedArguments: ['path'],
 			),
 			new ToolDefinition(
 				'create', 'Create a whiteboard', 'Create a new whiteboard file, optionally with elements. Fails if the file exists.',
 				$object(['path' => $path, 'elements' => $elements], ['path']),
 				destructive: false,
 				openWorld: false,
+				loggedArguments: ['path'],
 			),
 			new ToolDefinition(
 				'add_elements', 'Add to a whiteboard',
@@ -101,6 +103,7 @@ class WhiteboardToolProvider implements IToolProvider {
 				], ['path', 'etag', 'elements']),
 				destructive: false,
 				openWorld: false,
+				loggedArguments: ['path'],
 			),
 		];
 	}

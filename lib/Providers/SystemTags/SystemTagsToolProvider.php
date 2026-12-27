@@ -57,6 +57,7 @@ class SystemTagsToolProvider implements IToolProvider {
 				$object(['path' => $path], []),
 				readOnly: true,
 				untrusted: ['items[].name'],
+				loggedArguments: ['path'],
 			),
 			new ToolDefinition(
 				'tag', 'Tag a file', 'Add a tag to a file or folder. Tags are shared: every user who can see the file sees its tags. Pass create true to create a missing tag, if Nextcloud allows the user to.',
@@ -64,6 +65,7 @@ class SystemTagsToolProvider implements IToolProvider {
 				destructive: false,
 				openWorld: false,
 				untrusted: ['tags[]'],
+				loggedArguments: ['path'],
 			),
 			new ToolDefinition(
 				'untag', 'Untag a file', 'Remove a tag from a file or folder. The tag itself stays.',
@@ -72,6 +74,7 @@ class SystemTagsToolProvider implements IToolProvider {
 				idempotent: true,
 				openWorld: false,
 				untrusted: ['tags[]'],
+				loggedArguments: ['path'],
 			),
 		];
 	}

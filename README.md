@@ -162,6 +162,24 @@ curl -u admin:APP_PASSWORD -H 'OCS-APIRequest: true' -H 'Accept: application/jso
 The fallback grant has its own route, `/api/v1/fallback`: `GET` returns `{"level": ...}`, and
 `POST` with `level=none` or `level=read` sets it.
 
+## Tool call log
+
+Every user sees what their MCP clients did under *Personal settings → Chorus*: the time, the client,
+the tool, what the call was about and how it ended. Read calls are listed too, since reading is how
+data leaves.
+
+- **What is kept.** The tool's name, and the few arguments that say what a call was about, such as
+  a path or an id. Never content, titles, search terms, messages, results or error texts.
+- **For how long.** 30 days, and at most the newest 10,000 entries per user. A daily background job
+  deletes the rest. Deleting a user deletes their entries.
+- **Who can read it.** Only the user, in a browser session or with the login password. A client that
+  signs in with an app password or any other token gets 403, and a Chorus OAuth token does not work
+  outside the MCP endpoint, so one client cannot read what another did. Nobody can delete single entries.
+
+Calls to tools that change or delete something also go to Nextcloud's audit log (the
+*Auditing / Logging* app, once an admin enables it and has it log at level info), with the user, the
+client, the tool and the outcome, but without the target.
+
 ## Open Chorus to more users
 
 Nextcloud's app enablement decides who reaches Chorus. Users outside it get HTTP 412 at the

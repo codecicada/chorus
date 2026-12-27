@@ -1,0 +1,105 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Chorus contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#chorus-tool-calls {
+	max-width: 960px;
+}
+
+#chorus-tool-calls .chorus-tool-call-message {
+	margin: 8px 0;
+	color: var(--color-error-text, var(--color-error));
+}
+
+#chorus-tool-calls .chorus-tool-call-table {
+	width: 100%;
+	border-collapse: collapse;
+	/* Fixed, so that a long path wraps in its own column and does not squeeze the others. */
+	table-layout: fixed;
+}
+
+#chorus-tool-calls .chorus-tool-call-table th,
+#chorus-tool-calls .chorus-tool-call-table td {
+	padding: 6px 16px 6px 0;
+	text-align: start;
+	vertical-align: top;
+	/* Nextcloud turns wrapping off in tables. */
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+#chorus-tool-calls .chorus-tool-call-table thead th {
+	color: var(--color-text-maxcontrast);
+	font-weight: normal;
+	border-bottom: 1px solid var(--color-border);
+}
+
+#chorus-tool-calls .chorus-tool-call-head-time {
+	width: 23%;
+}
+
+#chorus-tool-calls .chorus-tool-call-head-client,
+#chorus-tool-calls .chorus-tool-call-head-tool {
+	width: 20%;
+}
+
+#chorus-tool-calls .chorus-tool-call-head-outcome {
+	width: 14%;
+}
+
+#chorus-tool-calls .chorus-tool-call-kind,
+#chorus-tool-calls .chorus-tool-call-empty {
+	color: var(--color-text-maxcontrast);
+}
+
+#chorus-tool-calls .chorus-tool-call-kind {
+	display: block;
+}
+
+#chorus-tool-calls .chorus-tool-call-outcome--bad {
+	color: var(--color-error-text, var(--color-error));
+}
+
+#chorus-tool-calls .chorus-tool-call-label {
+	display: none;
+	color: var(--color-text-maxcontrast);
+}
+
+/* On a phone each call is a block: its time, client, tool, target and outcome below each other. */
+@media (max-width: 768px) {
+	#chorus-tool-calls .chorus-tool-call-table thead {
+		display: none;
+	}
+
+	#chorus-tool-calls .chorus-tool-call-table,
+	#chorus-tool-calls .chorus-tool-call-table tbody,
+	#chorus-tool-calls .chorus-tool-call-table tr,
+	#chorus-tool-calls .chorus-tool-call-table td {
+		display: block;
+		width: auto;
+	}
+
+	#chorus-tool-calls .chorus-tool-call-table tr {
+		padding: 8px 0;
+		border-bottom: 1px solid var(--color-border);
+	}
+
+	#chorus-tool-calls .chorus-tool-call-table td {
+		padding: 2px 0;
+	}
+
+	#chorus-tool-calls .chorus-tool-call-label,
+	#chorus-tool-calls .chorus-tool-call-kind,
+	#chorus-tool-calls .chorus-tool-call-target div {
+		display: inline;
+	}
+
+	#chorus-tool-calls .chorus-tool-call-target div + div::before {
+		content: ', ';
+	}
+
+	#chorus-tool-calls .chorus-tool-call-table .chorus-tool-call-target--none {
+		display: none;
+	}
+}

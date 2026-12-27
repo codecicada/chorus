@@ -64,6 +64,7 @@ versioned provider contract. Chorus handles the protocol, the sign-in and the pe
     <background-jobs>
         <job>OCA\Chorus\BackgroundJob\OAuthCleanup</job>
         <job>OCA\Chorus\BackgroundJob\AppClientCleanup</job>
+        <job>OCA\Chorus\BackgroundJob\ToolCallCleanup</job>
     </background-jobs>
 
     <commands>
