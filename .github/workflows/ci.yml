@@ -41,12 +41,17 @@ jobs:
       NC_VERSION: ${{ matrix.nextcloud }}
     steps:
       - uses: actions/checkout@v4
+      - name: Write core dumps as plain files
+        run: sudo sysctl -w kernel.core_pattern=core kernel.core_uses_pid=1
       - run: docker compose up -d --wait --wait-timeout 600
       - run: ./scripts/smoke.sh
       - if: failure()
         run: |
           docker compose logs nextcloud | tail -200
           docker compose exec -T nextcloud cat /var/www/html/data/nextcloud.log | tail -50 || true
+      - name: Report PHP crashes
+        if: always()
+        run: ./scripts/crash-report.sh
 
   package:
     name: package (Nextcloud 34)
@@ -65,12 +70,17 @@ jobs:
           xmllint --noout --schema "$RUNNER_TEMP/info.xsd" appinfo/info.xml
       - name: Build the package
         run: ./scripts/package.sh HEAD
+      - name: Write core dumps as plain files
+        run: sudo sysctl -w kernel.core_pattern=core kernel.core_uses_pid=1
       - name: Install the package and run the smoke test
         run: ./scripts/smoke-package.sh build/chorus-*.tar.gz
       - if: failure()
         run: |
           docker compose -f docker-compose.package.yml logs nextcloud | tail -200
           docker compose -f docker-compose.package.yml exec -T nextcloud cat /var/www/html/data/nextcloud.log | tail -50 || true
+      - name: Report PHP crashes
+        if: always()
+        run: ./scripts/crash-report.sh -f docker-compose.package.yml
 
   dco:
     name: DCO sign-off
