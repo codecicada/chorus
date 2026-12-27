@@ -5,6 +5,10 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Changed
+
+- `files_read_document` is faster on documents with many parts or many attributes.
+
 ## 0.25.1 - 2026-12-27
 
 ### Changed
