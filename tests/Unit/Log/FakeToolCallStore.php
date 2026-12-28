@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Chorus\Tests\Unit\Log;
 
 use OCA\Chorus\Log\CallingClient;
+use OCA\Chorus\Log\CallKind;
 use OCA\Chorus\Log\Outcome;
 use OCA\Chorus\Log\ToolCallStore;
 
@@ -23,7 +24,7 @@ class FakeToolCallStore extends ToolCallStore {
 	public bool $inTransaction = false;
 	public int $rollBacks = 0;
 	public ?\Throwable $rollBackFailure = null;
-	/** @var list<int> the counts keepNewest() was asked for */
+	/** @var array<string, int> the limits keepNewest() was asked to apply, by kind of call */
 	public array $keptNewest = [];
 
 	public function __construct() {
@@ -41,7 +42,7 @@ class FakeToolCallStore extends ToolCallStore {
 		$this->inTransaction = false;
 	}
 
-	public function add(string $userId, int $time, CallingClient $client, string $tool, array $target, Outcome $outcome): void {
+	public function add(string $userId, int $time, CallingClient $client, string $tool, array $target, Outcome $outcome, CallKind $kind): void {
 		if ($this->failure !== null) {
 			throw $this->failure;
 		}
@@ -55,13 +56,14 @@ class FakeToolCallStore extends ToolCallStore {
 			'tool' => $tool,
 			'target' => $target === [] ? null : $target,
 			'outcome' => $outcome->value,
+			'kind' => $kind->value,
 		];
 	}
 
 	public function page(string $userId, int $before, int $limit): array {
 		$own = array_filter($this->rows, static fn (array $row): bool => $row['user'] === $userId && ($before === 0 || $row['id'] < $before));
 		return array_map(static function (array $row): array {
-			unset($row['user']);
+			unset($row['user'], $row['kind']);
 			return $row;
 		}, array_slice(array_reverse($own), 0, $limit));
 	}
@@ -74,8 +76,8 @@ class FakeToolCallStore extends ToolCallStore {
 		return $this->keep(static fn (array $row): bool => $row['time'] >= $time);
 	}
 
-	public function keepNewest(int $count): int {
-		$this->keptNewest[] = $count;
+	public function keepNewest(CallKind $kind, int $count): int {
+		$this->keptNewest[$kind->value] = $count;
 		return 0;
 	}
 

@@ -31,7 +31,6 @@ use Psr\Log\LoggerInterface;
  */
 class ToolCallLog {
 	public const KEEP_DAYS = 30;
-	public const KEEP_PER_USER = 10000;
 
 	/** @var list<array{string, int, ?Token, ToolCall}> */
 	private array $waiting = [];
@@ -90,7 +89,7 @@ class ToolCallLog {
 	private function write(string $userId, int $time, ?Token $token, ToolCall $call): void {
 		$client = $this->clients->find($token);
 		try {
-			$this->store->add($userId, $time, $client, $call->tool(), $call->target(), $call->outcome());
+			$this->store->add($userId, $time, $client, $call->tool(), $call->target(), $call->outcome(), $call->kind());
 			if ($this->store->inTransaction()) {
 				throw new \RuntimeException('A database transaction is still open, so the entry will be rolled back');
 			}

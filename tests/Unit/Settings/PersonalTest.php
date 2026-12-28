@@ -110,7 +110,7 @@ class PersonalTest extends TestCase {
 		$template = (string)file_get_contents(__DIR__ . '/../../../templates/settings/personal.php');
 		preg_match_all('/<div id="([a-z-]+)" class="section">/', $template, $sections);
 		$this->assertSame('chorus-tool-calls', end($sections[1]));
-		$this->assertStringContainsString('[ToolCallLog::KEEP_DAYS, number_format(ToolCallLog::KEEP_PER_USER)]', $template);
+		$this->assertStringContainsString('[ToolCallLog::KEEP_DAYS, number_format(CallKind::Change->limit()), number_format(CallKind::Read->limit()), number_format(CallKind::Rejected->limit())]', $template);
 	}
 
 	/**

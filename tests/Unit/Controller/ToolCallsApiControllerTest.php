@@ -11,6 +11,7 @@ namespace OCA\Chorus\Tests\Unit\Controller;
 
 use OCA\Chorus\Controller\ToolCallsApiController;
 use OCA\Chorus\Log\CallingClient;
+use OCA\Chorus\Log\CallKind;
 use OCA\Chorus\Log\Outcome;
 use OCA\Chorus\Tests\Unit\Log\FakeToolCallStore;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
@@ -33,7 +34,7 @@ class ToolCallsApiControllerTest extends TestCase {
 	protected function setUp(): void {
 		$this->store = new FakeToolCallStore();
 		foreach (['alice', 'bob', 'alice', 'alice'] as $user) {
-			$this->store->add($user, 1_800_000_000, new CallingClient(CallingClient::LOGIN_PASSWORD), 'files_read', ['path' => "/$user.md"], Outcome::Ok);
+			$this->store->add($user, 1_800_000_000, new CallingClient(CallingClient::LOGIN_PASSWORD), 'files_read', ['path' => "/$user.md"], Outcome::Ok, CallKind::Read);
 		}
 	}
 
@@ -68,7 +69,7 @@ class ToolCallsApiControllerTest extends TestCase {
 	public function testKeepsTheLimitBetween1And100(): void {
 		$this->assertCount(1, $this->controller()->index(0, 0)->getData()['items']);
 		for ($i = 0; $i < 150; $i++) {
-			$this->store->add('alice', 1_800_000_000, new CallingClient(CallingClient::LOGIN_PASSWORD), 'files_read', [], Outcome::Ok);
+			$this->store->add('alice', 1_800_000_000, new CallingClient(CallingClient::LOGIN_PASSWORD), 'files_read', [], Outcome::Ok, CallKind::Read);
 		}
 		$this->assertCount(100, $this->controller()->index(0, 5000)->getData()['items']);
 	}
