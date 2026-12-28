@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.26.0 - 2026-12-28
+
 ### Changed
 
 - The tool call log keeps its newest entries per client instead of per user: 10,000 changes, 10,000 reads and 1,000 rejected calls. A busy client no longer shortens the history of the others.
