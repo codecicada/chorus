@@ -42,8 +42,9 @@ class ToolCallStore {
 
 	/**
 	 * @param array<string, int|bool|string|list<int|bool|string>> $target
+	 * @return int the entry's id, for finish()
 	 */
-	public function add(string $userId, int $time, CallingClient $client, string $tool, array $target, Outcome $outcome, CallKind $kind): void {
+	public function add(string $userId, int $time, CallingClient $client, string $tool, array $target, Outcome $outcome, CallKind $kind): int {
 		$qb = $this->db->getQueryBuilder();
 		$qb->insert(self::TABLE)
 			->values([
@@ -53,11 +54,33 @@ class ToolCallStore {
 				'client_ref' => $qb->createNamedParameter($client->ref),
 				'client_name' => $qb->createNamedParameter($client->name),
 				'tool' => $qb->createNamedParameter($tool),
-				'target' => $qb->createNamedParameter($target === [] ? null : json_encode($target, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)),
+				'target' => $qb->createNamedParameter(self::encode($target)),
 				'outcome' => $qb->createNamedParameter($outcome->value),
 				'call_kind' => $qb->createNamedParameter($kind->value),
 			])
 			->executeStatement();
+		return $qb->getLastInsertId();
+	}
+
+	/**
+	 * Gives an entry its outcome. The target is written again, since a call that ends as invalid has none.
+	 *
+	 * @param array<string, int|bool|string|list<int|bool|string>> $target
+	 */
+	public function finish(int $id, array $target, Outcome $outcome): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update(self::TABLE)
+			->set('target', $qb->createNamedParameter(self::encode($target)))
+			->set('outcome', $qb->createNamedParameter($outcome->value))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
+			->executeStatement();
+	}
+
+	/**
+	 * @param array<string, int|bool|string|list<int|bool|string>> $target
+	 */
+	private static function encode(array $target): ?string {
+		return $target === [] ? null : json_encode($target, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 	}
 
 	/**

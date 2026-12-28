@@ -47,11 +47,16 @@ class ToolCallLogTest extends TestCase {
 	}
 
 	private static function finished(bool $readOnly, Outcome $outcome = Outcome::Ok): ToolCall {
+		$call = self::running($readOnly);
+		$call->ends($outcome);
+		return $call;
+	}
+
+	private static function running(bool $readOnly): ToolCall {
 		$tool = new ToolDefinition('do', 'Do', 'Do it.', ['type' => 'object', 'properties' => ['path' => ['type' => 'string']]], readOnly: $readOnly, loggedArguments: ['path']);
 		$call = new ToolCall();
 		$call->names('demo_do');
 		$call->reaches($tool, ['path' => '/secret plan.md']);
-		$call->ends($outcome);
 		return $call;
 	}
 
@@ -68,6 +73,51 @@ class ToolCallLogTest extends TestCase {
 	public function testInvalidArgumentsLeaveNoTarget(): void {
 		$this->toolCallLog()->record($this->alice, self::finished(true, Outcome::Invalid));
 		$this->assertNull($this->calls->rows[0]['target']);
+	}
+
+	public function testArgumentsTheProviderRefusesAreTakenOutOfTheEntry(): void {
+		$log = $this->toolCallLog();
+		$call = self::running(true);
+		$log->start($this->alice, $call);
+		$this->assertSame([['path' => '/secret plan.md'], 'started'], [$this->calls->rows[0]['target'], $this->calls->rows[0]['outcome']]);
+		$call->ends(Outcome::Invalid);
+		$log->record($this->alice, $call);
+		$this->assertCount(1, $this->calls->rows);
+		$this->assertSame([null, 'invalid'], [$this->calls->rows[0]['target'], $this->calls->rows[0]['outcome']]);
+	}
+
+	/**
+	 * Whatever keeps the entry from being stored before the call, the call has one when it ends.
+	 */
+	public function testACallWhoseStartWasNotStoredIsStoredAtItsEnd(): void {
+		$log = $this->toolCallLog();
+		foreach (['a failing table', 'an open transaction'] as $i => $case) {
+			$call = self::running(false);
+			$this->calls->failure = $i === 0 ? new \RuntimeException('locked') : null;
+			$this->calls->inTransaction = $i === 1;
+			$log->start($this->alice, $call);
+			$this->assertCount($i, $this->calls->rows, $case);
+			$this->calls->failure = null;
+			$this->calls->inTransaction = false;
+			$call->ends(Outcome::Ok);
+			$log->record($this->alice, $call);
+			$this->assertCount($i + 1, $this->calls->rows, $case);
+			$this->assertSame('ok', $this->calls->rows[$i]['outcome'], $case);
+			$this->assertCount($i + 1, $this->audited, $case);
+		}
+	}
+
+	public function testAStartedCallThatLeavesATransactionOpenGetsItsOutcomeAfterTheController(): void {
+		$log = $this->toolCallLog();
+		$call = self::running(false);
+		$log->start($this->alice, $call);
+		$this->calls->inTransaction = true;
+		$call->ends(Outcome::Ok);
+		$log->record($this->alice, $call);
+		$this->assertSame('started', $this->calls->rows[0]['outcome'], 'nothing may be written into the open transaction');
+		$log->writeWaiting();
+		$this->assertSame(1, $this->calls->rollBacks);
+		$this->assertSame(['ok'], array_column($this->calls->rows, 'outcome'));
 	}
 
 	public function testAFailedWriteIsReportedAndDoesNotThrow(): void {

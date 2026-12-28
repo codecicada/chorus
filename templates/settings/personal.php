@@ -69,6 +69,7 @@ use OCA\Chorus\Log\ToolCallLog;
 		data-kind-password="<?php p($l->t('Login password')); ?>"
 		data-unnamed="<?php p($l->t('(no name)')); ?>"
 		data-unknown-tool="<?php p($l->t('(unknown tool)')); ?>"
+		data-outcome-started="<?php p($l->t('Not finished')); ?>"
 		data-outcome-ok="<?php p($l->t('Done')); ?>"
 		data-outcome-error="<?php p($l->t('Error')); ?>"
 		data-outcome-invalid="<?php p($l->t('Invalid arguments')); ?>"

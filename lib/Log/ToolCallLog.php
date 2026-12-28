@@ -19,7 +19,8 @@ use Psr\Log\LoggerInterface;
 
 /**
  * Records what each user's MCP clients did (spec: tool-call-log): one entry per call in Chorus's own
- * table, and an audit event for Nextcloud's admins when a write or delete tool ran.
+ * table, stored before the provider runs, and an audit event for Nextcloud's admins when a write or
+ * delete tool ran.
  *
  * Nothing here throws. A call that worked must not fail because its entry could not be written, so
  * a failure goes to the Nextcloud log.
@@ -45,6 +46,26 @@ class ToolCallLog {
 	) {
 	}
 
+	/**
+	 * Stores the entry of a call whose provider is about to run, so that the call is in the log even if
+	 * it never ends. record() gives the entry its outcome. When nothing can be stored now, record()
+	 * stores the whole entry, and reports it when that fails too.
+	 */
+	public function start(IUser $user, ToolCall $call): void {
+		try {
+			if ($this->store->inTransaction()) {
+				return;
+			}
+			$client = $this->clients->find($this->caller->token());
+			$id = $this->store->add($user->getUID(), $this->time->getTime(), $client, $call->tool(), $call->target(), Outcome::Started, $call->kind());
+			$call->isStoredAs($id, $client);
+		} catch (\Throwable) {
+		}
+	}
+
+	/**
+	 * Logs how a call ended, whether or not start() stored its entry.
+	 */
 	public function record(IUser $user, ToolCall $call): void {
 		try {
 			// Read now: the sign-in ends, and Caller forgets the token, before a waiting call is written.
@@ -87,9 +108,14 @@ class ToolCallLog {
 	}
 
 	private function write(string $userId, int $time, ?Token $token, ToolCall $call): void {
-		$client = $this->clients->find($token);
+		$client = $call->client() ?? $this->clients->find($token);
+		$entryId = $call->entryId();
 		try {
-			$this->store->add($userId, $time, $client, $call->tool(), $call->target(), $call->outcome(), $call->kind());
+			if ($entryId === null) {
+				$this->store->add($userId, $time, $client, $call->tool(), $call->target(), $call->outcome(), $call->kind());
+			} else {
+				$this->store->finish($entryId, $call->target(), $call->outcome());
+			}
 			if ($this->store->inTransaction()) {
 				throw new \RuntimeException('A database transaction is still open, so the entry will be rolled back');
 			}

@@ -5,6 +5,10 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Changed
+
+- The tool call log stores each call before its tool runs. A call that has not ended is listed as "Not finished", with the outcome `started`.
+
 ## 0.26.0 - 2026-12-28
 
 ### Changed

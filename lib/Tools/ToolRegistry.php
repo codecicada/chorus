@@ -125,6 +125,7 @@ class ToolRegistry {
 		}
 
 		$call->reaches($entry['tool'], $arguments);
+		$this->log->start($user, $call);
 		try {
 			$result = $entry['provider']->callTool($entry['tool']->name, $arguments, new ToolContext($user));
 			$call->ends($result->isError() ? Outcome::Error : Outcome::Ok);
