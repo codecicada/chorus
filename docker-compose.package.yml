@@ -23,6 +23,7 @@ services:
     volumes:
       - nextcloud_html:/var/www/html
       - ./docker/apache/crash.conf:/etc/apache2/conf-enabled/chorus-crash.conf:ro
+      - ./docker/php/no-jit.ini:/usr/local/etc/php/conf.d/zz-chorus-no-jit.ini:ro
     healthcheck:
       # Healthy once Nextcloud is installed. occ refuses to run as root.
       test: ["CMD-SHELL", "runuser -u www-data -- php /var/www/html/occ status --output=json | grep -q '\"installed\":true'"]
