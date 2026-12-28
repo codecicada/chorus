@@ -148,7 +148,7 @@ class FileMover {
 	 * (OCA\DAV\DAV\ViewOnlyPlugin), not in the file API. Like that plugin, this asks canDownload(),
 	 * not canSeeContent(): a user who may view a file may still not keep a copy of it.
 	 */
-	private static function isWithheld(IStorage $storage): bool {
+	public static function isWithheld(IStorage $storage): bool {
 		if (!$storage->instanceOfStorage(ISharedStorage::class)) {
 			return false;
 		}

@@ -230,7 +230,7 @@ class NotesToolProvider implements IToolProvider {
 	}
 
 	private function delete(string $userId, int $id): ToolResult {
-		$this->writableNote($userId, $id);
+		self::assertCanDelete($this->writableNote($userId, $id), $id);
 		try {
 			$this->notes->delete($userId, $id);
 		} catch (NoteDoesNotExistException) {
@@ -269,6 +269,22 @@ class NotesToolProvider implements IToolProvider {
 		}
 		/** @var ISharedStorage $storage */
 		if (!$storage->getShare()->canSeeContent()) {
+			throw new InvalidToolArgumentException('Not permitted: note ' . $id);
+		}
+	}
+
+	/**
+	 * Refuses a note inside a share with download disabled, as files_delete does. An empty internal
+	 * path is the share itself: deleting it only leaves the share.
+	 */
+	private static function assertCanDelete(Note $note, int $id): void {
+		$file = $note->getFile();
+		$storage = $file->getStorage();
+		if ($file->getInternalPath() === '' || !$storage->instanceOfStorage(ISharedStorage::class)) {
+			return;
+		}
+		/** @var ISharedStorage $storage */
+		if (!$storage->getShare()->canDownload()) {
 			throw new InvalidToolArgumentException('Not permitted: note ' . $id);
 		}
 	}

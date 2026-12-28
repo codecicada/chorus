@@ -153,16 +153,52 @@ class FilesToolProviderTest extends TestCase {
 		$this->assertTrue($this->provider->callTool('read', ['path' => 'a.bin'], $this->context)->isError());
 	}
 
-	private function fileMock(?bool $canSeeContent = null): File&MockObject {
+	private function fileMock(?bool $canSeeContent = null, bool $canDownload = false, string $internalPath = 'a.md'): File&MockObject {
 		$file = $this->createMock(File::class);
-		$file->method('getStorage')->willReturn($this->storage($canSeeContent));
+		$file->method('getStorage')->willReturn($this->storage($canSeeContent, $canDownload));
+		$file->method('getInternalPath')->willReturn($internalPath);
 		return $file;
+	}
+
+	/**
+	 * Requirement: Items in a share without download are not deleted.
+	 */
+	#[DataProvider('viewingAllowed')]
+	public function testDeleteRefusesAnItemInsideAShareWithoutDownload(bool $canSeeContent): void {
+		$file = $this->fileMock($canSeeContent, canDownload: false, internalPath: 'plan.md');
+		$file->expects($this->never())->method('delete');
+		$this->home->method('get')->with('Shared/plan.md')->willReturn($file);
+
+		$this->assertSame('Not permitted: /Shared/plan.md', $this->errorText($this->provider->callTool('delete', ['path' => 'Shared/plan.md'], $this->context)));
+	}
+
+	/** @return array<string, array{bool}> */
+	public static function viewingAllowed(): array {
+		return ['viewing without download off' => [false], 'viewing without download on' => [true]];
+	}
+
+	#[DataProvider('deletable')]
+	public function testDeletesTheShareItselfAndItemsInOtherStorage(?bool $canSeeContent, bool $canDownload, string $internalPath): void {
+		$file = $this->fileMock($canSeeContent, $canDownload, $internalPath);
+		$file->expects($this->once())->method('delete');
+		$this->home->method('get')->willReturn($file);
+
+		$this->assertSame(['deleted' => '/x'], $this->provider->callTool('delete', ['path' => 'x'], $this->context)->toArray()['structuredContent']);
+	}
+
+	/** @return array<string, array{?bool, bool, string}> */
+	public static function deletable(): array {
+		return [
+			'the share itself' => [false, false, ''],
+			'an item in a share with download' => [true, true, 'old.md'],
+			"the user's own file" => [null, false, 'files/x'],
+		];
 	}
 
 	/**
 	 * A storage for a mocked file: a plain one, or a share whose content the user can or cannot see.
 	 */
-	private function storage(?bool $canSeeContent = null): IStorage {
+	private function storage(?bool $canSeeContent = null, bool $canDownload = false): IStorage {
 		if ($canSeeContent === null) {
 			$storage = $this->createMock(IStorage::class);
 			$storage->method('instanceOfStorage')->willReturn(false);
@@ -170,6 +206,7 @@ class FilesToolProviderTest extends TestCase {
 		}
 		$share = $this->createMock(IShare::class);
 		$share->method('canSeeContent')->willReturn($canSeeContent);
+		$share->method('canDownload')->willReturn($canDownload);
 		$storage = $this->createMock(ISharedStorage::class);
 		$storage->method('instanceOfStorage')->willReturnCallback(static fn (string $class): bool => $class === ISharedStorage::class);
 		$storage->method('getShare')->willReturn($share);

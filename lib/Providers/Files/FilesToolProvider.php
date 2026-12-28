@@ -406,7 +406,13 @@ class FilesToolProvider implements IToolProvider {
 		if ($path === '') {
 			throw new InvalidToolArgumentException('Refusing to delete the top folder');
 		}
-		$home->get($path)->delete();
+		$node = $home->get($path);
+		// Items in a share without download follow the rule of files_move. An empty internal path is
+		// the share itself: deleting it only leaves the share.
+		if ($node->getInternalPath() !== '' && FileMover::isWithheld($node->getStorage())) {
+			return ToolResult::error('Not permitted: /' . $path);
+		}
+		$node->delete();
 		return ToolResult::data(['deleted' => '/' . $path]);
 	}
 }

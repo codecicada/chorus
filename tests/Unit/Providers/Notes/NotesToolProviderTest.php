@@ -51,13 +51,14 @@ class NotesToolProviderTest extends TestCase {
 		}
 		$share = $this->createMock(IShare::class);
 		$share->method('canSeeContent')->willReturn($canSeeContent);
+		$share->method('canDownload')->willReturn(false);
 		$storage = $this->createMock(ISharedStorage::class);
 		$storage->method('instanceOfStorage')->willReturnCallback(static fn (string $class): bool => $class === ISharedStorage::class);
 		$storage->method('getShare')->willReturn($share);
 		return $storage;
 	}
 
-	private function note(int $id, string $title, string $category = '', string $content = '', int $modified = 1764600000, bool $readOnly = false, int $size = 10, ?string $stored = null, ?bool $canSeeContent = null): Note&MockObject {
+	private function note(int $id, string $title, string $category = '', string $content = '', int $modified = 1764600000, bool $readOnly = false, int $size = 10, ?string $stored = null, ?bool $canSeeContent = null, string $internalPath = 'note.md'): Note&MockObject {
 		$note = $this->createMock(Note::class);
 		$note->method('getId')->willReturn($id);
 		$note->method('getTitle')->willReturn($title);
@@ -69,6 +70,7 @@ class NotesToolProviderTest extends TestCase {
 		$file = $this->createMock(File::class);
 		$file->method('getSize')->willReturn($size);
 		$file->method('getStorage')->willReturn($this->storage($canSeeContent));
+		$file->method('getInternalPath')->willReturn($internalPath);
 		$file->method('fopen')->with('rb')->willReturnCallback(static fn () => self::stream($stored ?? $content));
 		$note->method('getFile')->willReturn($file);
 		return $note;
@@ -295,12 +297,22 @@ class NotesToolProviderTest extends TestCase {
 		$this->assertSame(['deleted' => 7], $this->call('delete', ['id' => 7])['structuredContent']);
 	}
 
+	public function testDeletesANoteThatIsTheShareItself(): void {
+		$this->service->method('get')->willReturn($this->note(12, 'Shared', canSeeContent: false, internalPath: ''));
+		$this->service->expects($this->once())->method('delete')->with('alice', 12);
+		$this->assertSame(['deleted' => 12], $this->call('delete', ['id' => 12])['structuredContent']);
+	}
+
 	public function testDeleteRefusals(): void {
 		$this->service->method('get')->willReturnCallback(fn (string $uid, int $id): Note => match ($id) {
 			11 => $this->note(11, 'Shared', readOnly: true),
+			12 => $this->note(12, 'Without download', canSeeContent: false),
+			13 => $this->note(13, 'Without download, may be viewed', canSeeContent: true),
 			default => throw new NoteDoesNotExistException(),
 		});
 		$this->service->expects($this->never())->method('delete');
+		$this->assertRefused('Not permitted: note 12', 'delete', ['id' => 12]);
+		$this->assertRefused('Not permitted: note 13', 'delete', ['id' => 13]);
 		$this->assertRefused('Note is read-only: 11', 'delete', ['id' => 11]);
 		$this->assertRefused('Not found: note 404', 'delete', ['id' => 404]);
 	}

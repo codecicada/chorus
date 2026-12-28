@@ -557,6 +557,13 @@ done
 rpc 16 tools/call "{\"name\":\"files_list\",\"arguments\":{\"path\":\"$MOVE_DIR/readonly\"}}" \
 	| jq -e '.result.structuredContent.items == []' >/dev/null || fail "a read-only share must stay empty"
 echo "ok   files_move and files_copy refuse a read-only target folder"
+delete_as() { as_smoke_user 16 tools/call "{\"name\":\"files_delete\",\"arguments\":{\"path\":\"$1\"}}"; }
+delete_as view/secret.pdf | jq -e '.result.isError == true and .result.content[0].text == "Not permitted: /view/secret.pdf"' >/dev/null \
+	|| fail "files_delete must refuse a file in a share without download"
+delete_as view | jq -e '.result.structuredContent == {"deleted": "/view"}' >/dev/null || fail "files_delete must leave a share without download"
+rpc 16 tools/call "{\"name\":\"files_list\",\"arguments\":{\"path\":\"$MOVE_DIR/view\"}}" \
+	| jq -e '[.result.structuredContent.items[].name] == ["secret.pdf"]' >/dev/null || fail "the owner must keep the files of a share the user left"
+echo "ok   files_delete refuses a file in a share without download, and leaves the share itself"
 occ chorus:grant:remove files --user="$SMOKE_USER" >/dev/null
 # --- end of move and copy checks ---
 
