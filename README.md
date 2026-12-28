@@ -170,8 +170,9 @@ data leaves.
 
 - **What is kept.** The tool's name, and the few arguments that say what a call was about, such as
   a path or an id. Never content, titles, search terms, messages, results or error texts.
-- **For how long.** 30 days, and at most the newest 10,000 entries per user. A daily background job
-  deletes the rest. Deleting a user deletes their entries.
+- **For how long.** 30 days. For each client of a user, at most the newest 10,000 calls that could
+  change something, 10,000 reads and 1,000 rejected calls, such as calls without the grant for them.
+  Background jobs delete the rest. Deleting a user deletes their entries.
 - **Who can read it.** Only the user, in a browser session or with the login password. A client that
   signs in with an app password or any other token gets 403, and a Chorus OAuth token does not work
   outside the MCP endpoint, so one client cannot read what another did. Nobody can delete single entries.

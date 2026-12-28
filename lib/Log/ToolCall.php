@@ -26,7 +26,7 @@ final class ToolCall {
 	private Outcome $outcome = Outcome::Failed;
 	/** @var array<string, int|bool|string|list<int|bool|string>> */
 	private array $target = [];
-	private bool $changing = false;
+	private CallKind $kind = CallKind::Rejected;
 
 	/**
 	 * The call names a published tool.
@@ -42,7 +42,7 @@ final class ToolCall {
 	 */
 	public function reaches(ToolDefinition $tool, array $arguments): void {
 		$this->target = LoggedValues::pick($tool->loggedArguments, $arguments);
-		$this->changing = !$tool->readOnly;
+		$this->kind = $tool->readOnly ? CallKind::Read : CallKind::Change;
 	}
 
 	public function ends(Outcome $outcome): void {
@@ -68,10 +68,14 @@ final class ToolCall {
 		return $this->target;
 	}
 
+	public function kind(): CallKind {
+		return $this->kind;
+	}
+
 	/**
 	 * Whether a write or delete tool reached its provider.
 	 */
 	public function isChanging(): bool {
-		return $this->changing;
+		return $this->kind === CallKind::Change;
 	}
 }

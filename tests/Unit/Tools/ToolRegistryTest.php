@@ -698,19 +698,19 @@ class ToolRegistryTest extends TestCase {
 	/**
 	 * spec: tool-call-log, "One entry per call" and "Outcomes".
 	 *
-	 * @return iterable<string, array{\Closure(FakeProvider): void, string, array<string, mixed>, array{string, ?array<string, mixed>, string}, int}>
+	 * @return iterable<string, array{\Closure(FakeProvider): void, string, array<string, mixed>, array{string, ?array<string, mixed>, string, string}, int}>
 	 */
 	public static function endings(): iterable {
 		$ok = ['text' => 'hi', 'id' => 7];
 		yield 'a result' => [static function (): void {
-		}, 'demo_echo', $ok, ['demo_echo', ['id' => 7], 'ok'], 1];
-		yield 'an error result' => [static fn (FakeProvider $p) => $p->result = ToolResult::error('Not found'), 'demo_echo', $ok, ['demo_echo', ['id' => 7], 'error'], 1];
+		}, 'demo_echo', $ok, ['demo_echo', ['id' => 7], 'ok', 'change'], 1];
+		yield 'an error result' => [static fn (FakeProvider $p) => $p->result = ToolResult::error('Not found'), 'demo_echo', $ok, ['demo_echo', ['id' => 7], 'error', 'change'], 1];
 		yield 'arguments that break the schema' => [static function (): void {
-		}, 'demo_echo', ['text' => 'hi', 'id' => 'seven'], ['demo_echo', null, 'invalid'], 0];
-		yield 'an argument the provider refuses' => [static fn (FakeProvider $p) => $p->callFailure = new InvalidToolArgumentException('no'), 'demo_echo', $ok, ['demo_echo', null, 'invalid'], 1];
-		yield 'an exception' => [static fn (FakeProvider $p) => $p->callFailure = new \RuntimeException('broken'), 'demo_echo', $ok, ['demo_echo', ['id' => 7], 'failed'], 1];
+		}, 'demo_echo', ['text' => 'hi', 'id' => 'seven'], ['demo_echo', null, 'invalid', 'rejected'], 0];
+		yield 'an argument the provider refuses' => [static fn (FakeProvider $p) => $p->callFailure = new InvalidToolArgumentException('no'), 'demo_echo', $ok, ['demo_echo', null, 'invalid', 'change'], 1];
+		yield 'an exception' => [static fn (FakeProvider $p) => $p->callFailure = new \RuntimeException('broken'), 'demo_echo', $ok, ['demo_echo', ['id' => 7], 'failed', 'change'], 1];
 		yield 'an unknown tool' => [static function (): void {
-		}, 'demo_nope', $ok, ['(unknown)', null, 'unknown'], 0];
+		}, 'demo_nope', $ok, ['(unknown)', null, 'unknown', 'rejected'], 0];
 	}
 
 	#[DataProvider('endings')]
@@ -721,7 +721,7 @@ class ToolRegistryTest extends TestCase {
 			$this->registry()->callTool($tool, $arguments, $this->user);
 		} catch (UnknownToolException) {
 		}
-		$this->assertSame([$entry], array_map(static fn (array $row): array => [$row['tool'], $row['target'], $row['outcome']], $this->calls->rows));
+		$this->assertSame([$entry], array_map(static fn (array $row): array => [$row['tool'], $row['target'], $row['outcome'], $row['kind']], $this->calls->rows));
 		$this->assertCount($audited, $this->audited, 'only a call that reached the provider can have changed something');
 	}
 
@@ -740,7 +740,7 @@ class ToolRegistryTest extends TestCase {
 			}
 		}
 		$this->assertSame(['Unknown tool: NAME', 'Unknown tool: NAME'], $messages);
-		$this->assertSame([['demo_echo', null, 'refused'], ['(unknown)', null, 'unknown']], array_map(static fn (array $row): array => [$row['tool'], $row['target'], $row['outcome']], $this->calls->rows));
+		$this->assertSame([['demo_echo', null, 'refused', 'rejected'], ['(unknown)', null, 'unknown', 'rejected']], array_map(static fn (array $row): array => [$row['tool'], $row['target'], $row['outcome'], $row['kind']], $this->calls->rows));
 		$this->assertSame([], $this->audited);
 	}
 

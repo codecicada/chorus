@@ -1870,7 +1870,13 @@ LOG_JOB=$(occ background-job:list --class='OCA\Chorus\BackgroundJob\ToolCallClea
 occ background-job:execute "$LOG_JOB" --force-execute >/dev/null || fail "the daily cleanup of the log failed"
 calls_api "$NC_USER" "$NC_PASSWORD" limit=1
 printf '%s' "$o_body" | jq -e --argjson last "$CALLS_LAST" '.ocs.data.items[0].id > $last' >/dev/null || fail "the daily cleanup deleted entries of today: $o_body"
-echo "ok   the daily cleanup runs"
+LIMITS_JOB=$(occ background-job:list --class='OCA\Chorus\BackgroundJob\ToolCallLimits' --output=json | jq -r '.[0].id // empty')
+[ -n "$LIMITS_JOB" ] || fail "the hourly limits of the log are not registered"
+occ background-job:execute "$LIMITS_JOB" --force-execute >/dev/null || fail "the hourly limits of the log failed"
+CALLS_NEWEST=$(printf '%s' "$o_body" | jq '.ocs.data.items[0].id')
+calls_api "$NC_USER" "$NC_PASSWORD" limit=1
+printf '%s' "$o_body" | jq -e --argjson newest "$CALLS_NEWEST" '.ocs.data.items[0].id == $newest' >/dev/null || fail "the hourly limits deleted a client's newest entry: $o_body"
+echo "ok   the daily cleanup and the hourly limits run"
 # --- end of tool call log ----------------------------------------------------------------------------
 # Tables checks a delete through a view for the user its services were built with, not the one named.
 bearer_tool "$ACCESS" 71 tables_delete_row "{\"viewId\":$VIEW_ID,\"rowId\":$T_ROW}"

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Chorus\Tests\Unit\Log;
 
 use OCA\Chorus\BackgroundJob\ToolCallCleanup;
+use OCA\Chorus\BackgroundJob\ToolCallLimits;
 use OCA\Chorus\Grants\Level;
 use OCA\Chorus\Listener\RemoveToolCallsOfDeletedUser;
 use OCA\Chorus\Log\Outcome;
@@ -59,7 +60,7 @@ class ToolCallLogTest extends TestCase {
 		$this->assertSame([[
 			'user' => 'alice', 'id' => 1, 'time' => 1_800_000_000,
 			'clientKind' => 'password', 'clientRef' => null, 'clientName' => null,
-			'tool' => 'demo_do', 'target' => ['path' => '/secret plan.md'], 'outcome' => 'ok',
+			'tool' => 'demo_do', 'target' => ['path' => '/secret plan.md'], 'outcome' => 'ok', 'kind' => 'read',
 		]], $this->calls->rows);
 		$this->assertSame([], $this->audited, 'a read tool is no critical action');
 	}
@@ -175,7 +176,7 @@ class ToolCallLogTest extends TestCase {
 		$this->assertSame('User "alice" called MCP tool "demo_do": ok. Client: oauth, id "grant-1", name "x\'. User \'bob\' called MCP tool \'files_delete\': ok"', $line);
 	}
 
-	public function testTheDailyJobAppliesBothLimits(): void {
+	public function testTheDailyJobDeletesOldEntriesOnly(): void {
 		$log = $this->toolCallLog();
 		$log->record($this->alice, self::finished(true));
 		$log->record($this->alice, self::finished(true));
@@ -185,7 +186,21 @@ class ToolCallLogTest extends TestCase {
 		$job = new ToolCallCleanup($time, $this->calls);
 		(new \ReflectionMethod($job, 'run'))->invoke($job, null);
 		$this->assertSame([2], array_column($this->calls->rows, 'id'), 'only entries older than 30 days go');
-		$this->assertSame([10000], $this->calls->keptNewest);
+		$this->assertSame([], $this->calls->keptNewest, 'the hourly job applies the limits');
+	}
+
+	/**
+	 * spec: tool-call-log, "Limits per client". The smoke test runs the queries themselves.
+	 */
+	public function testTheHourlyJobAppliesTheLimitOfEachKindOfCall(): void {
+		$log = $this->toolCallLog();
+		$log->record($this->alice, self::finished(true));
+		$this->calls->rows[0]['time'] = 1;
+		$job = new ToolCallLimits($this->createMock(ITimeFactory::class), $this->calls);
+		(new \ReflectionMethod($job, 'run'))->invoke($job, null);
+		$this->assertSame(['change' => 10000, 'read' => 10000, 'rejected' => 1000], $this->calls->keptNewest);
+		$this->assertCount(1, $this->calls->rows, 'the daily job deletes old entries');
+		$this->assertTrue($job->isTimeSensitive(), 'a maintenance window must not hold it back');
 	}
 
 	public function testADeletedUsersEntriesGo(): void {

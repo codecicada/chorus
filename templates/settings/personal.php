@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+use OCA\Chorus\Log\CallKind;
 use OCA\Chorus\Log\ToolCallLog;
 
 /** @var \OCP\IL10N $l */
@@ -51,7 +52,7 @@ use OCA\Chorus\Log\ToolCallLog;
 <div id="chorus-tool-calls" class="section">
 	<h2><?php p($l->t('What your MCP clients did')); ?></h2>
 	<p class="settings-hint">
-		<?php p($l->t('The tool calls of your MCP clients, newest first. Chorus keeps the tool, the outcome and what a call was about, such as a path or an id. It never keeps content, titles, search terms, messages or results. Entries are deleted after %1$s days, and only your newest %2$s are kept.', [ToolCallLog::KEEP_DAYS, number_format(ToolCallLog::KEEP_PER_USER)])); ?>
+		<?php p($l->t('The tool calls of your MCP clients, newest first. Chorus keeps the tool, the outcome and what a call was about, such as a path or an id. It never keeps content, titles, search terms, messages or results. Entries are deleted after %1$s days. For each client, only the newest %2$s changes, %3$s reads and %4$s rejected calls are kept.', [ToolCallLog::KEEP_DAYS, number_format(CallKind::Change->limit()), number_format(CallKind::Read->limit()), number_format(CallKind::Rejected->limit())])); ?>
 	</p>
 
 	<p id="chorus-tool-call-message" class="chorus-tool-call-message" role="status" aria-live="polite" hidden></p>

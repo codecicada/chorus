@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Log;
 
+use OCP\DB\QueryBuilder\ICompositeExpression;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 
@@ -42,7 +43,7 @@ class ToolCallStore {
 	/**
 	 * @param array<string, int|bool|string|list<int|bool|string>> $target
 	 */
-	public function add(string $userId, int $time, CallingClient $client, string $tool, array $target, Outcome $outcome): void {
+	public function add(string $userId, int $time, CallingClient $client, string $tool, array $target, Outcome $outcome, CallKind $kind): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->insert(self::TABLE)
 			->values([
@@ -54,6 +55,7 @@ class ToolCallStore {
 				'tool' => $qb->createNamedParameter($tool),
 				'target' => $qb->createNamedParameter($target === [] ? null : json_encode($target, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)),
 				'outcome' => $qb->createNamedParameter($outcome->value),
+				'call_kind' => $qb->createNamedParameter($kind->value),
 			])
 			->executeStatement();
 	}
@@ -114,44 +116,45 @@ class ToolCallStore {
 	}
 
 	/**
-	 * Deletes each user's entries beyond the newest $count.
+	 * Deletes the entries of this kind of call beyond the newest $count of each client of each user.
 	 */
-	public function keepNewest(int $count): int {
+	public function keepNewest(CallKind $kind, int $count): int {
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('user_id')
+		$qb->select('user_id', 'client_kind', 'client_ref')
 			->from(self::TABLE)
-			->groupBy('user_id')
+			->where($qb->expr()->eq('call_kind', $qb->createNamedParameter($kind->value)))
+			->groupBy('user_id', 'client_kind', 'client_ref')
 			->having($qb->expr()->gt($qb->func()->count('id'), $qb->createNamedParameter($count, IQueryBuilder::PARAM_INT)));
 		$result = $qb->executeQuery();
-		$userIds = [];
+		$clients = [];
 		try {
-			while (($userId = $result->fetchOne()) !== false) {
-				$userIds[] = (string)$userId;
+			while (is_array($row = $result->fetch())) {
+				$clients[] = [(string)$row['user_id'], (string)$row['client_kind'], $row['client_ref'] === null ? null : (string)$row['client_ref']];
 			}
 		} finally {
 			$result->closeCursor();
 		}
 
 		$deleted = 0;
-		foreach ($userIds as $userId) {
-			$oldest = $this->nthNewest($userId, $count);
+		foreach ($clients as [$userId, $clientKind, $clientRef]) {
+			$oldest = $this->nthNewest($userId, $clientKind, $clientRef, $kind, $count);
 			if ($oldest === null) {
 				continue;
 			}
 			$qb = $this->db->getQueryBuilder();
 			$deleted += $qb->delete(self::TABLE)
-				->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+				->where($this->ofClient($qb, $userId, $clientKind, $clientRef, $kind))
 				->andWhere($qb->expr()->lt('id', $qb->createNamedParameter($oldest, IQueryBuilder::PARAM_INT)))
 				->executeStatement();
 		}
 		return $deleted;
 	}
 
-	private function nthNewest(string $userId, int $n): ?int {
+	private function nthNewest(string $userId, string $clientKind, ?string $clientRef, CallKind $kind, int $n): ?int {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('id')
 			->from(self::TABLE)
-			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->where($this->ofClient($qb, $userId, $clientKind, $clientRef, $kind))
 			->orderBy('id', 'DESC')
 			->setFirstResult($n - 1)
 			->setMaxResults(1);
@@ -162,5 +165,18 @@ class ToolCallStore {
 			$result->closeCursor();
 		}
 		return $id === false ? null : (int)$id;
+	}
+
+	/**
+	 * One client's entries of one kind. A client without a reference is matched as such: in SQL, a
+	 * comparison with null is never true.
+	 */
+	private function ofClient(IQueryBuilder $qb, string $userId, string $clientKind, ?string $clientRef, CallKind $kind): ICompositeExpression {
+		return $qb->expr()->andX(
+			$qb->expr()->eq('user_id', $qb->createNamedParameter($userId)),
+			$qb->expr()->eq('client_kind', $qb->createNamedParameter($clientKind)),
+			$clientRef === null ? $qb->expr()->isNull('client_ref') : $qb->expr()->eq('client_ref', $qb->createNamedParameter($clientRef)),
+			$qb->expr()->eq('call_kind', $qb->createNamedParameter($kind->value)),
+		);
 	}
 }

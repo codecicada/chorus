@@ -16,9 +16,8 @@ use OCP\BackgroundJob\IJob;
 use OCP\BackgroundJob\TimedJob;
 
 /**
- * Daily: deletes logged tool calls that are too old, then each user's beyond the newest ones (spec:
- * tool-call-log, "Retention"). One client may make 600 calls a minute, so age alone does not
- * bound the table.
+ * Daily: deletes logged tool calls that are too old (spec: tool-call-log, "Retention").
+ * ToolCallLimits limits how many stay.
  */
 class ToolCallCleanup extends TimedJob {
 	public function __construct(
@@ -32,6 +31,5 @@ class ToolCallCleanup extends TimedJob {
 
 	protected function run($argument): void {
 		$this->store->deleteBefore($this->time->getTime() - ToolCallLog::KEEP_DAYS * 86400);
-		$this->store->keepNewest(ToolCallLog::KEEP_PER_USER);
 	}
 }
