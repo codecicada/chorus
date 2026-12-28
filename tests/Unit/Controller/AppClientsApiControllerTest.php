@@ -56,6 +56,7 @@ class AppClientsApiControllerTest extends TestCase {
 		$guard = $this->createMock(UserSignInGuard::class);
 		if ($this->program) {
 			$guard->method('requireUserSignIn')->willThrowException(new OCSForbiddenException());
+			$guard->method('requireUserToRead')->willThrowException(new OCSForbiddenException());
 		}
 		return new AppClientsApiController($this->createMock(IRequest::class), $this->store, $userSession, $guard);
 	}
@@ -76,10 +77,15 @@ class AppClientsApiControllerTest extends TestCase {
 		}
 	}
 
+	public function testAProgramReadsNoList(): void {
+		$this->program = true;
+		$this->expectException(OCSForbiddenException::class);
+		$this->controller('alice')->index();
+	}
+
 	/** An app password, a one-time login token or any Bearer token: UserSignInGuard decides which. */
 	public function testAProgramChangesNoLevel(): void {
 		$this->program = true;
-		$this->assertCount(2, $this->controller('alice')->index()->getData());
 		try {
 			$this->controller('alice')->update(3, 'delete');
 			$this->fail('expected a 403');

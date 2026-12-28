@@ -22,6 +22,7 @@ use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\PasswordConfirmationRequired;
 use OCP\AppFramework\Http\Attribute\PublicPage;
 use OCP\AppFramework\OCS\OCSBadRequestException;
+use OCP\AppFramework\OCS\OCSForbiddenException;
 use OCP\AppFramework\OCS\OCSNotFoundException;
 use OCP\AppFramework\OCSController;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -38,6 +39,7 @@ class OAuthClientsApiControllerTest extends TestCase {
 	private const NOW = 1_000_000;
 
 	private FakeOAuthStore $store;
+	private bool $program = false;
 
 	protected function setUp(): void {
 		$this->store = new FakeOAuthStore();
@@ -59,7 +61,11 @@ class OAuthClientsApiControllerTest extends TestCase {
 		$session->method('getUser')->willReturn($user);
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturn(self::NOW);
-		return new OAuthClientsApiController($this->createMock(IRequest::class), $this->store, $session, $time, $this->createMock(UserSignInGuard::class));
+		$guard = $this->createMock(UserSignInGuard::class);
+		if ($this->program) {
+			$guard->method('requireUserToRead')->willThrowException(new OCSForbiddenException());
+		}
+		return new OAuthClientsApiController($this->createMock(IRequest::class), $this->store, $session, $time, $guard);
 	}
 
 	public function testIsAnOcsController(): void {
@@ -76,6 +82,12 @@ class OAuthClientsApiControllerTest extends TestCase {
 			$this->controller('bob')->index()->getData(),
 		);
 		$this->assertSame([], $this->controller('carol')->index()->getData());
+	}
+
+	public function testAProgramReadsNoList(): void {
+		$this->program = true;
+		$this->expectException(OCSForbiddenException::class);
+		$this->controller('alice')->index();
 	}
 
 	public function testRevokesTheUsersOwnGrant(): void {

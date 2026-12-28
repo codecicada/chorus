@@ -72,6 +72,7 @@ class UserSignInGuardTest extends TestCase {
 		$login = $this->guard([], [IToken::TEMPORARY_TOKEN, 'alice']);
 		$this->assertTrue($login->isUserSignIn(), 'a session of the login page or single sign-on');
 		$login->requireUserSignIn();
+		$login->requireUserToRead();
 		$this->assertTrue($this->guard(['last-password-confirm' => 1], basic: true)->isUserSignIn(), 'the login password as Basic, which opens no session');
 	}
 
@@ -96,6 +97,12 @@ class UserSignInGuardTest extends TestCase {
 	public function testEverythingElseIsRefused(array $session, ?array $token, ?string $userId = 'alice', bool $sessionAvailable = true, bool $basic = false): void {
 		$guard = $this->guard($session, $token, $userId, $sessionAvailable, $basic);
 		$this->assertFalse($guard->isUserSignIn());
+		try {
+			$guard->requireUserToRead();
+			$this->fail('expected a 403');
+		} catch (OCSForbiddenException $e) {
+			$this->assertSame('App passwords and access tokens cannot read this list', $e->getMessage());
+		}
 		$this->expectException(OCSForbiddenException::class);
 		$this->expectExceptionMessage('Password confirmation is required');
 		$guard->requireUserSignIn();

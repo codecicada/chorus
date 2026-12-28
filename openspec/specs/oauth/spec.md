@@ -540,7 +540,7 @@ The personal settings section SHALL show each client's level and let the user pi
 
 ### Requirement: Only the user changes OAuth clients and settings
 
-`POST /ocs/v2.php/apps/chorus/api/v1/oauth` and `PUT` and `DELETE /ocs/v2.php/apps/chorus/api/v1/oauth/clients/{grantId}` SHALL refuse every sign-in that "Only the user approves a client" refuses, with HTTP 403 and message `Password confirmation is required`, changing nothing. This SHALL hold also where Nextcloud itself asks for no password confirmation, because of the user's sign-in backend or address. The `GET` routes SHALL answer an app password as before.
+`POST /ocs/v2.php/apps/chorus/api/v1/oauth` and `PUT` and `DELETE /ocs/v2.php/apps/chorus/api/v1/oauth/clients/{grantId}` SHALL refuse every sign-in that "Only the user approves a client" refuses, with HTTP 403 and message `Password confirmation is required`, changing nothing. This SHALL hold also where Nextcloud itself asks for no password confirmation, because of the user's sign-in backend or address. `GET /api/v1/oauth` SHALL answer an admin's app password.
 
 #### Scenario: A program raises a client's level
 
@@ -568,5 +568,19 @@ The personal settings section SHALL show each client's level and let the user pi
 
 #### Scenario: Reading with an app password
 
+- **WHEN** a program sends `GET /api/v1/oauth` with an app password of admin `root`
+- **THEN** the response says whether OAuth is on
+
+### Requirement: Only the user reads the list of clients
+
+`GET /ocs/v2.php/apps/chorus/api/v1/oauth/clients` SHALL refuse every sign-in that "Only the user approves a client" refuses, with HTTP 403.
+
+#### Scenario: A program reads the list
+
 - **WHEN** a program sends `GET /api/v1/oauth/clients` with an app password of `alice`
-- **THEN** the response lists `alice`'s clients
+- **THEN** the response is HTTP 403 and names no client
+
+#### Scenario: The user reads the list
+
+- **WHEN** `alice` opens her personal settings in a browser
+- **THEN** the page lists her clients
