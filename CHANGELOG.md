@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.28.0 - 2026-12-28
+
 ### Changed
 
 - An error text from a tool is followed by a notice that it may hold text written by other people, as results already are.
