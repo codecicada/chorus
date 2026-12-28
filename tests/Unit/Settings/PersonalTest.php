@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Chorus\Tests\Unit\Settings;
 
+use OCA\Chorus\Log\Outcome;
 use OCA\Chorus\Settings\Personal;
 use OCA\Chorus\Settings\PersonalSection;
 use OCP\AppFramework\Services\IInitialState;
@@ -120,5 +121,14 @@ class PersonalTest extends TestCase {
 		$templates = __DIR__ . '/../../../templates/';
 		$this->assertStringContainsString("\$l->t('Read only')", (string)file_get_contents($templates . 'oauth/consent.php'));
 		$this->assertStringContainsString("data-level-read=\"<?php p(\$l->t('Read only')); ?>\"", (string)file_get_contents($templates . 'settings/personal.php'));
+	}
+
+	public function testThePageHasALabelForEveryOutcome(): void {
+		$template = (string)file_get_contents(__DIR__ . '/../../../templates/settings/personal.php');
+		$script = (string)file_get_contents(__DIR__ . '/../../../js/tool-calls.js');
+		foreach (Outcome::cases() as $outcome) {
+			$this->assertStringContainsString('data-outcome-' . $outcome->value . '=', $template);
+			$this->assertStringContainsString("\t" . $outcome->value . ': text.outcome' . ucfirst($outcome->value), $script);
+		}
 	}
 }

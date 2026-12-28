@@ -726,6 +726,23 @@ class ToolRegistryTest extends TestCase {
 	}
 
 	/**
+	 * spec: tool-call-log, "A call that has not ended": what is in the log while the provider runs is
+	 * what stays there when the call never ends.
+	 */
+	public function testACallIsInTheLogBeforeItsProviderRuns(): void {
+		$this->provider->tools = [self::loggingTool(['id'])];
+		$running = [];
+		$this->provider->whileCalled = function () use (&$running): void {
+			$running = $this->calls->rows;
+			$this->assertSame([], $this->audited, 'the outcome is not known yet');
+		};
+		$this->registry()->callTool('demo_echo', ['text' => 'hi', 'id' => 7], $this->user);
+		$this->assertCount(1, $running);
+		$this->assertSame(['demo_echo', ['id' => 7], 'started', 'change'], [$running[0]['tool'], $running[0]['target'], $running[0]['outcome'], $running[0]['kind']]);
+		$this->assertSame([[...$running[0], 'outcome' => 'ok']], $this->calls->rows, 'the same entry gets its outcome');
+	}
+
+	/**
 	 * The log tells a refused tool from an unknown one; the client must not be able to.
 	 */
 	public function testLogsARefusedToolButTellsTheClientNothing(): void {

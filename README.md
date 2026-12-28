@@ -166,7 +166,8 @@ The fallback grant has its own route, `/api/v1/fallback`: `GET` returns `{"level
 
 Every user sees what their MCP clients did under *Personal settings → Chorus*: the time, the client,
 the tool, what the call was about and how it ended. Read calls are listed too, since reading is how
-data leaves.
+data leaves. A call is logged before its tool runs, so one that is still running, or never ended, is
+listed as *Not finished*.
 
 - **What is kept.** The tool's name, and the few arguments that say what a call was about, such as
   a path or an id. Never content, titles, search terms, messages, results or error texts.

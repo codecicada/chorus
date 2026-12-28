@@ -67,6 +67,7 @@
 		const text = list.dataset
 		const kinds = { oauth: text.kindOauth, app_password: text.kindAppPassword, password: text.kindPassword }
 		const outcomes = {
+			started: text.outcomeStarted,
 			ok: text.outcomeOk,
 			error: text.outcomeError,
 			invalid: text.outcomeInvalid,

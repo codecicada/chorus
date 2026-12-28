@@ -23,6 +23,8 @@ class FakeProvider implements IToolProvider {
 	public array $tools = [];
 	public ?\Throwable $listFailure = null;
 	public ?\Throwable $callFailure = null;
+	/** Runs inside callTool(), before anything else happens there. */
+	public ?\Closure $whileCalled = null;
 	/** Returned by callTool() instead of the text argument. */
 	public ?ToolResult $result = null;
 	/** @var list<array{name: string, arguments: array<string, mixed>, user: string}> */
@@ -47,6 +49,9 @@ class FakeProvider implements IToolProvider {
 
 	public function callTool(string $name, array $arguments, ToolContext $context): ToolResult {
 		$this->calls[] = ['name' => $name, 'arguments' => $arguments, 'user' => $context->getUserId()];
+		if ($this->whileCalled !== null) {
+			($this->whileCalled)();
+		}
 		if ($this->callFailure !== null) {
 			throw $this->callFailure;
 		}

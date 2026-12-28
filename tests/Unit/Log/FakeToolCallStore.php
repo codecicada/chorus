@@ -42,7 +42,7 @@ class FakeToolCallStore extends ToolCallStore {
 		$this->inTransaction = false;
 	}
 
-	public function add(string $userId, int $time, CallingClient $client, string $tool, array $target, Outcome $outcome, CallKind $kind): void {
+	public function add(string $userId, int $time, CallingClient $client, string $tool, array $target, Outcome $outcome, CallKind $kind): int {
 		if ($this->failure !== null) {
 			throw $this->failure;
 		}
@@ -58,6 +58,18 @@ class FakeToolCallStore extends ToolCallStore {
 			'outcome' => $outcome->value,
 			'kind' => $kind->value,
 		];
+		return count($this->rows);
+	}
+
+	public function finish(int $id, array $target, Outcome $outcome): void {
+		if ($this->failure !== null) {
+			throw $this->failure;
+		}
+		foreach ($this->rows as $i => $row) {
+			if ($row['id'] === $id) {
+				$this->rows[$i] = [...$row, 'target' => $target === [] ? null : $target, 'outcome' => $outcome->value];
+			}
+		}
 	}
 
 	public function page(string $userId, int $before, int $limit): array {

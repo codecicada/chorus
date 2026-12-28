@@ -14,6 +14,8 @@ namespace OCA\Chorus\Log;
  * result or error text, because both can hold content.
  */
 enum Outcome: string {
+	/** The provider was called and has not returned. It stays so when PHP stops during the call. */
+	case Started = 'started';
 	/** The tool returned a result. */
 	case Ok = 'ok';
 	/** The tool returned an error result. */

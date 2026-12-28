@@ -27,6 +27,8 @@ final class ToolCall {
 	/** @var array<string, int|bool|string|list<int|bool|string>> */
 	private array $target = [];
 	private CallKind $kind = CallKind::Rejected;
+	private ?int $entryId = null;
+	private ?CallingClient $client = null;
 
 	/**
 	 * The call names a published tool.
@@ -51,6 +53,25 @@ final class ToolCall {
 			// Invalid arguments can hold anything, so none of them is a target.
 			$this->target = [];
 		}
+	}
+
+	/**
+	 * The call has an entry in the log, stored before its provider ran.
+	 */
+	public function isStoredAs(int $entryId, CallingClient $client): void {
+		$this->entryId = $entryId;
+		$this->client = $client;
+	}
+
+	public function entryId(): ?int {
+		return $this->entryId;
+	}
+
+	/**
+	 * The client its entry names. The call itself can end that client's access.
+	 */
+	public function client(): ?CallingClient {
+		return $this->client;
 	}
 
 	public function tool(): string {
