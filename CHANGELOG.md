@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.25.3 - 2026-12-27
+
 ### Changed
 
 - `files_delete` and `notes_delete` refuse an item inside a share with download disabled, as `files_move` and `files_copy` do. Leaving the share still works.
