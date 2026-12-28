@@ -50,10 +50,12 @@ class OAuthClientsApiController extends OCSController {
 	 * maxLevel is the most the client may do, null for a client without a cap.
 	 *
 	 * @return DataResponse<list<array{grantId: string, clientName: string, expires: int, maxLevel: ?string}>>
+	 * @throws OCSForbiddenException the user did not sign in themselves, for example an app password
 	 */
 	#[NoAdminRequired]
 	#[ApiRoute(verb: 'GET', url: '/api/v1/oauth/clients')]
 	public function index(): DataResponse {
+		$this->userSignIn->requireUserToRead();
 		$userId = $this->userSession->getUser()?->getUID();
 		if ($userId === null) {
 			return new DataResponse([]);

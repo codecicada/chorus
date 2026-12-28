@@ -79,4 +79,15 @@ class UserSignInGuard {
 			throw new OCSForbiddenException('Password confirmation is required');
 		}
 	}
+
+	/**
+	 * For the lists that only the user reads: an MCP client must not learn about the user's other clients.
+	 *
+	 * @throws OCSForbiddenException the user did not sign in themselves
+	 */
+	public function requireUserToRead(): void {
+		if (!$this->isUserSignIn()) {
+			throw new OCSForbiddenException('App passwords and access tokens cannot read this list');
+		}
+	}
 }

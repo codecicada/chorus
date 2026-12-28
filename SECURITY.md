@@ -19,4 +19,4 @@ Chorus lets AI agents act on a user's data. These problems are in scope:
 
 ## Supported versions
 
-Chorus has no release yet. Until 1.0, only the newest release gets security fixes.
+Until 1.0, only the newest release gets security fixes.

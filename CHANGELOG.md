@@ -5,6 +5,11 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+### Changed
+
+- An error text from a tool is followed by a notice that it may hold text written by other people, as results already are.
+- Only you can read the lists of your MCP clients (`GET /api/v1/oauth/clients` and `GET /api/v1/app-clients`). A request signed in with an app password or a token gets 403.
+
 ## 0.27.0 - 2026-12-28
 
 ### Changed

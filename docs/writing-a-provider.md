@@ -144,7 +144,8 @@ In short (the spec has the details and the exact messages):
 - **Untrusted text.** Name in `untrusted` the result fields that may hold text someone other than
   the user wrote, such as `items[].message`, or `*` for a whole `text()` or `image()` result. Chorus names them
   in the description and adds a notice after each successful result, so the model treats that
-  text as data, not as instructions. `structuredContent` is unchanged.
+  text as data, not as instructions. `structuredContent` is unchanged. An error text of a provider
+  always gets a notice, since it can quote a title or a name.
 - **Call log.** Chorus logs every call for the user: time, client, tool and outcome, never the
   result. Name in `loggedArguments` the arguments that say what a call was about, such as `path` or
   `cardId`, and their values are kept too, shortened, and shown to the user. Never name an argument

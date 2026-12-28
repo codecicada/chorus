@@ -2183,9 +2183,11 @@ app_password_write -H "Authorization: Bearer $ONE_TIME" --data "level=$fallback_
 scheme="Bearer, next to a login session"
 app_password_write -b "$OJAR" -H "Authorization: Bearer nope-$$" --data "level=$fallback_other" "$FALLBACK_API"
 [ "$(chorus_state)" = "$state_before" ] || fail "a refused write changed something"
-api -u "$NC_USER:$APP_PASSWORD" "$CLIENTS_API"
-[ "$api_status" = "200" ] && printf '%s' "$api_body" | jq -e --arg g "$CAP_GRANT" 'any(.ocs.data[]; .grantId == $g and .maxLevel == "read")' >/dev/null \
-	|| fail "listing own MCP clients with an app password: $api_status $api_body"
+for url in "$CLIENTS_API" "$NC_URL/ocs/v2.php/apps/chorus/api/v1/app-clients"; do
+	api -u "$NC_USER:$APP_PASSWORD" "$url"
+	[ "$api_status" = "403" ] && printf '%s' "$api_body" | jq -e --arg g "$CAP_GRANT" '[.. | strings | select(. == $g)] == []' >/dev/null \
+		|| fail "listing own clients with an app password at $url: $api_status $api_body"
+done
 for url in "$API" "$FALLBACK_API" "$OAUTH_API"; do
 	api -u "$NC_USER:$APP_PASSWORD" "$url"
 	[ "$api_status" = "200" ] || fail "reading $url with an app password returned $api_status, expected 200"
@@ -2193,7 +2195,7 @@ done
 clients_api "$NC_USER" "$NC_PASSWORD" DELETE "$CAP_GRANT"
 [ "$o_status" = "200" ] || fail "revoking a client with the login password returned $o_status: $o_body"
 restore_confirmation
-echo "ok   every write API refuses an app password and a one-time login token (403), also where Nextcloud skips the password confirmation; reads work"
+echo "ok   every write API refuses an app password and a one-time login token (403), also where Nextcloud skips the password confirmation; so do the lists of clients, other reads work"
 
 # --- App password limits (spec: app-clients) -------------------------------------------------
 APP_CLIENTS_API="$NC_URL/ocs/v2.php/apps/chorus/api/v1/app-clients"
@@ -2259,6 +2261,12 @@ AC_ID=$(app_client | jq -r --argjson now "$(date +%s)" 'select(.maxLevel == null
 o_probe "$APP_CLIENTS_API" -u "$SMOKE_USER:$SMOKE_USER_PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json'
 [ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e --argjson t "$AC_ID" '[.ocs.data[] | select(.tokenId == $t)] == []' >/dev/null \
 	|| fail "another user sees the admin's app password: $o_status $o_body"
+# The settings page reads both lists in the user's browser session.
+o_probe "$APP_CLIENTS_API" -b "$OJAR" -H 'OCS-APIRequest: true' -H 'Accept: application/json'
+[ "$o_status" = "200" ] && printf '%s' "$o_body" | jq -e --argjson t "$AC_ID" 'any(.ocs.data[]; .tokenId == $t)' >/dev/null \
+	|| fail "listing own app passwords in a browser session: $o_status $o_body"
+o_probe "$CLIENTS_API" -b "$OJAR" -H 'OCS-APIRequest: true' -H 'Accept: application/json'
+[ "$o_status" = "200" ] || fail "listing own MCP clients in a browser session: $o_status $o_body"
 echo "ok   an app password is listed for its own user once it signed in, without a limit"
 
 set_app_level read -u "$NC_USER:$NC_PASSWORD"

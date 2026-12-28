@@ -49,10 +49,12 @@ class AppClientsApiController extends OCSController {
 	 * may do, null for a client without a limit.
 	 *
 	 * @return DataResponse<list<array{tokenId: int, name: string, lastUsed: int, maxLevel: ?string}>>
+	 * @throws OCSForbiddenException the user did not sign in themselves, for example an app password
 	 */
 	#[NoAdminRequired]
 	#[ApiRoute(verb: 'GET', url: '/api/v1/app-clients')]
 	public function index(): DataResponse {
+		$this->userSignIn->requireUserToRead();
 		$userId = $this->userSession->getUser()?->getUID();
 		return new DataResponse($userId === null ? [] : array_map(static fn (AppClient $client): array => [
 			'tokenId' => $client->tokenId,
