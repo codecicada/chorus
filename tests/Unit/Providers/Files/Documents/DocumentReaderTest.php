@@ -192,6 +192,16 @@ class DocumentReaderTest extends TestCase {
 		$this->assertSame("Slide 1\nHello\n\nSlide 2\nBye", $this->text($bytes));
 	}
 
+	public function testFindsPartsWithoutCase(): void {
+		$main = static fn (string $text): string => '<w:document xmlns:w="urn:w"><w:p><w:r><w:t>' . $text . '</w:t></w:r></w:p></w:document>';
+		$entries = TestDocuments::ooxml('docx', $main('exact'));
+		$others = ['Word/Document.xml' => $main('first'), 'WORD/DOCUMENT.XML' => $main('second')];
+
+		$this->assertSame('exact', $this->text(TestDocuments::zip($others + $entries)));
+		unset($entries['word/document.xml']);
+		$this->assertSame('first', $this->text(TestDocuments::zip($entries + $others)));
+	}
+
 	public function testTheTypeComesFromTheContentAndNotTheName(): void {
 		$this->assertSame('odt', $this->read(TestDocuments::odf('odt', '<text:p>x</text:p>'), 'really.xlsx')->toArray()['structuredContent']['type']);
 	}

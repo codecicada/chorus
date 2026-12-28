@@ -32,6 +32,8 @@ final class Package {
 	private int $unpacked = 0;
 	private int $nodes = 0;
 	private ?XmlCursor $cursor = null;
+	/** @var ?array<array-key, int> the index of each entry by its name in lower case, from the first use on */
+	private ?array $names = null;
 
 	/**
 	 * @param string $archive the document
@@ -145,10 +147,25 @@ final class Package {
 	private function index(string $name): ?int {
 		$index = $this->zip->locateName($name);
 		if ($index === false) {
-			// OOXML compares part names without case.
-			$index = $this->zip->locateName($name, \ZipArchive::FL_NOCASE);
+			// OOXML compares part names without case. FL_NOCASE goes through all entries on every call.
+			$this->names ??= $this->names();
+			$index = $this->names[strtolower($name)] ?? false;
 		}
 		return $index === false ? null : $index;
+	}
+
+	/**
+	 * @return array<array-key, int> of two names that differ in case only, the first counts
+	 */
+	private function names(): array {
+		$names = [];
+		for ($index = 0; $index < $this->zip->numFiles; $index++) {
+			$name = $this->zip->getNameIndex($index);
+			if ($name !== false) {
+				$names[strtolower($name)] ??= $index;
+			}
+		}
+		return $names;
 	}
 
 	/**
@@ -172,7 +189,8 @@ final class Package {
 		$checksum = hash_init('crc32b');
 		try {
 			while (!feof($in)) {
-				$chunk = @fread($in, self::CHUNK_BYTES);
+				// Not fread(), which gives 8 KiB at a time here. MarkupGuard is faster on whole chunks.
+				$chunk = @stream_get_contents($in, self::CHUNK_BYTES);
 				if ($chunk === false || $chunk === '') {
 					break;
 				}

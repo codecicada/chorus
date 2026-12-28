@@ -22,6 +22,8 @@ final class MarkupGuard {
 	public const MAX_ATTRIBUTES = 250;
 	/** The shortest tag over the limit: each attribute takes at least five bytes, as in ' a=""'. */
 	private const LONG_TAG_BYTES = self::MAX_ATTRIBUTES * 5;
+	/** One more quoted value of the same tag, closed or not. */
+	private const VALUE = '/\G[^"\'<>]*+(?:"[^"<]*+"?|\'[^\'<]*+\'?)/';
 	private const DOCTYPE = '<!DOCTYPE';
 
 	private bool $inTag = false;
@@ -52,7 +54,9 @@ final class MarkupGuard {
 		// the next chunk, need a closer look.
 		if (preg_match_all('/<[^<]{' . self::LONG_TAG_BYTES . ',}+/', $chunk, $long) !== 0) {
 			foreach ($long[0] as $tag) {
-				$this->follow($tag);
+				if (preg_match_all(self::VALUE, $tag, $values, PREG_PATTERN_ORDER, 1) > self::MAX_ATTRIBUTES) {
+					throw self::tooMany();
+				}
 			}
 		}
 		$this->follow(substr($chunk, (int)strrpos($chunk, '<')));
@@ -79,9 +83,13 @@ final class MarkupGuard {
 			} else {
 				$this->quote = $bytes[$at];
 				if (++$this->attributes > self::MAX_ATTRIBUTES) {
-					throw DocumentException::limit('attributes on an element', self::MAX_ATTRIBUTES);
+					throw self::tooMany();
 				}
 			}
 		}
+	}
+
+	private static function tooMany(): DocumentException {
+		return DocumentException::limit('attributes on an element', self::MAX_ATTRIBUTES);
 	}
 }
