@@ -66,6 +66,11 @@ class TalkToolProvider implements IToolProvider {
 	private const MAX_LENGTH = 32000;
 	private const MAX_NAME_LENGTH = 255;
 	private const MAX_PARTICIPANTS = 50;
+	/**
+	 * The types MessageParser gives chat messages, as in Talk's Chat\ChatManager::VERB_*. Literals,
+	 * because older Talk versions do not define all of these constants.
+	 */
+	private const CHAT_MESSAGE_TYPES = ['comment', 'voice-message', 'record-audio', 'record-video', 'private_reply'];
 	private const ONE_TO_ONE = 'A one-to-one conversation needs exactly one other user';
 
 	private const TYPES = [
@@ -375,7 +380,7 @@ class TalkToolProvider implements IToolProvider {
 		foreach ($this->chat->getHistory($room, $before, $limit, false) as $comment) {
 			$message = $this->parse($room, $participant, $comment, $l);
 			$expires = $message->getExpirationDateTime();
-			if (($expires !== null && $expires < $now) || !$message->getVisibility() || $message->getMessageType() !== 'comment') {
+			if (($expires !== null && $expires < $now) || !$message->getVisibility() || !in_array($message->getMessageType(), self::CHAT_MESSAGE_TYPES, true)) {
 				continue;
 			}
 			$listed[] = [$message, $comment];

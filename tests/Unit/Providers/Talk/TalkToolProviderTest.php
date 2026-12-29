@@ -412,6 +412,21 @@ class TalkToolProviderTest extends TestCase {
 		]], $this->call('list_messages', ['token' => 'abc'])['structuredContent']);
 	}
 
+	public function testListMessagesListsVoiceMessagesRecordingsAndPrivateReplies(): void {
+		$this->open($this->room());
+		$file = static fn (string $name): array => ['file' => ['type' => 'file', 'id' => '42', 'name' => $name]];
+		$this->chat->method('getHistory')->willReturn([
+			$this->comment(5, 'Just for you', verb: 'private_reply', parent: 1, type: 'private_reply'),
+			$this->comment(4, 'hidden', verb: 'private_reply', type: 'private_reply', visible: false),
+			$this->comment(3, '{file}', verb: ChatManager::VERB_OBJECT_SHARED, type: 'record-video', parameters: $file('call.webm')),
+			$this->comment(2, '{file}', verb: ChatManager::VERB_OBJECT_SHARED, type: 'record-audio', parameters: $file('call.ogg')),
+			$this->comment(1, '{file}', verb: ChatManager::VERB_OBJECT_SHARED, type: 'voice-message', parameters: $file('voice.mp3')),
+		]);
+
+		$items = $this->call('list_messages', ['token' => 'abc'])['structuredContent']['items'];
+		$this->assertSame([1 => 'voice.mp3', 2 => 'call.ogg', 3 => 'call.webm', 5 => 'Just for you'], array_column($items, 'message', 'id'));
+	}
+
 	public function testListMessagesPagesBack(): void {
 		$this->open($this->room());
 		$this->chat->expects($this->once())->method('getHistory')->with($this->anything(), 42, 10, false)->willReturn([]);
