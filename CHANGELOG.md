@@ -5,6 +5,8 @@ and versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.28.1 - 2026-12-29
+
 ### Fixed
 
 - Talk: `spreed_list_messages` lists voice messages, call recordings and private replies. It left them out without saying so.
